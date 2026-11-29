@@ -2128,10 +2128,14 @@
   (() => {
     const dk = $("dock"), vv = window.visualViewport;
     const kbOpen = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && (!vv || window.innerHeight - vv.height > 120); };
-    const sync = () => dk.classList.toggle("kb", kbOpen());
+    // 11/29 KM 화면(아이폰): 키보드를 닫은 뒤에도 독·[맨 위로]가 키보드 높이만큼 위에 떠 있음 — 고정 위치의 기준(레이아웃 뷰포트)이 실제로 보이는 화면(visualViewport)보다 짧게 남는 iOS 버그.
+    //  → 보이는 화면 아래 끝과 기준의 아래 끝 차이(vvShift)만큼 고정 요소를 끌어내림. 차이가 없으면 0(다른 기기는 그대로). 키보드가 떠 있는 동안은 독을 숨기므로 0
+    const shift = () => { if (!vv) return; const d = kbOpen() ? 0 : Math.round(vv.offsetTop + vv.height - window.innerHeight); document.documentElement.style.setProperty("--vvShift", (Math.abs(d) >= 2 && Math.abs(d) < 600 ? d : 0) + "px"); };
+    const sync = () => { dk.classList.toggle("kb", kbOpen()); shift(); };
     document.addEventListener("focusin", () => setTimeout(sync, 250));
-    document.addEventListener("focusout", () => setTimeout(() => { sync(); if (!kbOpen()) window.scrollTo(window.scrollX, window.scrollY); }, 120));
-    if (vv) vv.addEventListener("resize", sync);
+    document.addEventListener("focusout", () => setTimeout(() => { sync(); if (!kbOpen()) window.scrollTo(window.scrollX, window.scrollY); setTimeout(sync, 350); }, 120));
+    if (vv) { vv.addEventListener("resize", sync); vv.addEventListener("scroll", shift); }
+    window.addEventListener("scroll", shift, { passive: true });
   })();
   const dockOn = (k) => document.querySelectorAll("#dock [data-dock]").forEach((b) => { if (b.dataset.dock === k) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   $("dock").addEventListener("click", (e) => {
@@ -3467,7 +3471,8 @@
     $("invFilt").hidden = invTab === "sum" || !$("invFilt").innerHTML;
     $("invSum").innerHTML = `<span>원자재 <b>${rc}</b>/${need} · 프랩 <b>${pc}</b>/${preps.length}</span><span class="inv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done * 100)}"><i style="width:${(done * 100).toFixed(1)}%"></i></span>`;
     const fmtRaw = (m) => [...m].map(([k, v]) => { const it = M.items.find((i) => i.key === k); return `${esc(it ? it.name : k)} ${invF(v)}${esc(it ? invUnitName(it) : "")}`; }).join(" · ");
-    const plusBtn = (part, id) => `<button type="button" class="inv-plus" data-plus="${part}" data-pid="${esc(id)}" aria-label="더하기" tabindex="-1">+</button>`;
+    // 11/29 KM "입력하고 엔터 아래로 내려가게": 아이폰 숫자 키패드(inputmode=decimal)엔 엔터 키가 없음 → 칸 옆 [다음] 단추가 엔터와 같은 일(저장하고 다음 품목 칸으로)
+    const plusBtn = (part, id) => `<button type="button" class="inv-plus" data-plus="${part}" data-pid="${esc(id)}" aria-label="더하기" tabindex="-1">+</button>` + (part === "raw" || part === "prep" ? `<button type="button" class="inv-plus inv-next" data-next="${part}" data-pid="${esc(id)}" aria-label="저장하고 다음 품목" tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>` : "");
     if (invTab === "raw") {
       const groups = new Map(); T.rows.forEach((r) => { const g = groups.get(r.g) || { n: 0, c: 0 }; if (!r.stop) { g.n++; if (r.counted) g.c++; } groups.set(r.g, g); });
       let last = "", h = "";
@@ -3582,10 +3587,7 @@
   // 엔터 = 지금 칸을 바로 저장하고 다음 품목 칸으로 (11/26 KM "쓰고 엔터 누르면 바로 다음 품목으로").
   //  예전엔 다음 칸으로 커서를 옮긴 뒤 앞 칸의 change(커서가 빠질 때)로 다시 그려서, 그 사이 커서가 사라지곤 했음 → 엔터에서 직접 저장하고 다음 칸을 정해 다시 그림.
   //  다음 = 같은 탭의 다음 품목 셈 칸(소분·g 칸은 건너뜀). 끝이면 키보드를 닫음
-  $("invBody").addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.isComposing) return;
-    const i = e.target.closest("input[data-part]"); if (!i) return;
-    e.preventDefault();
+  function invNext(i) {
     const rowsSel = "input[data-part=raw], input[data-part=prep]:not([disabled])";
     const all = [...$("invBody").querySelectorAll(rowsSel)], row = i.closest(".inv-row");
     const here = row ? row.querySelector(rowsSel) : i, n = all[all.indexOf(here) + 1];
@@ -3594,6 +3596,17 @@
     const y = window.scrollY; renderInv(); window.scrollTo(0, y);
     const nn = nextSel && document.querySelector(nextSel);
     if (nn) { nn.focus({ preventScroll: true }); nn.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" }); } else if (document.activeElement) document.activeElement.blur();
+  }
+  $("invBody").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    const i = e.target.closest("input[data-part]"); if (!i) return;
+    e.preventDefault(); invNext(i);
+  });
+  // [다음 ↓] 단추: 누를 때 칸에서 커서가 빠지지 않게(키보드가 닫혔다 다시 열리지 않게) pointerdown에서 처리
+  $("invBody").addEventListener("pointerdown", (e) => {
+    const b = e.target.closest("[data-next]"); if (!b) return;
+    e.preventDefault();
+    const row = b.closest(".inv-row"), i = row && (row.querySelector(`input[data-part=${b.dataset.next}]`)); if (i) invNext(i);
   });
   // ---------- 품목 설정 (11/28 KM 시안 3번): 발주 품목 설정 목록의 [설정] → 한 품목의 설정을 한 화면에서 ----------
   //  보이기(itemCfg.hide) · 소분으로 셈(sub) · 레시피로만 계산(recipeOnly) 스위치, 여유분 슬라이더(ssLv·ssCap), 보관 위치(loc), 고급(tbG·shelf·useK·vegDays)

@@ -110,6 +110,15 @@ await p.keyboard.type("7"); await p.keyboard.press("Enter"); await p.waitForTime
 await p.keyboard.type("2+1"); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
 const enterRes = await p.evaluate((ids) => ({ v0: document.querySelector(`#invBody input[data-part=raw][data-id="${CSS.escape(ids[0])}"]`).value, v1: document.querySelector(`#invBody input[data-part=raw][data-id="${CSS.escape(ids[1])}"]`).value, act: document.activeElement && document.activeElement.dataset.part }), ids0);
 ok(enterRes.v0 === "7" && enterRes.v1 === "2+1" && enterRes.act === "raw", "엔터: 저장하고 바로 다음 품목 칸으로 " + JSON.stringify(enterRes));
+// 11/29 KM "입력하고 엔터 아래로": 아이폰 숫자 키패드엔 엔터가 없어 칸 옆 [다음 ↓] 단추로 같은 일
+{ const ins = await p.$$eval("#invBody input[data-part=raw]", (a) => a.slice(2, 4).map((x) => x.dataset.id));
+  const i0 = p.locator(`#invBody input[data-part=raw][data-id="${ins[0]}"]`); await i0.click(); await i0.fill("4");
+  const nb = p.locator(`#invBody .inv-row:has(input[data-id="${ins[0]}"]) [data-next]`), vis = await nb.isVisible();
+  await nb.click(); await p.waitForTimeout(400);
+  const r = await p.evaluate((ids) => ({ act: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.id : null, v: ((window.__orderCalc.db()["inv." + document.getElementById("invDate").value] || {}).raw || {})[ids[0]] }), ins);
+  ok(vis && r.act === ins[1] && r.v === "4", `[다음 ↓] 단추: 칸에 커서가 있을 때 보이고, 누르면 저장(${r.v})하고 다음 품목 칸으로`);
+  await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.waitForTimeout(200);
+  ok(!(await nb.isVisible()), "커서가 없으면 [다음 ↓]은 숨김"); }
 ok(!(await p.$("#invPrintBtn")) && !(await p.$("#invPrint")), "종이 점검표는 없음 (11/26 KM 삭제)");
 ok(!errs.length, "화면 오류 없음 " + errs.join(" / "));
 console.log(`인벤토리 시험 통과 ${pass} · 실패 ${fail}`);
