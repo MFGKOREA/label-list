@@ -35,7 +35,12 @@ ok(!(await p.$eval("#v-inv", (v) => v.hidden)) && (await p.$$("#invBody input[da
 
 // 프랩 연결: 11/25 새 레시피에서 번호가 바뀌어도 이름으로 (매시드 포테이토 → Mashed Potato)
 const map = Object.fromEntries((await p.evaluate(() => window.__orderCalc.invPreps())).map((x) => [x.name, x.pdf]));
-ok(map["매시드 포테이토"] === "Mashed Potato" && map["소테 새우"] === "Saute Shrimp" && map["튀긴 새송이 포션"] === "Fried Oyster Mushrooms portion" && map["갈릭 어니언 크럼블"] === "Garlic Onion Crumble", "프랩 이름 연결 (번호가 바뀐 프랩)");
+ok(map["매시드 포테이토"] === "Mashed Potato" && map["소테 새우"] === "Saute Shrimp" && map["갈릭 어니언 크럼블"] === "Garlic Onion Crumble", "프랩 이름 연결 (번호가 바뀐 프랩)");
+// 11/29 KM "프랩 레시피 품목으로 · 원자재 포션류 프랩은 제외하고 진짜 프랩류들": 목록 = 지금 파는 프랩 레시피 중 재료 2가지 이상 · Portion/Thawing 아님
+{ const L = await p.evaluate(() => { const C = window.__orderCalc, M = C.model(), live = new Map(M.livePrep.map((r) => [r.name, r.ing.length])); return { list: C.invPreps(), live: [...live], sheet: M.prepSheet.length }; });
+  const pdfs = L.list.map((x) => x.pdf), liveN = new Map(L.live), want = L.live.filter(([n, k]) => k >= 2 && !/portion|thawing/i.test(n)).map(([n]) => n);
+  ok(L.list.length >= 20 && L.list.length <= want.length && L.list.length >= want.length - 2 && pdfs.every((n) => liveN.get(n) >= 2 && !/portion|thawing/i.test(n)), `인벤토리 프랩 목록 ${L.list.length}개 = 진짜 프랩 레시피 (지금 파는 프랩 레시피 ${L.live.length}개 중, 프랩 시트 ${L.sheet}줄과 따로)`);
+  ok(!["튀긴 새송이 포션", "마늘쫑 포션 또잉", "핑거립 포션", "레드 어니언 슬라이스", "커팅 비프", "럭스 포션", "씨푸드 믹스 포션 또잉"].some((n) => n in map) && !pdfs.includes("Frozen Gorgonzola Portion") && pdfs.includes("Mad Oil") && pdfs.includes("Seafood Ragu"), "원자재를 썰거나 나눠 담은 포션류는 프랩 탭에 없음(원자재 탭 소분으로) · 매드 오일·시푸드 라구처럼 만드는 프랩은 있음"); }
 
 // 매시드 포테이토 1X = 루토사 매쉬 1PK + 매드크림 900g(2.5kg 통의 0.36) + 버터 80g (레시피)
 await p.click("#invSeg [data-iv=prep]");
@@ -48,14 +53,14 @@ await p.waitForTimeout(200);
 const conv = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep")].find((r) => /매시드 포테이토/.test(r.textContent)).querySelector(".inv-conv").textContent);
 ok(/매쉬포테이토\S* 2PK/.test(conv) && /매드크림소스\S* 0\.72EA/.test(conv), "매시드 포테이토 2X → 원재료: " + conv);
 
-// 11/26 KM "레시피 상 일드·환산량으로": 마늘쫑 포션 1포션 = 냉동 마늘종 40g → 25포션 = 1kg = 냉동마늘쫑 1EA
+// 11/26 KM "레시피 상 일드·환산량으로": 매드 오일 1X = Yield 3,000g → 재료(간 마늘·양파 찹·올리브 오일)로 바뀜
 await p.evaluate(() => {
-  const i = [...document.querySelectorAll("#invBody input[data-part=prep]")].find((x) => x.getAttribute("aria-label") === "마늘쫑 포션 또잉 재고");
-  i.value = "25"; i.dispatchEvent(new Event("change", { bubbles: true }));
+  const i = [...document.querySelectorAll("#invBody input[data-part=prep]")].find((x) => x.getAttribute("aria-label") === "매드 오일 재고");
+  i.value = "1"; i.dispatchEvent(new Event("change", { bubbles: true }));
 });
 await p.waitForTimeout(200);
-const scape = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep")].find((r) => /마늘쫑 포션/.test(r.textContent)).querySelector(".inv-conv").textContent);
-ok(/1포션 = 40g/.test(scape) && /냉동마늘쫑\S* 1EA/.test(scape), "마늘쫑 포션 25 → 냉동마늘쫑 1EA (1포션 40g): " + scape);
+const oil = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep")].find((r) => /매드 오일/.test(r.textContent)).querySelector(".inv-conv").textContent);
+ok(/1X = 3,000g/.test(oil) && /→/.test(oil) && /올리브/.test(oil) && !/못 바꾼|못 바꿈/.test(oil), "매드 오일 1X → 원재료 (Yield 3,000g): " + oil);
 
 // 소분(KM: 감자튀김 등): 원자재 줄에 포션 칸이 처음부터 열림, 1포션 g = 레시피(감자튀김 200g) → 10포션 = 2kg = 1PK
 await p.click("#invSeg [data-iv=raw]");

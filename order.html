@@ -5224,11 +5224,18 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (batch || pg) out.push({ u: "g", g: 1, t: "" });
     return out;
   }
+  // 11/29 KM "인벤토리 프랩 탭은 프랩 레시피 품목으로 · 원자재 포션류 프랩은 제외하고 진짜 프랩류들"
+  //  진짜 프랩 = 지금 파는 메뉴가 쓰는 프랩 레시피 중 재료가 2가지 이상(물 포함)이고 이름이 Portion·Thawing이 아닌 것. 원자재 하나를 썰거나 나눠 담거나 녹인 것(포션·슬라이스·찹·또잉)은 원자재 탭의 [소분]으로 셈
+  //  매장이 따로 정하면 그대로: prepCfg[레시피 이름].inv = true(넣기) / false(빼기)
+  function invPrepReal(p) { const c = ((db.prepCfg || {})[p.name] || {}).inv; return c === true || c === false ? c : p.ing.length >= 2 && !/portion|thawing/i.test(p.name); }
   function invPreps(M) {
     const g = dayGross(TODAY, false).v;
-    const list = M.prepSheet.length ? M.prepSheet.map((x) => ({ name: x.name, code: x.code || "" })) : M.prep.map((p) => ({ name: p.short || p.name, code: p.code || "" }));
+    const sheetOf = new Map(); M.prepSheet.forEach((x) => { const f = prepPdfOf(M, x); if (f && !sheetOf.has(f.name)) sheetOf.set(f.name, x); }); /* 프랩 시트에 같은 프랩이 있으면 그 이름·번호로 보여 줌 */
+    const real = M.livePrep.filter(invPrepReal);
+    const list = real.length ? real.map((p) => { const sh = sheetOf.get(p.name); return { name: sh ? sh.name : PREP_KO[p.name.toLowerCase()] || p.name, code: (sh && sh.code) || p.code || "", pdf: p }; })
+      : M.prepSheet.length ? M.prepSheet.map((x) => ({ name: x.name, code: x.code || "" })) : M.prep.map((p) => ({ name: p.short || p.name, code: p.code || "" })); /* 프랩 레시피가 아직 없으면 예전대로 프랩 시트 */
     return list.map((x) => {
-      const pdf = prepPdfOf(M, x);
+      const pdf = x.pdf || prepPdfOf(M, x);
       const opts = pdf ? invRecipeUnits(M, pdf) : [];
       // 레시피로 단위를 못 정하면(As needed 등) 프랩 탭 단위 그대로
       const ex = opts.length ? null : prepExpect(M, x.name, x.code, g, pdf);
@@ -5236,7 +5243,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       const want = pdf && ((db.prepCfg || {})[pdf.name] || {}).invU;
       const def = (opts.find((o) => o.u === want) || (pdf && /portion/i.test(pdf.name) && opts.find((o) => o.u === "포션")) || opts[0] || {}).u || "";
       return { ...x, id: (x.code ? x.code + " " : "") + x.name, pdf, opts, def };
-    });
+    }).filter((x) => !real.length || x.opts.length); /* 레시피에서 고른 목록은 셀 단위가 없는 것(피자 팬 코팅 등)을 뺌 */
   }
   // 프랩 수량(그 단위) → 원재료
   function invPrepRaw(M, x, n, u) {
