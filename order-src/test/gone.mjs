@@ -69,6 +69,9 @@ ok(stl.every((x) => x.A == null && x.b > 0 && x.a / x.b < 1 / 3 && x.tA * x.loss
   const P1 = await open(D1), S1 = await snap(P1), P2 = await open(D2), S2 = await snap(P2), R2 = new Map(S2.rows.map((r) => [r.n, r]));
   const xs = S1.rows.filter((r) => r.use > 0.05 && R2.get(r.n) && R2.get(r.n).use != null).map((r) => ({ n: r.n, x: R2.get(r.n).use / r.use })), med = xs.map((v) => v.x).sort((p, q) => p - q)[xs.length >> 1], down = xs.filter((v) => v.x < 0.95);
   ok(Math.abs(med - 1) < 0.02 && down.length <= xs.length * 0.1, `Gross만 먼저 온 날(${lastK.slice(13)} 메뉴 없음)이 있어도 사용량이 한쪽으로 묽어지지 않음: 가운데 ×${med.toFixed(3)} · 5% 넘게 줄어든 품목 ${down.length}/${xs.length} (고치기 전 11/29 자료: 72/116, 가운데 ×0.91)` + (down.length ? " — " + down.slice(0, 5).map((v) => `${v.n} ×${v.x.toFixed(2)}`).join(", ") : "")); }
+// 메뉴 자동 연결(11/29): '물'·펫 메뉴는 자동 연결 안 함 · 꼬리표 붙은 같은 메뉴는 그대로 자동 연결
+const am = await P.evaluate(() => { const M = window.__orderCalc.model(), t = (m, c) => { const z = M.resolveMenu(m, c); return !z ? "" : z.skip ? "skip" : z.recipe.name; }; return { water: t("물", "Master>Master"), pet: t("포레스트 펫 스테이크", "Pet Menu>Pet Menu"), tday: t("갈릭 스노잉 피자_T Day", "Membership>티데이") }; });
+ok(am.water !== "Double Seafood Tomato Pasta" && am.pet !== "Forest Strip Steak" && am.tday === "Garlic Snowing Pizza_Roma", `메뉴 자동 연결: '물'·펫 메뉴는 사람 메뉴로 안 붙음 · T Day 피자는 그대로 (${JSON.stringify(am)})`);
 // 레시피 파일 올리기 지킴이(11/28): 그 달 레시피를 새 파일로 바꾸면 사라질 레시피를 찾아 줌
 const lr = await P.evaluate(() => { const C = window.__orderCalc, db = typeof C.db === "function" ? C.db() : C.db; const ms = Object.keys(db).filter((k) => /^month\./.test(k) && db[k].line && db[k].line.recipes).sort(), m = ms[ms.length - 1].slice(6), cur = db["month." + m].line.recipes;
   const only = cur.filter((r) => !ms.slice(0, -1).some((k) => db[k].line.recipes.some((x) => x.name === r.name)) && !((db.customRecipes || {}).line || []).some((x) => x.name === r.name && !x.months && !x.until));

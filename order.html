@@ -2737,7 +2737,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       else {
         let top = null, sc = 0;
         recipeCands.forEach((r) => [r.short, r.name].forEach((k) => { const v = dice(base, k); if (v > sc) { sc = v; top = r; } }));
-        if (sc >= 0.62 && !/세트/.test(base)) res = { recipe: top, auto: true, sc }; // 11/20: 세트 이름 줄은 자동 연결 안 함 (구성 메뉴가 따로 옴 — 예전에도 세트는 skip)
+        // 11/29: 이름이 너무 짧은 줄('물' → 더블 씨푸드 토마토 파스타)·펫 메뉴(포레스트 펫 스테이크 → 포레스트 스트립 스테이크)·음료 분류는 자동 연결 안 함 (11/28 판매에서 잘못 붙은 것들)
+        const autoOk = base.replace(/\s/g, "").length >= 3 && !/펫|Pet/i.test(base + " " + (cat || "")) && !/Beverage|Beer|Wine/i.test(cat || "");
+        if (sc >= 0.62 && autoOk && !/세트/.test(base)) res = { recipe: top, auto: true, sc }; // 11/20: 세트 이름 줄은 자동 연결 안 함 (구성 메뉴가 따로 옴 — 예전에도 세트는 skip)
       }
       menuMap.set(mk, res);
       return res;
