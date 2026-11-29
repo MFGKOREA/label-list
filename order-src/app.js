@@ -3328,10 +3328,11 @@
   //  저장 inv.<날짜> = { raw: {행키: "3+0.5"}, sub: {품목키: 포션 수}, prep: {프랩id: "1.5"}, prepU: {프랩id: 단위}, at } — 발주 계산에는 안 씀.
   //  행키 = 앱 품목키, MIS에만 있는 품목은 "mis:코드". 설정(날짜와 상관없음): itemCfg.subG(1포션 g)·sub(소분 칸)·misF(앱 1단위 = MIS 몇), prepCfg.invU(프랩 세는 단위)
   let invTab = "raw", invQ = "", invFilter = "all";
+  const invOpen = new Set(); /* 펼친 프랩 줄(프랩 id). 기본은 접힘 */
   const invDay = () => $("invDate").value || TODAY;
   const invRec = () => db["inv." + invDay()] || {};
   const invSave = (part, id, v) => {
-    const r = invRec(), o = { raw: { ...(r.raw || {}) }, sub: { ...(r.sub || {}) }, prep: { ...(r.prep || {}) }, prepU: { ...(r.prepU || {}) } };
+    const r = invRec(), o = { raw: { ...(r.raw || {}) }, sub: { ...(r.sub || {}) }, prep: { ...(r.prep || {}) }, prepU: { ...(r.prepU || {}) }, pan: { ...(r.pan || {}) }, panD: { ...(r.panD || {}) } };
     if (v === "" || v == null) delete o[part][id]; else o[part][id] = v;
     setKey("inv." + invDay(), { ...o, at: Date.now() });
   };
@@ -3428,6 +3429,32 @@
     if (o && o.g != null) return u === "X" ? M.prepToRaw(x.pdf, n, "X") : M.prepToRaw(x.pdf, n * o.g, "g");
     return M.prepToRaw(x.pdf, n, u);
   }
+  // 11/29 KM "접기 상태 기본으로 · 아래 3x2 카드 6개: 서드팬 식스팬 나인팬 / 드레인 드레인 드레인 · 프랩 아이템 품목별로" (고른 것: 저울 무게(팬 포함)를 넣음 · 6/4인치는 카드에서 고름)
+  //  팬째 저울에 올린 무게(g)를 넣으면 팬 무게를 빼고 프랩 g으로 → 레시피 일드로 원재료. 같은 팬이 여러 개면 "1250+980"(개수만큼 팬 무게를 뺌)
+  //  팬 무게(g) = KM Inventory_Conversion_Sheet_260730 'INVEN 출력용' 표. 나인팬은 6인치뿐. 저장 inv.<날짜>.pan = { "프랩id|카드": "1250+980" } · panD = { "프랩id|카드": 4 }(깊이, 프랩별로 prepCfg.pd<카드>에 기억)
+  const PAN_TARE = { t: { 6: 396, 4: 300 }, s: { 6: 246, 4: 152 }, n: { 6: 110 }, td: { 6: 472, 4: 378 }, sd: { 6: 280, 4: 184 }, nd: { 6: 132 } };
+  const PAN_CARDS = [["t", "서드팬"], ["s", "식스팬"], ["n", "나인팬"], ["td", "서드 + 드레인"], ["sd", "식스 + 드레인"], ["nd", "나인 + 드레인"]];
+  const invPanDepth = (rec, x, c) => { const d = num((rec.panD || {})[x.id + "|" + c]) || num(((db.prepCfg || {})[x.pdf ? x.pdf.name : ""] || {})["pd" + c]) || 6; return PAN_TARE[c][d] ? d : 6; };
+  function invPan(rec, x) {
+    let g = 0, any = false, bad = false;
+    const cards = PAN_CARDS.map(([c, t]) => {
+      const raw = (rec.pan || {})[x.id + "|" + c] ?? "", d = invPanDepth(rec, x, c), tare = PAN_TARE[c][d], ok = raw !== "" && invVal(raw) != null;
+      const terms = ok ? String(raw).replace(/[\s,]/g, "").split("+").filter(Boolean).map(Number) : [], light = terms.some((v) => v <= tare);
+      const net = ok && !light ? terms.reduce((a, v) => a + v - tare, 0) : null;
+      if (raw !== "") any = true; if ((raw !== "" && !ok) || light) bad = true; if (net > 0) g += net;
+      return { c, t, raw, d, tare, n: terms.length, net, light, badNum: raw !== "" && !ok };
+    });
+    return { g, any, bad, cards };
+  }
+  // 프랩 한 줄의 합: 바로 넣은 수량(X·포션·g) + 팬 무게 합(g) → 원재료
+  function invPrepSum(M, x, rec) {
+    const n = invVal((rec.prep || {})[x.id]), u = (rec.prepU || {})[x.id] || x.def, pan = invPan(rec, x), parts = [];
+    if (n > 0) parts.push(invPrepRaw(M, x, n, u)); if (pan.g > 0) parts.push(invPrepRaw(M, x, pan.g, "g"));
+    let m = null, fail = false; const miss = [];
+    parts.forEach((q) => { if (!q) { fail = true; return; } m = m || new Map(); q.forEach((v, k) => m.set(k, (m.get(k) || 0) + v)); if (q.miss) miss.push(...q.miss); });
+    if (m) m.miss = [...new Set(miss)];
+    return { n, u, pan, has: n != null || pan.any, pos: n > 0 || pan.g > 0, m: fail ? null : m, miss: m ? m.miss : [] };
+  }
   // 소분(원자재를 포션으로 나눠 둔 것)의 1포션 g: 매장 설정 → 라인 레시피에서 그 품목을 가장 많이 쓰는 g → 자기 자신을 원재료로 하는 포션 프랩
   function invSubG(M, it) {
     const c = num(((db.itemCfg || {})[it.key] || {}).subG); if (c > 0) return { g: c, src: "설정" };
@@ -3467,8 +3494,8 @@
   function invTotals(M) {
     const rec = invRec(), rows = invRows(M), byKey = new Map(rows.map((r) => [r.key, r])), fromPrep = new Map(), bad = [], part = [];
     invPreps(M).forEach((x) => {
-      const n = invVal((rec.prep || {})[x.id]); if (n == null || n <= 0) return;
-      const m = invPrepRaw(M, x, n, (rec.prepU || {})[x.id] || x.def);
+      const S = invPrepSum(M, x, rec); if (!S.pos) return;
+      const m = S.m;
       if (!m) { bad.push(x.name); return; }
       if (m.miss && m.miss.length) part.push(`${x.name}(${m.miss.join("·")})`);
       m.forEach((q, k) => fromPrep.set(k, (fromPrep.get(k) || 0) + q));
@@ -3492,12 +3519,12 @@
     const rec = invRec(), box = $("invBody"), q = invQ.trim();
     const hit = (...t) => !q || t.some((x) => x && (String(x).replace(/\s/g, "").toLowerCase().includes(q.replace(/\s/g, "").toLowerCase()) || dice(q, x) > 0.5));
     const T = invTotals(M), EXP = invExpected(M), preps = invPreps(M);
-    const pc = preps.filter((x) => invVal((rec.prep || {})[x.id]) != null).length, rc = T.rows.filter((r) => r.counted).length, need = T.rows.filter((r) => !r.stop).length;
+    const PS = new Map(preps.map((x) => [x.id, invPrepSum(M, x, rec)])), pc = preps.filter((x) => PS.get(x.id).has).length, rc = T.rows.filter((r) => r.counted).length, need = T.rows.filter((r) => !r.stop).length;
     const offN = T.rows.filter((r) => r.it && r.counted && invOff(r.tot, EXP.get(r.key))).length;
     const done = Math.min(1, (rc + pc) / Math.max(1, need + preps.length));
     // 선택지 줄이기(11/26 KM 공유 "선택지를 줄이는 규칙"): 거르기는 해당 품목이 있을 때만, 숫자와 함께. 확인 필요만 색으로
-    const todoN = invTab === "prep" ? preps.filter((x) => x.opts.length && invVal((rec.prep || {})[x.id]) == null).length : need - rc;
-    const chkN = invTab === "prep" ? preps.filter((x) => { const n = invVal((rec.prep || {})[x.id]); if (!(n > 0)) return false; const m = invPrepRaw(M, x, n, (rec.prepU || {})[x.id] || x.def); return !m || (m.miss && m.miss.length); }).length : T.rows.filter((r) => r.counted && ((r.it && invOff(r.tot, EXP.get(r.key))) || !r.fx || (r.fx && r.fx.soft && !r.misOnly))).length;
+    const todoN = invTab === "prep" ? preps.filter((x) => x.opts.length && !PS.get(x.id).has).length : need - rc;
+    const chkN = invTab === "prep" ? preps.filter((x) => { const S = PS.get(x.id); return S.pan.bad || (S.pos && (!S.m || S.miss.length)); }).length : T.rows.filter((r) => r.counted && ((r.it && invOff(r.tot, EXP.get(r.key))) || !r.fx || (r.fx && r.fx.soft && !r.misOnly))).length;
     if (invFilter === "chk" && !chkN) invFilter = "all";
     $("invFilt").innerHTML = (todoN || chkN || invFilter !== "all" ? `<button type="button" data-f="all" aria-pressed="${invFilter === "all"}">전체</button>` : "") +
       (todoN && todoN < need + preps.length ? `<button type="button" data-f="todo" aria-pressed="${invFilter === "todo"}">안 센 것 ${todoN}</button>` : "") +
@@ -3506,7 +3533,7 @@
     $("invSum").innerHTML = `<span>원자재 <b>${rc}</b>/${need} · 프랩 <b>${pc}</b>/${preps.length}</span><span class="inv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done * 100)}"><i style="width:${(done * 100).toFixed(1)}%"></i></span>`;
     const fmtRaw = (m) => [...m].map(([k, v]) => { const it = M.items.find((i) => i.key === k); return `${esc(it ? it.name : k)} ${invF(v)}${esc(it ? invUnitName(it) : "")}`; }).join(" · ");
     // 11/29 KM "입력하고 엔터 아래로 내려가게": 아이폰 숫자 키패드(inputmode=decimal)엔 엔터 키가 없음 → 칸 옆 [다음] 단추가 엔터와 같은 일(저장하고 다음 품목 칸으로)
-    const plusBtn = (part, id) => `<button type="button" class="inv-plus" data-plus="${part}" data-pid="${esc(id)}" aria-label="더하기" tabindex="-1">+</button>` + (part === "raw" || part === "prep" ? `<button type="button" class="inv-plus inv-next" data-next="${part}" data-pid="${esc(id)}" aria-label="저장하고 다음 품목" tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>` : "");
+    const plusBtn = (part, id) => `<button type="button" class="inv-plus" data-plus="${part}" data-pid="${esc(id)}" aria-label="더하기" tabindex="-1">+</button>` + (part === "raw" || part === "prep" || part === "pan" ? `<button type="button" class="inv-plus inv-next" data-next="${part}" data-pid="${esc(id)}" aria-label="저장하고 다음 품목" tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>` : "");
     if (invTab === "raw") {
       const groups = new Map(); T.rows.forEach((r) => { const g = groups.get(r.g) || { n: 0, c: 0 }; if (!r.stop) { g.n++; if (r.counted) g.c++; } groups.set(r.g, g); });
       let last = "", h = "";
@@ -3531,15 +3558,23 @@
     } else if (invTab === "prep") {
       let h = "";
       preps.filter((x) => hit(x.name, x.pdf && x.pdf.name)).forEach((x) => {
-        const raw = (rec.prep || {})[x.id] ?? "", n = invVal(raw), u = (rec.prepU || {})[x.id] || x.def, o = x.opts.find((k) => k.u === u) || {};
-        if (invFilter === "todo" && (n != null || !x.opts.length)) return;
-        const m = n > 0 ? invPrepRaw(M, x, n, u) : null, partial = m && m.miss && m.miss.length;
-        if (invFilter === "chk" && !(n > 0 && (!m || partial))) return;
+        const raw = (rec.prep || {})[x.id] ?? "", S = PS.get(x.id), n = S.n, u = S.u, o = x.opts.find((k) => k.u === u) || {}, pan = S.pan, open = invOpen.has(x.id);
+        if (invFilter === "todo" && (S.has || !x.opts.length)) return;
+        const m = S.pos ? S.m : null, partial = m && m.miss && m.miss.length;
+        if (invFilter === "chk" && !(pan.bad || (S.pos && (!m || partial)))) return;
         const basis = [x.pdf ? esc(x.pdf.name) : "", o.t ? esc(o.t) : ""].filter(Boolean).join(" · ");
-        const conv = n > 0 ? (m ? (m.size ? "→ " + fmtRaw(m) : "") + (partial ? ` <b class="inv-bad">못 바꾼 재료: ${m.miss.map(esc).join(", ")}</b>` : "") : `<b class="inv-bad">원재료로 못 바꿈 · 원자재 칸에 직접 넣어 주세요</b>`) : "";
+        const conv = S.pos ? (m ? (m.size ? "→ " + fmtRaw(m) : "") + (partial ? ` <b class="inv-bad">못 바꾼 재료: ${m.miss.map(esc).join(", ")}</b>` : "") : `<b class="inv-bad">원재료로 못 바꿈 · 원자재 칸에 직접 넣어 주세요</b>`) : "";
         const sel = x.opts.length > 1 ? `<select data-part="pu" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 단위">${x.opts.map((k) => `<option value="${esc(k.u)}"${k.u === u ? " selected" : ""}>${esc(k.label || k.u)}</option>`).join("")}</select>` : `<em>${esc((x.opts[0] || {}).label || u)}</em>`;
         const sumLine = String(raw).includes("+") && n != null ? `<span class="inv-eq">= ${invF(n)}</span>` : "";
-        h += `<div class="inv-row prep${n != null ? " done" : ""}"><span class="inv-n">${esc(x.name)}<small>${esc(x.code)}</small></span><span class="inv-in">${sumLine}<input id="iv-${esc(x.id)}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="prep" data-id="${esc(x.id)}" value="${esc(raw)}" aria-label="${esc(x.name)} 재고"${x.opts.length ? "" : " disabled"}>${x.opts.length ? plusBtn("prep", x.id) + sel : ""}</span><div class="inv-conv">${x.opts.length ? (basis ? `<span class="inv-basis">${basis}</span>` : "") : '<span class="inv-bad">레시피 없음 · 원자재 칸에 직접</span>'}${conv ? `<br>${conv}` : ""}${invBad(raw) ? '<br><b class="inv-bad">숫자와 + 만 넣어 주세요</b>' : ""}</div></div>`;
+        const panNote = pan.any ? ` · 팬 ${pan.bad && !(pan.g > 0) ? "확인" : won(Math.round(pan.g)) + "g"}` : "";
+        // 팬 카드 6개 (펼쳤을 때만): 저울 무게 칸 · 팬 깊이(누르면 6″ ↔ 4″) · 팬을 뺀 무게
+        const cards = !open || !x.opts.length ? "" : `<div class="inv-pans" id="pans-${esc(x.id)}">${basis ? `<p class="inv-basis">${basis} · 팬째 저울 무게(g)를 넣으면 팬 무게를 빼요</p>` : ""}<div class="pan-grid">${pan.cards.map((k) => { const pid = x.id + "|" + k.c, two = !!PAN_TARE[k.c][4];
+            const dep = two ? `<button type="button" class="pan-d" data-pd="${esc(pid)}" aria-label="${esc(k.t)} 깊이 ${k.d}인치 · 누르면 ${k.d === 6 ? 4 : 6}인치">${k.d}″ · ${k.tare}g</button>` : `<span class="pan-d">${k.d}″ · ${k.tare}g</span>`;
+            const net = k.badNum ? '<b class="inv-bad">숫자와 + 만</b>' : k.light ? '<b class="inv-bad">팬보다 가벼워요</b>' : k.net != null ? `<b>${won(Math.round(k.net))}g</b>${k.n > 1 ? ` <i>${k.n}개</i>` : ""}` : "";
+            return `<div class="pan-card${k.net != null ? " has" : ""}${k.badNum || k.light ? " bad" : ""}"><label for="pn-${esc(pid)}">${esc(k.t)}</label><input id="pn-${esc(pid)}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="g" data-part="pan" data-id="${esc(pid)}" value="${esc(k.raw)}" aria-label="${esc(x.name)} ${esc(k.t)} 저울 무게"><span class="pan-acts">${plusBtn("pan", pid)}</span>${dep}<span class="pan-net">${net}</span></div>`; }).join("")}</div></div>`;
+        const fold = x.opts.length ? `<button type="button" class="inv-fold" data-fold="${esc(x.id)}" aria-expanded="${open}" aria-controls="pans-${esc(x.id)}"><span>${esc(x.name)}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : esc(x.name);
+        const lines = [x.opts.length ? "" : '<span class="inv-bad">레시피 없음 · 원자재 칸에 직접</span>', conv, invBad(raw) ? '<b class="inv-bad">숫자와 + 만 넣어 주세요</b>' : "", !open && pan.bad ? '<b class="inv-bad">팬 무게 확인 · 펼쳐서 봐 주세요</b>' : ""].filter(Boolean).join("<br>");
+        h += `<div class="inv-row prep${S.has ? " done" : ""}${open ? " open" : ""}"><span class="inv-n">${fold}<small>${esc(x.code)}${panNote}</small></span><span class="inv-in">${sumLine}<input id="iv-${esc(x.id)}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="prep" data-id="${esc(x.id)}" value="${esc(raw)}" aria-label="${esc(x.name)} 재고"${x.opts.length ? "" : " disabled"}>${x.opts.length ? plusBtn("prep", x.id) + sel : ""}</span>${lines ? `<div class="inv-conv">${lines}</div>` : ""}${cards}</div>`;
       });
       box.innerHTML = h || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 프랩이 없어요" : "프랩 목록이 없어요"}</div>`;
     } else {
@@ -3592,7 +3627,17 @@
     if (i.value && !/\+$/.test(i.value)) i.value += "+";
     i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (er) {}
   });
-  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
+  // 프랩 줄 펼치기/접기 · 팬 깊이 바꾸기(6″ ↔ 4″, 그 프랩의 다음 인벤토리에도 기억)
+  $("invBody").addEventListener("click", (e) => {
+    const f = e.target.closest("[data-fold]");
+    if (f) { const id = f.dataset.fold; if (invOpen.has(id)) invOpen.delete(id); else invOpen.add(id); const y = window.scrollY; renderInv(); window.scrollTo(0, y); const nb = $("invBody").querySelector(`[data-fold="${CSS.escape(id)}"]`); if (nb) nb.focus({ preventScroll: true }); return; }
+    const d = e.target.closest("[data-pd]"); if (!d) return;
+    const pid = d.dataset.pd, cut = pid.lastIndexOf("|"), id = pid.slice(0, cut), c = pid.slice(cut + 1), x = invPreps(model()).find((q) => q.id === id); if (!x || !PAN_TARE[c]) return;
+    const nd = invPanDepth(invRec(), x, c) === 6 ? 4 : 6; if (!PAN_TARE[c][nd]) return;
+    invSave("panD", pid, nd); if (x.pdf) cfgSet("prepCfg", x.pdf.name, { ["pd" + c]: nd });
+    invKeep(`#invBody [data-pd="${CSS.escape(pid)}"]`);
+  });
+  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg], [data-pd]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
   $("invBody").addEventListener("click", (e) => {
     const b = e.target.closest("[data-subtg]"); if (!b) return;
     e.preventDefault();
@@ -3624,7 +3669,8 @@
   function invNext(i) {
     const rowsSel = "input[data-part=raw], input[data-part=prep]:not([disabled])";
     const all = [...$("invBody").querySelectorAll(rowsSel)], row = i.closest(".inv-row");
-    const here = row ? row.querySelector(rowsSel) : i, n = all[all.indexOf(here) + 1];
+    const pans = i.dataset.part === "pan" && row ? [...row.querySelectorAll("input[data-part=pan]")] : [], np = pans[pans.indexOf(i) + 1]; /* 팬 칸에서는 같은 프랩의 다음 팬 칸으로, 마지막이면 다음 프랩 */
+    const here = row ? row.querySelector(rowsSel) : i, n = np || all[all.indexOf(here) + 1];
     const nextSel = n ? `#invBody input[data-part=${n.dataset.part}][data-id="${CSS.escape(n.dataset.id)}"]` : null;
     invCommit(i); clearTimeout(invKeepT);
     const y = window.scrollY; renderInv(); window.scrollTo(0, y);
@@ -3640,7 +3686,7 @@
   $("invBody").addEventListener("pointerdown", (e) => {
     const b = e.target.closest("[data-next]"); if (!b) return;
     e.preventDefault();
-    const row = b.closest(".inv-row"), i = row && (row.querySelector(`input[data-part=${b.dataset.next}]`)); if (i) invNext(i);
+    const row = b.closest(".inv-row"), i = row && (row.querySelector(`input[data-part=${b.dataset.next}][data-id="${CSS.escape(b.dataset.pid || "")}"]`) || row.querySelector(`input[data-part=${b.dataset.next}]`)); if (i) invNext(i);
   });
   // ---------- 품목 설정 (11/28 KM 시안 3번): 발주 품목 설정 목록의 [설정] → 한 품목의 설정을 한 화면에서 ----------
   //  보이기(itemCfg.hide) · 소분으로 셈(sub) · 레시피로만 계산(recipeOnly) 스위치, 여유분 슬라이더(ssLv·ssCap), 보관 위치(loc), 고급(tbG·shelf·useK·vegDays)

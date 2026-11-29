@@ -60,7 +60,32 @@ await p.evaluate(() => {
 });
 await p.waitForTimeout(200);
 const oil = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep")].find((r) => /매드 오일/.test(r.textContent)).querySelector(".inv-conv").textContent);
-ok(/1X = 3,000g/.test(oil) && /→/.test(oil) && /올리브/.test(oil) && !/못 바꾼|못 바꿈/.test(oil), "매드 오일 1X → 원재료 (Yield 3,000g): " + oil);
+ok(/→/.test(oil) && /간마늘\S* 0\.5PK/.test(oil) && /올리브/.test(oil) && !/못 바꾼|못 바꿈/.test(oil), "매드 오일 1X → 원재료 (Yield 3,000g, 간 마늘 250g = 0.5PK): " + oil);
+
+// 11/29 KM "접기 상태 기본 · 3x2 카드 6개(서드·식스·나인 / 드레인) · 프랩 품목별로": 저울 무게(팬 포함)를 넣으면 팬 무게를 빼고 프랩 g으로
+{ const setV = async (sel, v) => { await p.evaluate(([s, val]) => { const i = document.querySelector(s); i.value = val; i.dispatchEvent(new Event("change", { bubbles: true })); }, [sel, v]); await p.waitForTimeout(250); };
+  const closed = await p.evaluate(() => ({ open: document.querySelectorAll("#invBody .inv-row.prep.open").length, cards: document.querySelectorAll("#invBody .pan-card").length, folds: document.querySelectorAll("#invBody [data-fold][aria-expanded=false]").length, rows: document.querySelectorAll("#invBody .inv-row.prep").length }));
+  ok(closed.open === 0 && closed.cards === 0 && closed.folds === closed.rows && closed.rows > 20, `프랩 줄은 접힌 상태가 기본 (${closed.rows}줄 · 펼친 줄 0 · 카드 0)`);
+  await p.click('#invBody [data-fold$="갈릭 브이용"]'); await p.waitForTimeout(250);
+  const lab = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep.open .pan-card")].map((c) => c.querySelector("label").textContent + " " + c.querySelector(".pan-d").textContent));
+  ok(lab.length === 6 && lab.join("|") === "서드팬 6″ · 396g|식스팬 6″ · 246g|나인팬 6″ · 110g|서드 + 드레인 6″ · 472g|식스 + 드레인 6″ · 280g|나인 + 드레인 6″ · 132g" && (await p.evaluate(() => getComputedStyle(document.querySelector(".pan-grid")).gridTemplateColumns.split(" ").length)) === 3, "펼치면 카드 6개(3 × 2): " + lab.join(" | "));
+  await setV('input[data-part=pan][data-id$="갈릭 브이용|t"]', "1896+1396"); // (1896−396) + (1396−396) = 2,500g
+  await setV('input[data-part=pan][data-id$="갈릭 브이용|sd"]', "1280"); // 1280 − 280 = 1,000g
+  const a1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { nets: [...r.querySelectorAll(".pan-net")].map((x) => x.textContent), small: r.querySelector(".inv-n small").textContent, conv: (r.querySelector(".inv-conv") || {}).textContent || "", done: r.classList.contains("done") }; });
+  ok(a1.nets[0] === "2,500g 2개" && a1.nets[4] === "1,000g" && /팬 3,500g/.test(a1.small) && a1.done, `팬 무게를 뺀 값: 서드 ${a1.nets[0]} · 식스+드레인 ${a1.nets[4]} · 줄 요약 "${a1.small}"`);
+  // 갈릭 브이용 1X = 4,500g에 갈릭 브이용 엑기스 500g → 3,500g이면 엑기스 389g
+  ok(/갈릭브이용엑기스\S* 0\.19EA/.test(a1.conv), `팬 무게 합 3,500g → 원재료: ${a1.conv} (엑기스 500g × 3,500 ÷ 4,500 = 389g)`);
+  await p.focus('input[data-part=pan][data-id$="갈릭 브이용|sd"]'); // 칸에 커서가 있는 채로 깊이 단추를 눌러도(＋·다음 단추가 보이는 상태) 헛눌리지 않아야 함
+  await p.click('#invBody [data-pd$="갈릭 브이용|sd"]'); await p.waitForTimeout(300); // 식스 + 드레인 6″ 280g → 4″ 184g
+  const a2 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"), C = window.__orderCalc; return { d: r.querySelectorAll(".pan-d")[4].textContent, net: r.querySelectorAll(".pan-net")[4].textContent, cfg: (C.db().prepCfg || {})["Garlic Bouillon"] || {}, rec: C.db()[Object.keys(C.db()).filter((k) => /^inv\./.test(k)).sort().pop()] }; });
+  ok(a2.d === "4″ · 184g" && a2.net === "1,096g" && a2.cfg.pdsd === 4 && Object.values(a2.rec.panD || {}).includes(4), `팬 깊이를 누르면 4인치로: ${a2.d} → ${a2.net} · 그 프랩에 기억(prepCfg.pdsd ${a2.cfg.pdsd})`);
+  ok(!(await p.evaluate(() => !!document.querySelector('#invBody [data-pd$="갈릭 브이용|n"]'))), "나인팬은 6인치뿐이라 깊이 단추 없음");
+  await setV('input[data-part=pan][data-id$="갈릭 브이용|n"]', "100");
+  const a3 = await p.evaluate(() => ({ net: document.querySelectorAll("#invBody .inv-row.prep.open .pan-net")[2].textContent, chk: document.querySelector("#invFilt").textContent }));
+  ok(/가벼워요/.test(a3.net) && /확인 필요 1/.test(a3.chk), `팬보다 가벼운 무게(나인팬 100g)는 빼지 않고 알림: "${a3.net}" · ${a3.chk}`);
+  await setV('input[data-part=pan][data-id$="갈릭 브이용|n"]', ""); await setV('input[data-part=pan][data-id$="갈릭 브이용|t"]', ""); await setV('input[data-part=pan][data-id$="갈릭 브이용|sd"]', "");
+  await p.click('#invBody [data-fold$="갈릭 브이용"]'); await p.waitForTimeout(250);
+  ok((await p.evaluate(() => document.querySelectorAll("#invBody .pan-card").length)) === 0 && posts.some((x) => /"pan":\{"[^"]*갈릭 브이용\|t":"1896\+1396"/.test(x || "")), "다시 누르면 접힘 · 팬 무게는 시트 inv.날짜의 pan에 저장"); }
 
 // 소분(KM: 감자튀김 등): 원자재 줄에 포션 칸이 처음부터 열림, 1포션 g = 레시피(감자튀김 200g) → 10포션 = 2kg = 1PK
 await p.click("#invSeg [data-iv=raw]");

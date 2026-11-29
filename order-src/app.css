@@ -1300,3 +1300,31 @@ button.st-row:active { background: var(--fill); }
 /* 11/29 아이폰 키보드를 닫은 뒤 고정 요소가 떠 있는 버그: 보이는 화면 아래 끝에 맞춰 끌어내림(--vvShift, app.js) */
 .dock, .totop, .totop-pos { translate: 0 var(--vvShift, 0px); }
 .toast { translate: -50% var(--vvShift, 0px); }
+
+/* 인벤토리 프랩: 접힌 줄이 기본, 이름을 누르면 팬 카드 6개(서드·식스·나인 / 드레인) — 11/29 KM */
+.inv-fold { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; margin: -6px 0; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; touch-action: manipulation; -webkit-user-select: none; user-select: none; cursor: pointer; position: relative; }
+.inv-fold::after { content: ""; position: absolute; inset: -6px -8px; }
+.inv-fold span { min-width: 0; text-wrap: pretty; }
+.inv-fold svg { flex: none; color: var(--muted); transition: transform 160ms ease-out; }
+.inv-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+.inv-fold:active { opacity: .6; }
+.inv-pans { grid-column: 1 / -1; margin: 2px 0 4px; }
+.inv-pans .inv-basis { margin: 0 0 8px; font-size: 12.5px; text-wrap: pretty; }
+.pan-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pan-card { display: grid; gap: 5px; align-content: start; min-width: 0; padding: 9px 8px 8px; border-radius: 12px; background: var(--fill); }
+.pan-card label { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pan-card input { width: 100%; min-width: 0; box-sizing: border-box; font-size: 16px; padding: 7px 8px; text-align: right; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: inherit; font-variant-numeric: tabular-nums; }
+.pan-card.has input { border-color: var(--accent); }
+.pan-card.bad input { border-color: var(--rose-ink); }
+.pan-d { justify-self: start; min-height: 28px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.pan-d { color: inherit; touch-action: manipulation; cursor: pointer; position: relative; }
+button.pan-d::after { content: ""; position: absolute; inset: -7px -4px; }
+button.pan-d:active { transform: scale(.96); }
+span.pan-d { border-color: transparent; background: none; padding-left: 0; display: inline-flex; align-items: center; }
+.pan-net { min-height: 17px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.pan-net i { font-style: normal; color: var(--muted); }
+.pan-acts { display: none; gap: 6px; }
+.pan-card input:focus ~ .pan-acts { display: flex; } /* 칸에 커서가 있을 때만(깊이 단추를 누를 때 줄이 밀려 헛눌리지 않게) */
+.inv-row .pan-acts .inv-plus { display: inline-block; flex: 1; }
+.inv-row.prep:focus-within .inv-in .inv-plus { display: none; }
+.inv-row.prep .inv-in:focus-within .inv-plus { display: inline-block; }
