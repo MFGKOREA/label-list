@@ -2877,10 +2877,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       let res = d.sales || null;
       // 그 달 실제 Gross가 있는 날 전부. 월 Gross(수불현황과 같이 올린 값)가 따로 있으면 그 합과 3% 안으로 맞을 때만 (메뉴와 Gross의 기간이 같아야 B가 맞음)
       const act = Object.keys(f).filter((x) => x.startsWith(m) && num(f[x].act) > 0), dg = num(d.gross), actSum = act.reduce((a, x) => a + num(f[x].act), 0);
-      if (act.length && act.every((x) => Array.isArray((db["menuDay." + x] || {}).rows)) && !(dg > 0 && Math.abs(actSum / dg - 1) > 0.03)) {
-        const agg = new Map();
-        act.forEach((x) => dayRowsOf("menuDay." + x).forEach((r) => { const q = num(r.q); if (!(q > 0) || !r.m) return; const key = (r.c || "") + "\u0001" + r.m; agg.set(key, (agg.get(key) || 0) + q); }));
-        res = { ...(d.sales || {}), rows: [...agg].map(([key, qty]) => { const [cat, menu] = key.split("\u0001"); return { cat, menu, qty }; }), daily: act.length };
+      // 11/29: 매일 아침 PC가 Gross를 먼저 받고 메뉴 판매는 몇 분~몇 시간 뒤에 받음 → 그 사이 하루라도 메뉴가 비면 예전엔 월 파일(11/12 = 11/1~11 판매)로 되돌아가
+      //  11/1~28 Gross로 나눠 레시피 사용(B)이 묽어졌음(116품목 중 72품목 −5% 넘게, 가운데 −9%). 이번 달(수불현황 없음)은 메뉴가 있는 날만으로 계산하고 Gross도 그날들만(gross)
+      const withMenu = act.filter((x) => Array.isArray((db["menuDay." + x] || {}).rows)), part = !d.ledger && !(dg > 0) && withMenu.length >= 7 && withMenu.length >= act.length - 3 && withMenu.length < act.length;
+      if (act.length && (part || (withMenu.length === act.length && !(dg > 0 && Math.abs(actSum / dg - 1) > 0.03)))) {
+        const agg = new Map(), use = part ? withMenu : act;
+        use.forEach((x) => dayRowsOf("menuDay." + x).forEach((r) => { const q = num(r.q); if (!(q > 0) || !r.m) return; const key = (r.c || "") + "\u0001" + r.m; agg.set(key, (agg.get(key) || 0) + q); }));
+        res = { ...(d.sales || {}), rows: [...agg].map(([key, qty]) => { const [cat, menu] = key.split("\u0001"); return { cat, menu, qty }; }), daily: use.length, ...(part ? { gross: use.reduce((a, x) => a + num(f[x].act), 0), skip: act.filter((x) => !withMenu.includes(x)) } : {}) };
       }
       salesMemo.set(m, res); return res;
     };
@@ -2913,7 +2916,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     line.forEach((r) => { const f = goneRec.get(r.name); let pm; try { pm = perMenu(r, f ? addDays(f, -1) : undefined); } catch (e) { return; } pm.acc.forEach((v, k) => { if (!(v > 0)) return; if (f != null) { if ((goneFrom.get(k) || "") <= f) goneFrom.set(k, f); } else nowUse.add(k); }); });
     const monthRows = allMonths.map((m) => {
       const d = mget(m);
-      const gross = num(d.gross) || grossFromForecast(m);
+      const gross = num(d.gross) || (salesOf(m) || {}).gross || grossFromForecast(m); // 메뉴가 빈 날을 뺀 이번 달은 그날들의 Gross만 (11/29)
       const actual = new Map();
       // itemCfg.as: 예전 코드의 사용량을 지금 품목으로 합침 (설도 200g → 부채살 220g, g 기준으로 환산)
       const asOf = (r) => { const c = itemCfg[r.name]; const to = c && c.as && items.find((i) => i.key === c.as); if (!to) return null; const gOf = (n) => { const m = /([\d.]+)\s*(kg|g)\b/i.exec(n); return m ? num(m[1]) * (m[2].toLowerCase() === "kg" ? 1000 : 1) : 0; }; const f = gOf(r.name) && (to.pk.g || gOf(to.name)) ? gOf(r.name) / (to.pk.g || gOf(to.name)) : 1; return { it: to, f }; };
@@ -5506,7 +5509,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         `<p class="set-note">${r.sent ? "보낸 알림: " + esc(r.sent) : r.say ? "알림 안 보냄: " + esc(r.say) : "알림 없음"}</p></details>`; }).join("");
     const mode = ((db.invCfg || {}).misMode) || "copy";
     const rad = (k, t, sub) => `<label class="set-radio${mode === k ? " on" : ""}"><input type="radio" name="misMode" value="${k}"${mode === k ? " checked" : ""}><span><b>${t}</b><small>${sub}</small></span></label>`;
-    const ag = db.misAgent || {}, ago = ag.at ? Math.round((Date.now() - ag.at) / 60e3) : null, autoOff = ag.auto === 0;
+    const ag = db.misAgent || {}, ago = ag.at ? Math.round((Date.now() - ag.at) / 60e3) : null, autoOff = ag.auto === 0, autoUnk = ag.auto == null; /* 11/29: 확장이 일하는 동안 보내는 신호(beat)에는 auto 칸이 없음 → '켜짐'으로 보이지 않게 */
     box.innerHTML =
       `<div class="set-card pad${c.on ? "" : " lc-off"}">` +
         `<div class="set-row flat"><span class="set-t">라인체크 알림<small>X이거나 빠진 항목이 있으면 수원 한글표시사항 앱으로 알려요</small></span><button type="button" class="sw" role="switch" data-lc="on" aria-checked="${c.on ? "true" : "false"}" aria-label="라인체크 알림"><i></i></button></div>` +
@@ -5530,7 +5533,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         rad("fill", "PC가 채워만 두기", "재고수량 칸만 채우고 [저장]은 내가 누름 · 준비 중") +
         rad("save", "PC가 저장까지", "저장 뒤 다시 읽어 대조하고 결과를 알림 · 준비 중") +
         (mode === "copy" ? "" : '<p class="set-note">이 방식은 아직 만들지 않았어요. 고른 방식으로 만들고, 다 되면 여기서 바로 쓰여요. 그때까지는 복사로 넣어 주세요.</p>') + `</fieldset>` +
-      `<div class="set-card"><div class="set-row"><span class="set-t">매장 PC 자동 수집<small>${ago == null ? "매장 PC 신호 없음" : autoOff ? '<b class="inv-bad">꺼져 있음 · 매출·라인체크를 스스로 안 받아요</b>' : "켜져 있음"}${ago != null ? ` · 마지막 신호 ${ago < 60 ? ago + "분" : Math.round(ago / 60) + "시간"} 전` : ""}</small></span><span class="set-state${autoOff || ago == null ? " off" : ""}">${ago == null ? "모름" : autoOff ? "꺼짐" : "켜짐"}</span></div>` +
+      `<div class="set-card"><div class="set-row"><span class="set-t">매장 PC 자동 수집<small>${ago == null ? "매장 PC 신호 없음" : autoOff ? '<b class="inv-bad">꺼져 있음 · 매출·라인체크를 스스로 안 받아요</b>' : autoUnk ? `일하는 중${ag.step ? " · " + esc(String(ag.step).slice(0, 30)) : ""} · 켜졌는지는 다음 신호 때` : "켜져 있음"}${ago != null ? ` · 마지막 신호 ${ago < 60 ? ago + "분" : Math.round(ago / 60) + "시간"} 전` : ""}</small></span><span class="set-state${autoOff || ago == null ? " off" : ""}">${ago == null || autoUnk ? "모름" : autoOff ? "꺼짐" : "켜짐"}</span></div>` +
         `<p class="set-note pad">매장 PC 크롬의 GW Agent 확장에서 켜고 끕니다 (여기서는 못 바꿔요)${autoOff ? " · 꺼져 있는 동안은 [지금 확인]으로만 볼 수 있어요" : ""}</p></div>`;
   }
   const lcSave = (patch) => { const c = lcCfg(), n = { ...c, ...patch, secs: { ...c.secs, ...(patch.secs || {}) }, kinds: { ...c.kinds, ...(patch.kinds || {}) }, at: Date.now() }; const run = lcRunAt(n.time); if (n.lunch && (run == null || +n.lunch.slice(0, 2) >= run)) n.lunch = ""; setKey("lineCheckCfg", n); renderAlerts(); toast("저장했어요"); };

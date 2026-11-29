@@ -18,7 +18,7 @@ const open = async (data) => { const p = await (await b.newContext({ timezoneId:
   await p.addInitScript(() => { try { localStorage.clear(); } catch {} });
   await p.goto("file://" + html); await p.waitForFunction(() => window.__orderCalc && window.__orderCalc.model().items.length, null, { timeout: 60000 }); p.errs = errs; return p; };
 const snap = (p) => p.evaluate(() => { const C = window.__orderCalc, M = C.model(), T = C.TODAY;
-  const rows = M.items.filter((it) => !it.foh && !it.ledgerOnly).map((it) => { let use = null, none = false; try { const r = C.calc(it.hidden ? { ...it, hidden: false } : it, C.orderWindowFor(it, T), 0, 0); none = !!r.none; use = r.none ? null : r.use; } catch (e) { none = true; } return { n: it.name, hidden: !!it.hidden, A: it.rateA, A0: it.rateA0 != null ? it.rateA0 : it.rateA, Af: it.rateAFull, B: it.rateB, gs: it.goneShare, gf: it.goneFrom, go: !!it.goneOnly, use, none, rr: it._rr, rrRaw: it._rrRaw }; });
+  const rows = M.items.filter((it) => !it.foh && !it.ledgerOnly).map((it) => { let use = null, none = false; try { const r = C.calc(it.hidden ? { ...it, hidden: false } : it, C.orderWindowFor(it, T), 0, 0); none = !!r.none; use = r.none ? null : r.use; } catch (e) { none = true; } return { n: it.name, hidden: !!it.hidden, ns: it.newShare || 0, A: it.rateA, A0: it.rateA0 != null ? it.rateA0 : it.rateA, Af: it.rateAFull, B: it.rateB, gs: it.goneShare, gf: it.goneFrom, go: !!it.goneOnly, use, none, rr: it._rr, rrRaw: it._rrRaw }; });
   return { rows, gone: [...M.goneRec.keys()], live: M.liveLine.map((r) => r.name), livePrep: M.livePrep.map((r) => r.name), prepN: M.prep.length, risk: C.risk1 ? M.items.filter((i) => !i.ledgerOnly && !i.hidden).map((it) => { try { return C.risk1(it, (C.db["input." + T] || {})[it.key]) ? it.name : null; } catch (e) { return null; } }).filter(Boolean) : [] }; });
 
 const sw = D.menuSwap || {}, wantGone = Object.keys(sw).filter((k) => sw[k] && !sw[k].to);
@@ -44,9 +44,10 @@ ok(!S.risk.some((n) => (R.get(n) || {}).hidden), "숨긴 품목은 86 위험에 
 const P0 = await open({ ...D, menuSwap: Object.fromEntries(Object.entries(sw).filter(([, v]) => v && v.to)) }), S0 = await snap(P0), R0 = new Map(S0.rows.map((r) => [r.n, r]));
 ok(S0.gone.length === 0 && S0.rows.every((r) => !(r.gs > 0) && r.Af == null), "삭제 메뉴가 없으면 몫 0 (계산에 손대지 않음)");
 // (삭제 표시가 없을 때의 B에는 삭제 메뉴 판매가 들어 있어, 11/26부터 B에서 빼던 것까지 되돌린 값과 견줌)
-const cmp = S.rows.filter((r) => R0.get(r.n) && r.use != null && R0.get(r.n).use != null).map((r) => ({ n: r.n, a: R0.get(r.n).use, b: r.use, gs: r.gs, A0: R0.get(r.n).A, B0: R0.get(r.n).B, A: r.A, B: r.B }));
-const up = cmp.filter((x) => x.b > x.a * 1.02 + 1e-6);
-ok(up.length === 0, `삭제 때문에 사용량이 늘어난 품목 없음 (${cmp.length}개 비교)` + (up.length ? " — " + up.slice(0, 5).map((x) => `${x.n} ${x.a.toFixed(2)}→${x.b.toFixed(2)}`).join(", ") : ""));
+const cmp = S.rows.filter((r) => R0.get(r.n) && r.use != null && R0.get(r.n).use != null).map((r) => ({ n: r.n, a: R0.get(r.n).use, b: r.use, gs: r.gs, ns0: R0.get(r.n).ns, ns: r.ns, A0: R0.get(r.n).A, B0: R0.get(r.n).B, A: r.A, B: r.B }));
+// 11/29: 삭제 메뉴를 빼면 '메뉴 변화 몫'(newShare)이 바뀌어 0.3 문턱을 넘나드는 품목은 레시피 계산(B)에 최근 28일 판매를 섞는지가 달라짐(11/26부터의 규칙) → 늘어날 수 있음. 그 경우는 따로 보여 주고, 나머지는 늘어나면 안 됨
+const up = cmp.filter((x) => x.b > x.a * 1.02 + 1e-6), flipNs = up.filter((x) => (x.ns0 > 0.3) !== (x.ns > 0.3)), upBad = up.filter((x) => !flipNs.includes(x));
+ok(upBad.length === 0, `삭제 때문에 사용량이 늘어난 품목 없음 (${cmp.length}개 비교${flipNs.length ? ` · 메뉴 변화 몫이 0.3 문턱을 넘나든 ${flipNs.length}개는 따로: ${flipNs.map((x) => `${x.n} ${x.a.toFixed(2)}→${x.b.toFixed(2)} (몫 ${x.ns0.toFixed(2)}→${x.ns.toFixed(2)})`).join(", ")}` : ""})` + (upBad.length ? " — " + upBad.slice(0, 5).map((x) => `${x.n} ${x.a.toFixed(2)}→${x.b.toFixed(2)}`).join(", ") : ""));
 const same = cmp.filter((x) => !(x.gs > 0) && !(S.rows.find((r) => r.n === x.n) || {}).gf);
 ok(same.every((x) => Math.abs(x.b - x.a) <= Math.max(1e-6, x.a * 0.02)), `삭제 메뉴와 상관없는 품목 ${same.length}개의 사용량은 그대로(±2%)`);
 
@@ -60,6 +61,14 @@ ok(fr.inMonthly.length === 0 && fr.diluted.every((x) => x.launch >= x.month), `�
 // 낡은 A(11/28): 수불 달에는 레시피상 거의 안 쓰던 품목이라 A가 B의 1/3 미만이면 B를 쓰고 A는 안 씀
 const stl = await P.evaluate(() => window.__orderCalc.model().items.filter((i) => i.rateAStale != null).map((i) => ({ n: i.name, a: i.rateAStale, b: i.rateB, A: i.rateA, tA: i.theoA || 0, loss: i.loss })));
 ok(stl.every((x) => x.A == null && x.b > 0 && x.a / x.b < 1 / 3 && x.tA * x.loss < x.b / 3), `낡은 수불 값 대신 레시피 계산을 쓰는 품목 ${stl.length}개: ${stl.map((x) => `${x.n} A ${x.a.toFixed(4)} → B ${x.b.toFixed(4)}`).join(", ") || "없음"}`);
+// Gross가 메뉴 판매보다 먼저 들어온 날(11/29): 이번 달 마지막 메뉴 판매 날의 메뉴를 지워도(= Gross만 먼저 온 상태) 사용량이 거의 그대로여야 함
+{ // 기준(D1): 메뉴 판매가 없는 날의 Gross를 비워 '메뉴가 다 있는' 상태로 · 비교(D2): 거기서 마지막 메뉴 판매 날의 메뉴만 지움(= Gross만 먼저 온 상태)
+  const fc = JSON.parse(JSON.stringify(D.forecast || {})); Object.keys(fc).forEach((x) => { if (+fc[x].act > 0 && !Array.isArray((D["menuDay." + x] || {}).rows)) fc[x].act = ""; });
+  const D1 = { ...D, forecast: fc }, days = Object.keys(D1).filter((k) => /^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && Array.isArray(D1[k].rows) && +(fc[k.slice(8)] || {}).act > 0).sort(), lastK = days[days.length - 1];
+  const D2 = { ...D1 }; delete D2[lastK];
+  const P1 = await open(D1), S1 = await snap(P1), P2 = await open(D2), S2 = await snap(P2), R2 = new Map(S2.rows.map((r) => [r.n, r]));
+  const xs = S1.rows.filter((r) => r.use > 0.05 && R2.get(r.n) && R2.get(r.n).use != null).map((r) => ({ n: r.n, x: R2.get(r.n).use / r.use })), med = xs.map((v) => v.x).sort((p, q) => p - q)[xs.length >> 1], down = xs.filter((v) => v.x < 0.95);
+  ok(Math.abs(med - 1) < 0.02 && down.length <= xs.length * 0.1, `Gross만 먼저 온 날(${lastK.slice(13)} 메뉴 없음)이 있어도 사용량이 한쪽으로 묽어지지 않음: 가운데 ×${med.toFixed(3)} · 5% 넘게 줄어든 품목 ${down.length}/${xs.length} (고치기 전 11/29 자료: 72/116, 가운데 ×0.91)` + (down.length ? " — " + down.slice(0, 5).map((v) => `${v.n} ×${v.x.toFixed(2)}`).join(", ") : "")); }
 // 레시피 파일 올리기 지킴이(11/28): 그 달 레시피를 새 파일로 바꾸면 사라질 레시피를 찾아 줌
 const lr = await P.evaluate(() => { const C = window.__orderCalc, db = typeof C.db === "function" ? C.db() : C.db; const ms = Object.keys(db).filter((k) => /^month\./.test(k) && db[k].line && db[k].line.recipes).sort(), m = ms[ms.length - 1].slice(6), cur = db["month." + m].line.recipes;
   const only = cur.filter((r) => !ms.slice(0, -1).some((k) => db[k].line.recipes.some((x) => x.name === r.name)) && !((db.customRecipes || {}).line || []).some((x) => x.name === r.name && !x.months && !x.until));

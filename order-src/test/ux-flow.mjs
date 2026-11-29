@@ -5,7 +5,10 @@ const HTML = "file://" + path.resolve(path.dirname(fileURLToPath(import.meta.url
 const S = process.argv[2]; if (!S) { console.log("사용: node ux-flow.mjs <kv.json 폴더>"); process.exit(2); }
 const kv = fs.readFileSync(S + "/kv.json", "utf8");
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
-const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Seoul", hasTouch: true, isMobile: true }); const p = await ctx.newPage();
+// 11/29: 일요일엔 [GW 전송]이 숨음 → 일요일이면 브라우저 시계를 하루 앞당겨 월요일로
+const SHIFT = new Date(Date.now() + 9 * 3600e3).getUTCDay() === 0 ? 864e5 : 0;
+const shiftDate = (s) => { if (!s) return; const D = Date; class F extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + s); } static now() { return D.now() + s; } } window.Date = F; };
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Seoul", hasTouch: true, isMobile: true }); await ctx.addInitScript(shiftDate, SHIFT); const p = await ctx.newPage();
 const posts = [], errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("dialog", (d) => d.accept());
 await p.route("https://script.google.com/**", (r) => { if (r.request().method() !== "GET") posts.push(r.request().postData()); r.fulfill({ status: 200, contentType: "application/json", body: r.request().method() === "GET" ? kv : '{"ok":true,"data":{}}' }); });
 let fails = 0; const ok = (c, m) => { console.log((c ? "통과 " : "실패 ") + m); if (!c) fails++; };
@@ -38,7 +41,7 @@ const c2b = p.locator('#orderList .cell', { hasText: n2 }).first();
 ok((await c2b.getAttribute("data-need")) === "done" && /발주완료/.test(await c2b.textContent()), `재고·발주만 카드(${n2}) 발주 2 → 발주완료`);
 ok(/GW 전송 1/.test(await p.textContent("#misBar")), "GW 전송 개수에 FOH 발주 포함: " + (await p.textContent("#misBar")).replace(/\s+/g, " ").slice(0, 40));
 await p.click('#dock [data-dock="order"]'); await p.waitForTimeout(600);
-ok((await p.textContent("#mainTitle")) === "발주량 계산" && (await p.locator("#cats button").count()) >= 2 && (await p.locator("#cats button", { hasText: "온세물류" }).count()) === 1 && !(await p.locator("#cats button", { hasText: /롯데칠성|주류|한성/ }).count()) && !(await p.locator("#orderList .cell", { hasText: "테너베이스" }).count()), "발주 탭으로: BOH 목록만 · BOH 업체 칩만(온세물류 있음, FOH 업체 없음)");
+ok((await p.textContent("#mainTitle")) === "발주량 계산" && (await p.locator("#cats button").count()) >= 2 && (await p.locator("#cats button", { hasText: "온세물류" }).count()) === 1 && !(await p.locator("#cats button", { hasText: /롯데칠성|주류/ }).count()) /* 11/29: 한성물산은 소모품(BOH) 업체 — 발주하는 월요일엔 칩이 보임 */ && !(await p.locator("#orderList .cell", { hasText: "테너베이스" }).count()), "발주 탭으로: BOH 목록만 · BOH 업체 칩만(온세물류 있음, FOH 업체 없음)");
 await p.click('#dock [data-dock="prep"]'); await p.waitForTimeout(500); await p.click('#dock [data-dock="foh"]'); await p.waitForTimeout(600);
 ok((await p.textContent("#mainTitle")) === "FOH 발주" && !(await p.isHidden("#pOrder")), "프랩 → FOH 발주: 제목·목록");
 ok(errs.length === 0, "화면 오류 0 " + errs.join(" | "));

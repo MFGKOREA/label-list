@@ -8,7 +8,10 @@ const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" 
 const { chromium } = await req("playwright");
 const KV = process.argv[2], HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../.."), TMP = fs.mkdtempSync(path.join(os.tmpdir(), "gw-"));
 const store = JSON.parse(fs.readFileSync(KV, "utf8")).data;
-const pad = (n) => String(n).padStart(2, "0"), d = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Seoul" }));
+// 11/29: 일요일엔 앱이 발주를 안 받아 [GW 전송]이 숨음 → 시험은 일요일이면 시계를 하루 앞당겨 월요일로 (시험 쪽 날짜와 브라우저 Date를 같이 옮김)
+const SHIFT = new Date(Date.now() + 9 * 3600e3).getUTCDay() === 0 ? 864e5 : 0;
+const shiftDate = (s) => { if (!s) return; const D = Date; class F extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + s); } static now() { return D.now() + s; } } window.Date = F; };
+const pad = (n) => String(n).padStart(2, "0"), d = new Date(new Date(Date.now() + SHIFT).toLocaleString("en-US", { timeZone: "Asia/Seoul" }));
 const TODAY = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 // 오늘 발주: 온세 3개 + 새싹 1개만 남김
 const src = store["input.2026-10-23"], rows = store["master.order"].rows, byName = new Map(rows.map((r) => [r.name, r]));
@@ -30,6 +33,7 @@ const apiRoute = async (r) => {
 };
 const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 const ctx = await b.newContext({ timezoneId: "Asia/Seoul", viewport: { width: 390, height: 844 } });
+await ctx.addInitScript(shiftDate, SHIFT);
 await ctx.route("https://script.google.com/**", apiRoute);
 await ctx.route("https://mfgkorea.github.io/label-list/mis.js*", (r) => r.fulfill({ path: REPO + "/mis.js", contentType: "text/javascript" }));
 await ctx.route("https://mfgkorea.github.io/label-list/mis-agent.js*", (r) => r.fulfill({ path: REPO + "/mis-agent.js", contentType: "text/javascript" }));

@@ -12,6 +12,10 @@ const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" 
 const { chromium } = await req("playwright");
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 11/29: 일요일엔 앱이 발주를 안 받아 [GW 전송]이 숨음 → 시험은 일요일이면 시계를 하루 앞당겨 월요일로 (시험 쪽 날짜와 브라우저 Date를 같이 옮김)
+const SHIFT = new Date(Date.now() + 9 * 3600e3).getUTCDay() === 0 ? 864e5 : 0;
+const shiftDate = (s) => { if (!s) return; const D = Date; class F extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + s); } static now() { return D.now() + s; } } window.Date = F; };
+if (SHIFT) { const n0 = Date.now; Date.now = () => n0() + SHIFT; } // 가짜 PC가 적는 시각(misAgent.at 등)도 같은 시계로
 const kst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const TODAY = kst();
 let fails = 0;
@@ -28,6 +32,7 @@ async function world(sc = {}) {
     { name: "양상추", code: "C2", vendor: "새싹농산", unit: "PK" }] });
   post("input." + TODAY, { "부채살": { s: 2, o: 3 }, "양상추": { s: 1, o: 2 } });
   const ctx = await b.newContext({ timezoneId: "Asia/Seoul" });
+  await ctx.addInitScript(shiftDate, SHIFT);
   await ctx.route("https://script.google.com/**", async (r) => {
     const q = r.request(), u = new URL(q.url());
     if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.get(Object.fromEntries(u.searchParams))) });
