@@ -40,15 +40,19 @@ const rrAdj = S.rows.filter((r) => r.rrRaw != null);
 ok(rrAdj.every((r) => r.rr <= r.rrRaw + 1e-12 && r.rr >= r.rrRaw * (1 - r.gs) - 1e-12), `최근 15일 실제(센 값)는 삭제일 전 기간만큼만 덜어 냄: ${rrAdj.length}개 품목, 모두 (1 − 몫) ~ 1배 사이`);
 ok(!S.risk.some((n) => (R.get(n) || {}).hidden), "숨긴 품목은 86 위험에 안 나옴");
 
+// 11/29부터 메뉴가 바뀐 뒤 판매가 쌓이면 B는 바뀐 뒤 판매(rollPost)로 → 아래 '삭제 계산' 비교는 바뀐 뒤 메뉴 판매를 지운 자료(Dpre)로 해서 삭제 계산만 따로 봄
+const CHG = await P.evaluate(() => (window.__orderCalc.model().rollPost || {}).day || ""), Dpre = { ...D };
+if (CHG) Object.keys(Dpre).forEach((k) => { if (/^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(8) >= CHG) delete Dpre[k]; });
+const Ppre = CHG ? await open(Dpre) : P, Spre = CHG ? await snap(Ppre) : S;
 // 삭제 표시를 지우면(menuSwap 없음) 예전 계산 그대로 → 줄어드는 쪽으로만 바뀌는지, 계산 방식(A·B 유무)이 뒤집히지 않는지
-const P0 = await open({ ...D, menuSwap: Object.fromEntries(Object.entries(sw).filter(([, v]) => v && v.to)) }), S0 = await snap(P0), R0 = new Map(S0.rows.map((r) => [r.n, r]));
+const P0 = await open({ ...Dpre, menuSwap: Object.fromEntries(Object.entries(sw).filter(([, v]) => v && v.to)) }), S0 = await snap(P0), R0 = new Map(S0.rows.map((r) => [r.n, r]));
 ok(S0.gone.length === 0 && S0.rows.every((r) => !(r.gs > 0) && r.Af == null), "삭제 메뉴가 없으면 몫 0 (계산에 손대지 않음)");
 // (삭제 표시가 없을 때의 B에는 삭제 메뉴 판매가 들어 있어, 11/26부터 B에서 빼던 것까지 되돌린 값과 견줌)
-const cmp = S.rows.filter((r) => R0.get(r.n) && r.use != null && R0.get(r.n).use != null).map((r) => ({ n: r.n, a: R0.get(r.n).use, b: r.use, gs: r.gs, ns0: R0.get(r.n).ns, ns: r.ns, A0: R0.get(r.n).A, B0: R0.get(r.n).B, A: r.A, B: r.B }));
+const cmp = Spre.rows.filter((r) => R0.get(r.n) && r.use != null && R0.get(r.n).use != null).map((r) => ({ n: r.n, a: R0.get(r.n).use, b: r.use, gs: r.gs, ns0: R0.get(r.n).ns, ns: r.ns, A0: R0.get(r.n).A, B0: R0.get(r.n).B, A: r.A, B: r.B }));
 // 11/29: 삭제 메뉴를 빼면 '메뉴 변화 몫'(newShare)이 바뀌어 0.3 문턱을 넘나드는 품목은 레시피 계산(B)에 최근 28일 판매를 섞는지가 달라짐(11/26부터의 규칙) → 늘어날 수 있음. 그 경우는 따로 보여 주고, 나머지는 늘어나면 안 됨
 const up = cmp.filter((x) => x.b > x.a * 1.02 + 1e-6), flipNs = up.filter((x) => (x.ns0 > 0.3) !== (x.ns > 0.3)), upBad = up.filter((x) => !flipNs.includes(x));
 ok(upBad.length === 0, `삭제 때문에 사용량이 늘어난 품목 없음 (${cmp.length}개 비교${flipNs.length ? ` · 메뉴 변화 몫이 0.3 문턱을 넘나든 ${flipNs.length}개는 따로: ${flipNs.map((x) => `${x.n} ${x.a.toFixed(2)}→${x.b.toFixed(2)} (몫 ${x.ns0.toFixed(2)}→${x.ns.toFixed(2)})`).join(", ")}` : ""})` + (upBad.length ? " — " + upBad.slice(0, 5).map((x) => `${x.n} ${x.a.toFixed(2)}→${x.b.toFixed(2)}`).join(", ") : ""));
-const same = cmp.filter((x) => !(x.gs > 0) && !(S.rows.find((r) => r.n === x.n) || {}).gf);
+const same = cmp.filter((x) => !(x.gs > 0) && !(Spre.rows.find((r) => r.n === x.n) || {}).gf);
 ok(same.every((x) => Math.abs(x.b - x.a) <= Math.max(1e-6, x.a * 0.02)), `삭제 메뉴와 상관없는 품목 ${same.length}개의 사용량은 그대로(±2%)`);
 
 // 화면: 레시피 연결 확인에 삭제 메뉴 재료가 안 나옴 · 메뉴 고르기에도 삭제 메뉴가 없음
@@ -63,8 +67,8 @@ const stl = await P.evaluate(() => window.__orderCalc.model().items.filter((i) =
 ok(stl.every((x) => x.A == null && x.b > 0 && x.a / x.b < 1 / 3 && x.tA * x.loss < x.b / 3), `낡은 수불 값 대신 레시피 계산을 쓰는 품목 ${stl.length}개: ${stl.map((x) => `${x.n} A ${x.a.toFixed(4)} → B ${x.b.toFixed(4)}`).join(", ") || "없음"}`);
 // Gross가 메뉴 판매보다 먼저 들어온 날(11/29): 이번 달 마지막 메뉴 판매 날의 메뉴를 지워도(= Gross만 먼저 온 상태) 사용량이 거의 그대로여야 함
 { // 기준(D1): 메뉴 판매가 없는 날의 Gross를 비워 '메뉴가 다 있는' 상태로 · 비교(D2): 거기서 마지막 메뉴 판매 날의 메뉴만 지움(= Gross만 먼저 온 상태)
-  const fc = JSON.parse(JSON.stringify(D.forecast || {})); Object.keys(fc).forEach((x) => { if (+fc[x].act > 0 && !Array.isArray((D["menuDay." + x] || {}).rows)) fc[x].act = ""; });
-  const D1 = { ...D, forecast: fc }, days = Object.keys(D1).filter((k) => /^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && Array.isArray(D1[k].rows) && +(fc[k.slice(8)] || {}).act > 0).sort(), lastK = days[days.length - 1];
+  const fc = JSON.parse(JSON.stringify(Dpre.forecast || {})); Object.keys(fc).forEach((x) => { if (+fc[x].act > 0 && !Array.isArray((Dpre["menuDay." + x] || {}).rows)) fc[x].act = ""; });
+  const D1 = { ...Dpre, forecast: fc }, days = Object.keys(D1).filter((k) => /^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && Array.isArray(D1[k].rows) && +(fc[k.slice(8)] || {}).act > 0).sort(), lastK = days[days.length - 1];
   const D2 = { ...D1 }; delete D2[lastK];
   const P1 = await open(D1), S1 = await snap(P1), P2 = await open(D2), S2 = await snap(P2), R2 = new Map(S2.rows.map((r) => [r.n, r]));
   const xs = S1.rows.filter((r) => r.use > 0.05 && R2.get(r.n) && R2.get(r.n).use != null).map((r) => ({ n: r.n, x: R2.get(r.n).use / r.use })), med = xs.map((v) => v.x).sort((p, q) => p - q)[xs.length >> 1], down = xs.filter((v) => v.x < 0.95);
@@ -77,6 +81,15 @@ const lr = await P.evaluate(() => { const C = window.__orderCalc, db = typeof C.
   const only = cur.filter((r) => !ms.slice(0, -1).some((k) => db[k].line.recipes.some((x) => x.name === r.name)) && !((db.customRecipes || {}).line || []).some((x) => x.name === r.name && !x.months && !x.until));
   const half = cur.filter((r, i) => i % 2 === 0); return { m, n: cur.length, only: only.map((r) => r.name), same: C.lostRecipes(m, "line", cur).length, lostHalf: C.lostRecipes(m, "line", half).map((r) => r.name), halfMissing: cur.filter((r, i) => i % 2 === 1).map((r) => r.name) }; });
 ok(lr.same === 0 && lr.lostHalf.every((n) => lr.halfMissing.includes(n) && lr.only.includes(n)) && lr.halfMissing.filter((n) => lr.only.includes(n)).every((n) => lr.lostHalf.includes(n)), `레시피 파일 지킴이: 같은 파일이면 사라질 것 0 · 절반만 든 파일이면 그 달에만 있는 레시피 ${lr.lostHalf.length}개를 '그대로 둘 것'으로 찾음 (${lr.m} 라인 ${lr.n}개 중 이 달에만 있는 것 ${lr.only.length}개)`);
+// 메뉴가 바뀐 뒤 판매(11/29 KM "25일 이전·이후 100만원당 몇 개가 크게 다를 거야 → 예상 재고·사용량이 달라져야지"): 바뀐 뒤 매출이 500만 넘으면 레시피 사용(B)은 바뀐 뒤 판매로
+{ const rp = await P.evaluate(() => { const M = window.__orderCalc.model(), P = M.rollPost; if (!P) return null; const its = M.items.filter((i) => !i.ledgerOnly && i.rateB != null && i.recipeOnly && P.has(i.key)); const go = M.items.filter((i) => i.goneOnly).map((i) => P.get(i.key) || 0);
+    return { day: P.day, aW: P.aW, aD: P.aD, sh: P.sh, g: P.g, ro: its.map((i) => ({ n: i.name, B: i.rateB, p: P.get(i.key) * i.loss })), goMax: go.length ? Math.max(...go) : 0, goN: go.length }; });
+  ok(rp && rp.g >= 5e6 && rp.aW > 0 && rp.aW < 1 && rp.aD >= 0 && rp.aD < 1 && rp.sh > 0 && rp.sh < 1, rp ? `메뉴 바뀐 날 ${rp.day}: 바뀐 뒤 매출 ${(rp.g / 1e6).toFixed(1)}백만 · 바뀐 뒤 값을 믿는 몫 주말 ${(rp.aW * 100).toFixed(0)}% · 평일 ${(rp.aD * 100).toFixed(0)}% (나머지는 바뀌기 전 값) · 주말 몫 ${(rp.sh * 100).toFixed(0)}%` : "메뉴 바뀐 뒤 값(rollPost)이 없음");
+  ok(rp && rp.ro.length > 0 && rp.ro.every((x) => Math.abs(x.B - x.p) < 1e-9), rp ? `레시피로만 계산하는 품목 ${rp.ro.length}개의 B = 바뀐 뒤 값 × 로스 (${rp.ro.slice(0, 3).map((x) => `${x.n} ${x.B.toFixed(4)}`).join(", ")})` : "");
+  ok(rp && rp.goMax < 1e-9, rp ? `삭제 메뉴에만 쓰던 품목 ${rp.goN}개는 바뀐 뒤 값 0` : "");
+  const chg = rp && rp.day, D3 = { ...D }; Object.keys(D3).forEach((k) => { if (/^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(8) >= chg) delete D3[k]; });
+  const P3 = await open(D3), n3 = await P3.evaluate(() => !!window.__orderCalc.model().rollPost); await P3.close();
+  ok(chg && !n3, `바뀐 뒤 메뉴 판매가 없으면(${chg} 뒤 메뉴 판매 지움) 예전 방식 그대로 (rollPost 없음)`); }
 ok(!P.errs.length && !P0.errs.length, "화면 오류 없음 " + P.errs.concat(P0.errs).join(" / "));
 console.log(`삭제 메뉴 시험 통과 ${pass} · 실패 ${fail}`);
 await b.close();
