@@ -1301,19 +1301,20 @@
     //  되돌려 보기(10/1~11/13, 날짜마다 그날 전 자료만, 실제 Gross를 안다고 놓고 레시피 사용량만): 앞으로 3일 오차 월별 23.0% → 반반 21.2%, 7일 19.8% → 17.8% (68품목 중 55개 나아짐).
     //  최근 28일만 쓰면 평균은 비슷(21.2% · 17.7%)하지만 나아지는 품목이 49개로 적어 반반. 커팅비프 부족분(부채살)도 28일을 묶어서
     const TREND_W = 0.5; // 추세(28일) 반영 몫: A의 반은 지난 수불 그대로, 반은 최근 메뉴 추세로 고친 값 (아래 it.trendA)
-    const rollOf = (skipGone, dayOk, minDays) => {
+    const rollOf = (skipGone, dayOk, minDays, late) => {
       const fc = db.forecast || {};
       const ds = Object.keys(db).filter((k) => /^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(8) < TODAY && Array.isArray((db[k] || {}).rows) && num((fc[k.slice(8)] || {}).act) > 0).map((k) => k.slice(8)).sort().slice(-28).filter((d) => !dayOk || dayOk(d));
       if (ds.length < (minDays == null ? 14 : minDays)) return null;
       const u = new Map(), need = new Map(), sup = new Map(), cuts = cutCfgs(), add = (mp, k, v) => mp.set(k, (mp.get(k) || 0) + v);
       let G = 0;
+      const gAll = ds.reduce((a, d) => a + num(fc[d].act), 0), lateMul = (n) => { const d0 = late && late.get(n); if (!d0) return 1; const g = ds.reduce((a, d) => a + (d >= d0 ? num(fc[d].act) : 0), 0); return g > 0 ? gAll / g : 1; }; /* 11/29: 늦게 나온 새 메뉴(late: 이름 → 첫 판매일)는 나온 날부터의 Gross로 나눈 것과 같게 */
       ds.forEach((d) => {
         G += num(fc[d].act);
         const rows = [], cAll = new Map(), cRem = new Map();
         dayRowsOf("menuDay." + d).forEach((r) => {
           if (COUPON.test(r.c || "") && !(mapCfg.menu || {})[r.m]) return;
           const z = resolveMenu(r.m, r.c); if (!z || z.skip || !z.recipe) return;
-          const q = num(r.q) * (z.mult || 1), gone = skipGone && goneRec.has(z.recipe.name), c = r.c || "";
+          const q = num(r.q) * (z.mult || 1) * (late ? lateMul(z.recipe.name) : 1), gone = skipGone && goneRec.has(z.recipe.name), c = r.c || "";
           cAll.set(c, (cAll.get(c) || 0) + q); if (gone) return; /* 11/28: 삭제 메뉴가 팔리던 날의 판매는 앞으로의 사용량이 아님 */
           cRem.set(c, (cRem.get(c) || 0) + q); rows.push({ z, q, c });
         });
@@ -1330,20 +1331,25 @@
     if (rollB && rollBFull && rollB !== rollBFull) rollB.forEach((v, k) => { const f = rollBFull.get(k); if (f != null && v > f) rollB.set(k, f); }); /* 삭제 때문에 늘어나는 품목은 만들지 않음(새 메뉴도 그 손님을 나눠 가짐) */
     // 11/29 KM "25일 이전 메뉴 판매량을 100만원당 몇 개, 이후는 몇 개 하면 크게 다를 거야 → 그거에 따라 예상 재고·사용량 계산이 달라져야지"
     //  메뉴가 바뀐 날(changeDay = 삭제 메뉴의 삭제일 중 가장 늦은 날, 28일 안) 뒤 판매가 지금 메뉴 그대로의 100만원당 사용량. 11/16~24 ↔ 11/25~28 음식 100만원당 평일 47.1 → 53.7개 · 주말 43.9 → 53.3개, 플래터 ×2 · 넘침 레드 ×1.6~2.4
-    //  평일·주말을 따로: 바뀐 뒤 그 요일 종류의 매출이 쌓일수록 바뀐 뒤 값을 더 믿음(α = 바뀐 뒤 매출 ÷ (그것 + POST_K)), 모자란 만큼은 바뀌기 전 값(삭제 메뉴 몫을 같은 분류로 돌린 것).
+    //  평일·주말을 따로, 매출을 증거의 무게로: 값 = (그 요일 종류의 바뀐 뒤 매출 × 바뀐 뒤 값 + POST_RHO × 다른 요일 종류의 바뀐 뒤 매출 × 그 값 + POST_K × 바뀌기 전 값) ÷ 무게 합.
+    //  바뀌기 전 값 = 삭제 메뉴 몫을 같은 분류로 돌린 것. 다른 요일 종류를 반(POST_RHO)만 빌리는 까닭: 주말에 아직 안 팔아 본 새 메뉴를 주말 0으로 보지 않게
+    //  (11/29 되돌려 보기: 11/28 토 아침에는 바뀐 뒤 주말 판매가 없어 새 메뉴 품목 — 김치볶음밥 실제 0.488 ↔ 0.059, 계란 0.045 ↔ 0.014 — 을 크게 낮게 봄)
     //  두 요일 종류는 28일 매출의 주말 몫(sh)으로 합침 → 품목별 주말·평일 배수(weMenu)의 기준과 같음. 이 값(rollPost)이 있으면 레시피 사용(B)과 추세(τ)는 이것으로
-    const POST_K = 5e6, changeDay = [...goneRec.values()].filter((d) => d && d <= TODAY && d > addDays(TODAY, -28)).sort().pop() || "";
+    const POST_K = 5e6, POST_RHO = 0.5, changeDay = [...goneRec.values()].filter((d) => d && d <= TODAY && d > addDays(TODAY, -28)).sort().pop() || "";
     const rollPost = (() => {
       if (!changeDay || !rollB) return null;
-      const post = (we) => rollOf(false, (d) => d >= changeDay && isWE(d) === we, 1), pre = (we) => rollOf(true, (d) => d < changeDay && isWE(d) === we, 1);
+      const late = new Map((blend.launch || []).filter((l) => l.d0 > changeDay).map((l) => [l.name, l.d0])); /* 메뉴 바뀐 날보다 늦게 나온 새 메뉴: 안 팔던 날로 묽어지지 않게 (11/27 금에 나온 김치볶음밥 메뉴: 11/28 실제 0.488 ↔ 묽어진 값 0.110) */
+      const post = (we) => rollOf(false, (d) => d >= changeDay && isWE(d) === we, 1, late), pre = (we) => rollOf(true, (d) => d < changeDay && isWE(d) === we, 1);
       const pW = post(true), pD = post(false), bW = pre(true), bD = pre(false);
       const gPost = ((pW && pW.g) || 0) + ((pD && pD.g) || 0);
       if (!(gPost >= POST_K)) return null; // 바뀐 뒤 매출이 500만 안 되면 아직 예전 방식
       const gW = ((pW && pW.g) || 0) + ((bW && bW.g) || 0), gD = ((pD && pD.g) || 0) + ((bD && bD.g) || 0), sh = gW + gD > 0 ? gW / (gW + gD) : 0;
-      const mix = (po, pr) => { const a = po ? po.g / (po.g + POST_K) : 0, keys = new Set([...(po ? po.keys() : []), ...(pr ? pr.keys() : [])]), m = new Map(); keys.forEach((k) => m.set(k, a * ((po && po.get(k)) || 0) + (1 - a) * ((pr && pr.get(k)) || (pr ? 0 : (po && po.get(k)) || 0)))); m.a = a; return m; };
-      const W = mix(pW, bW), D = mix(pD, bD), out = new Map();
+      const mix = (po, ot, pr) => { const gT = (po && po.g) || 0, gO = POST_RHO * ((ot && ot.g) || 0), gK = pr ? POST_K : 0, den = gT + gO + gK, m = new Map();
+        new Set([...(po ? po.keys() : []), ...(ot ? ot.keys() : []), ...(pr ? pr.keys() : [])]).forEach((k) => m.set(k, den > 0 ? (gT * ((po && po.get(k)) || 0) + gO * ((ot && ot.get(k)) || 0) + gK * ((pr && pr.get(k)) || 0)) / den : 0));
+        m.a = den > 0 ? gT / den : 0; m.x = den > 0 ? gO / den : 0; return m; };
+      const W = mix(pW, pD, bW), D = mix(pD, pW, bD), out = new Map();
       new Set([...W.keys(), ...D.keys()]).forEach((k) => out.set(k, sh * (W.get(k) || 0) + (1 - sh) * (D.get(k) || 0)));
-      out.day = changeDay; out.aW = W.a; out.aD = D.a; out.sh = sh; out.g = gPost; out.days = ((pW && pW.days) || 0) + ((pD && pD.days) || 0);
+      out.day = changeDay; out.aW = W.a; out.aD = D.a; out.xW = W.x; out.xD = D.x; out.sh = sh; out.g = gPost; out.days = ((pW && pW.days) || 0) + ((pD && pD.days) || 0);
       return out;
     })();
 
