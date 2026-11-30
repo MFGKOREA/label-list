@@ -35,11 +35,12 @@ ok(/buy|enough|offday/.test(need || ""), "재고 넣으면 필요량 상태가 �
 await p.click('#cats button:nth-child(3)'); await p.waitForTimeout(500);
 // 오늘이 그 업체 발주 요일이 아니면 품목이 '숨김'에 접혀 있음(11/20 업체 발주 요일) → 펼쳐서 봄 (요일에 따라 시험이 멈추던 것, 11/28)
 if (!(await p.locator("#orderList .cell").count())) { const od = p.locator("#orderList details.offday > summary"); if (await od.count()) { await od.first().click(); await p.waitForTimeout(400); } }
+const gwN = async () => { const m = /GW 전송 (\d+)/.exec(await p.textContent("#misBar")); return m ? +m[1] : 0; }, gw0 = await gwN(); // 오늘 이미 넣은 발주가 있는 시트 사본이어도 (11/30: 35개) 하나 늘었는지로 봄
 const c2 = p.locator("#orderList .cell").first(), n2 = await c2.locator(".c-name").textContent(); const in2 = c2.locator("input");
 await in2.nth(1).fill("2"); await in2.nth(1).blur(); await p.waitForTimeout(900);
 const c2b = p.locator('#orderList .cell', { hasText: n2 }).first();
 ok((await c2b.getAttribute("data-need")) === "done" && /발주완료/.test(await c2b.textContent()), `재고·발주만 카드(${n2}) 발주 2 → 발주완료`);
-ok(/GW 전송 1/.test(await p.textContent("#misBar")), "GW 전송 개수에 FOH 발주 포함: " + (await p.textContent("#misBar")).replace(/\s+/g, " ").slice(0, 40));
+ok((await gwN()) === gw0 + 1, `GW 전송 개수에 FOH 발주 포함: ${gw0} → ${await gwN()}`);
 await p.click('#dock [data-dock="order"]'); await p.waitForTimeout(600);
 ok((await p.textContent("#mainTitle")) === "발주량 계산" && (await p.locator("#cats button").count()) >= 2 && (await p.locator("#cats button", { hasText: "온세물류" }).count()) === 1 && !(await p.locator("#cats button", { hasText: /롯데칠성|주류/ }).count()) /* 11/29: 한성물산은 소모품(BOH) 업체 — 발주하는 월요일엔 칩이 보임 */ && !(await p.locator("#orderList .cell", { hasText: "테너베이스" }).count()), "발주 탭으로: BOH 목록만 · BOH 업체 칩만(온세물류 있음, FOH 업체 없음)");
 await p.click('#dock [data-dock="prep"]'); await p.waitForTimeout(500); await p.click('#dock [data-dock="foh"]'); await p.waitForTimeout(600);
