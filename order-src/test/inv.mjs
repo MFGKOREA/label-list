@@ -95,6 +95,23 @@ ok(bmp.join("|") === "BMP 작은 것 370g|BMP 큰 것 590g", "매드 오일·매
   await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "");
   await p.click('#invBody [data-fold$="갈릭 크림 치즈"]'); await p.waitForTimeout(250);
   ok((await p.evaluate(() => document.querySelectorAll("#invBody .pan-card").length)) === 0 && posts.some((x) => /"panSel":\{[^}]*갈릭 크림 치즈":"t"/.test(x || "")), "다시 누르면 접힘 · 고른 팬은 시트 inv.날짜의 panSel에 저장");
+  // 11/30 KM "라인에 세팅된 거는?" → "하나 더 항목을 만들게 해 줘야지": [+ 항목 추가]로 같은 프랩에 줄을 더(라인 나인팬 등)
+  await p.click('#invBody [data-fold$="갈릭 크림 치즈"]'); await p.waitForTimeout(250);
+  await p.click('#invBody [data-pansel$="갈릭 크림 치즈|t"]'); await p.waitForTimeout(300);
+  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "2388"); // 워크인 서드팬: 2,000g
+  await p.click('#invBody [data-xadd$="갈릭 크림 치즈"]'); await p.waitForTimeout(350);
+  const xf = await p.evaluate(() => { const a = document.activeElement; return { part: a && a.dataset.part, sel: (document.querySelector("#invBody .inv-x select") || {}).value }; });
+  await p.keyboard.type("396"); await p.evaluate(() => document.activeElement.blur()); await p.waitForTimeout(350); // 라인 나인팬 96g: 300g
+  const x1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { eq: (r.querySelector(".inv-eq") || {}).textContent, xe: [...r.querySelectorAll(".inv-xeq")].map((e) => e.textContent).join(), small: r.querySelector(".inv-n small").textContent, conv: (r.querySelector(".inv-pans .inv-conv") || {}).textContent || "" }; });
+  ok(xf.part === "xw" && xf.sel === "n" && x1.eq === "팬 빼고 2,300g" && x1.xe === "300g" && /서드팬 \+ 나인팬/.test(x1.small) && /크림치즈/.test(x1.conv), `항목 추가 → 커서가 새 줄 무게 칸 · 그릇 기본 나인팬 · 서드팬 2,000g + 나인팬 300g = ${x1.eq} (${x1.small})`);
+  await p.selectOption('#invBody .inv-x select', "sd"); await p.waitForTimeout(350); // 식스 + 드레인 245g → 151g
+  const x2 = await p.evaluate(() => (document.querySelector("#invBody .inv-row.prep.open .inv-eq") || {}).textContent);
+  ok(x2 === "팬 빼고 2,151g", `더한 줄 그릇을 바꾸면 그 무게로 다시 뺌: ${x2}`);
+  ok(posts.some((x) => /"prepX":\{"[^"]*갈릭 크림 치즈":\[\{"c":"sd","w":"396"\}\]/.test(x || "")), "더한 줄은 시트 inv.날짜의 prepX에 저장");
+  await p.click('#invBody [data-xdel$="갈릭 크림 치즈|0"]'); await p.waitForTimeout(350);
+  const x3 = await p.evaluate(() => ({ eq: (document.querySelector("#invBody .inv-row.prep.open .inv-eq") || {}).textContent, n: document.querySelectorAll("#invBody .inv-x").length }));
+  ok(x3.n === 0 && x3.eq === "팬 빼고 2,000g", `× 로 더한 줄 지우기 → ${x3.eq}`);
+  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', ""); await p.click('#invBody [data-pansel$="갈릭 크림 치즈|t"]'); await p.waitForTimeout(250); await p.click('#invBody [data-fold$="갈릭 크림 치즈"]'); await p.waitForTimeout(250);
   // BMP(11/30 KM "BMP 작은 거 370g · 큰 거 590g · 매드오일 매드스탁 갈릭브이용"): 매드 스탁에서 BMP 큰 것 고르고 1590 → 1,000g
   await p.click('#invBody [data-fold$="매드 스탁"]'); await p.waitForTimeout(250);
   await p.click('#invBody [data-pansel$="매드 스탁|bl"]'); await p.waitForTimeout(300);

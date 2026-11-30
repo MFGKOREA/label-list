@@ -1340,3 +1340,15 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .pan-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .inv-fold { min-height: 40px; margin: -8px 0 -6px; }
 .inv-subx { min-width: 40px; min-height: 40px; padding: 8px; }
+
+/* 프랩 더한 항목(11/30 KM "하나 더 항목을 만들게"): 그릇 고르기 | 그릇째 g | 뺀 무게 | × */
+.inv-x { display: grid; grid-template-columns: 40px minmax(0, 1fr) 92px 46px; align-items: center; column-gap: 8px; margin-top: 8px; } /* 칸·단위 자리를 위 줄(이름 | 칸 92 | 단위 46)과 맞춤 */
+.inv-x select { min-width: 0; height: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; font: inherit; font-size: 14px; }
+.inv-x input { width: 100%; height: 44px; box-sizing: border-box; padding: 0 10px; font-size: 16px; text-align: right; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; font-variant-numeric: tabular-nums; }
+.inv-x input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.inv-x.bad input { border-color: var(--rose-ink); }
+.inv-xeq { font-size: 12px; font-weight: 700; color: var(--accent-text); text-align: left; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inv-xdel { width: 40px; height: 40px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 20px; line-height: 1; touch-action: manipulation; }
+.inv-xdel:active { background: var(--fill); }
+.inv-xadd { display: block; width: 100%; min-height: 44px; margin-top: 8px; border: 1.5px dashed var(--line); border-radius: 12px; background: none; color: var(--accent-text); font: inherit; font-size: 14px; font-weight: 700; touch-action: manipulation; }
+.inv-xadd:active { background: var(--fill); }

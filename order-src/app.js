@@ -3352,8 +3352,8 @@
   const invDay = () => $("invDate").value || TODAY;
   const invRec = () => db["inv." + invDay()] || {};
   const invSave = (part, id, v) => {
-    const r = invRec(), o = { raw: { ...(r.raw || {}) }, sub: { ...(r.sub || {}) }, prep: { ...(r.prep || {}) }, prepU: { ...(r.prepU || {}) }, panSel: { ...(r.panSel || {}) }, pan: { ...(r.pan || {}) }, panD: { ...(r.panD || {}) } };
-    if (v === "" || v == null) delete o[part][id]; else o[part][id] = v;
+    const r = invRec(), o = { raw: { ...(r.raw || {}) }, sub: { ...(r.sub || {}) }, prep: { ...(r.prep || {}) }, prepU: { ...(r.prepU || {}) }, panSel: { ...(r.panSel || {}) }, prepX: { ...(r.prepX || {}) }, pan: { ...(r.pan || {}) }, panD: { ...(r.panD || {}) } };
+    if (v === "" || v == null || (Array.isArray(v) && !v.length)) delete o[part][id]; else o[part][id] = v;
     setKey("inv." + invDay(), { ...o, at: Date.now() });
   };
   const invF = (v) => { const a = Math.abs(v), f = a >= 10 ? 10 : a >= 0.1 ? 100 : 1000; return String(Math.round(v * f) / f); }; // 작은 값(소금 0.004PK)도 0으로 안 보이게
@@ -3467,11 +3467,25 @@
     const light = terms.some((v) => v <= tare), g = ok && !light ? terms.reduce((a, v) => a + v - tare, 0) : 0;
     return { sel, t: (panCardsOf(x).find(([c]) => c === sel) || [, ""])[1], tare, n: terms.length, g, light, any: raw !== "", bad: light };
   }
-  // 프랩 한 줄: 팬을 골랐으면 칸 = 팬째 저울 무게(g) → 팬을 뺀 g, 아니면 칸 = 그 단위 수량(X·포션·g) → 원재료
+  // 11/30 KM "라인에 세팅된 거는?" → "하나 더 항목을 만들게 해 줘야지": 같은 프랩에 [+ 항목 추가]로 줄을 더 만듦(라인 나인팬 등).
+  //  더한 줄 = 그릇 하나 고르기 + 그릇째 무게(g) → 그릇 무게를 빼고 더함. 저장 inv.<날짜>.prepX[프랩id] = [{ c: 카드, w: "396" }, …]
+  function invExtra(rec, x) {
+    const cs = panCardsOf(x);
+    return (((rec.prepX || {})[x.id]) || []).map((e, i) => {
+      const c = cs.some(([k]) => k === (e && e.c)) ? e.c : cs[0][0], tare = PAN_TARE[c], raw = String((e && e.w) ?? ""), ok = raw !== "" && invVal(raw) != null, w = ok ? invVal(raw) : 0;
+      const light = ok && w <= tare, bad = (raw !== "" && !ok) || light;
+      return { i, c, t: (cs.find(([k]) => k === c) || [, c])[1], tare, raw, g: ok && !light ? w - tare : 0, light, bad, any: raw !== "" };
+    });
+  }
+  // 프랩 한 줄: 팬을 골랐으면 칸 = 팬째 저울 무게(g) → 팬을 뺀 g, 아니면 칸 = 그 단위 수량(X·포션·g) → 원재료. 더한 항목(그릇째 g)은 그릇 무게를 빼고 더함
   function invPrepSum(M, x, rec) {
-    const pan = invPan(rec, x), v = invVal((rec.prep || {})[x.id]), u = (rec.prepU || {})[x.id] || x.def;
-    const q = pan.sel ? (pan.g > 0 ? invPrepRaw(M, x, pan.g, "g") : null) : v > 0 ? invPrepRaw(M, x, v, u) : null, pos = pan.sel ? pan.g > 0 : v > 0;
-    return { n: v, u, pan, has: v != null, pos, m: pos ? q : null, miss: q && q.miss ? q.miss : [] };
+    const pan = invPan(rec, x), v = invVal((rec.prep || {})[x.id]), u = (rec.prepU || {})[x.id] || x.def, ex = invExtra(rec, x), exG = ex.reduce((a, e) => a + e.g, 0);
+    const parts = [pan.sel ? (pan.g > 0 ? invPrepRaw(M, x, pan.g, "g") : 0) : v > 0 ? invPrepRaw(M, x, v, u) : 0, exG > 0 ? invPrepRaw(M, x, exG, "g") : 0].filter((q) => q !== 0);
+    let m = null, fail = false; const miss = [];
+    parts.forEach((q) => { if (!q) { fail = true; return; } m = m || new Map(); q.forEach((val, k) => m.set(k, (m.get(k) || 0) + val)); if (q.miss) miss.push(...q.miss); });
+    if (m) m.miss = [...new Set(miss)];
+    const pos = (pan.sel ? pan.g > 0 : v > 0) || exG > 0, exBad = ex.some((e) => e.bad);
+    return { n: v, u, pan, ex, exG, exBad, has: v != null || ex.some((e) => e.any), pos, m: pos && !fail ? m : null, miss: m ? m.miss : [] };
   }
   // 소분(원자재를 포션으로 나눠 둔 것)의 1포션 g: 매장 설정 → 라인 레시피에서 그 품목을 가장 많이 쓰는 g → 자기 자신을 원재료로 하는 포션 프랩
   function invSubG(M, it) {
@@ -3542,7 +3556,7 @@
     const done = Math.min(1, (rc + pc) / Math.max(1, need + preps.length));
     // 선택지 줄이기(11/26 KM 공유 "선택지를 줄이는 규칙"): 거르기는 해당 품목이 있을 때만, 숫자와 함께. 확인 필요만 색으로
     const todoN = invTab === "prep" ? preps.filter((x) => x.opts.length && !PS.get(x.id).has).length : need - rc;
-    const chkN = invTab === "prep" ? preps.filter((x) => { const S = PS.get(x.id); return S.pan.bad || (S.pos && (!S.m || S.miss.length)); }).length : T.rows.filter((r) => r.counted && ((r.it && invOff(r.tot, EXP.get(r.key))) || !r.fx || (r.fx && r.fx.soft && !r.misOnly))).length;
+    const chkN = invTab === "prep" ? preps.filter((x) => { const S = PS.get(x.id); return S.pan.bad || S.exBad || (S.pos && (!S.m || S.miss.length)); }).length : T.rows.filter((r) => r.counted && ((r.it && invOff(r.tot, EXP.get(r.key))) || !r.fx || (r.fx && r.fx.soft && !r.misOnly))).length;
     if (invFilter === "chk" && !chkN) invFilter = "all";
     $("invFilt").innerHTML = (todoN || chkN || invFilter !== "all" ? `<button type="button" data-f="all" aria-pressed="${invFilter === "all"}">전체</button>` : "") +
       (todoN && todoN < need + preps.length ? `<button type="button" data-f="todo" aria-pressed="${invFilter === "todo"}">안 센 것 ${todoN}</button>` : "") +
@@ -3583,14 +3597,15 @@
         const raw = (rec.prep || {})[x.id] ?? "", S = PS.get(x.id), n = S.n, u = S.u, o = x.opts.find((k) => k.u === u) || {}, pan = S.pan, open = invOpen.has(x.id);
         if (invFilter === "todo" && (S.has || !x.opts.length)) return;
         const m = S.pos ? S.m : null, partial = m && m.miss && m.miss.length;
-        if (invFilter === "chk" && !(pan.bad || (S.pos && (!m || partial)))) return;
+        if (invFilter === "chk" && !(pan.bad || S.exBad || (S.pos && (!m || partial)))) return;
         const conv = S.pos ? (m ? (m.size ? fmtRaw(m) : "") + (partial ? ` <b class="inv-bad">못 바꾼 재료: ${m.miss.map(esc).join(", ")}</b>` : "") : `<b class="inv-bad">원재료로 못 바꿈 · 원자재 칸에 직접</b>`) : "";
         const unitSel = pan.sel ? `<span class="inv-u pan-u">g</span>` : x.opts.length > 1 ? `<select class="inv-u" data-part="pu" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 단위">${x.opts.map((k) => `<option value="${esc(k.u)}"${k.u === u ? " selected" : ""}>${esc(k.label || k.u)}</option>`).join("")}</select>` : `<span class="inv-u">${esc((x.opts[0] || {}).label || u)}</span>`;
-        const sumLine = pan.sel && pan.g > 0 ? `<span class="inv-eq">${/^b/.test(pan.sel) ? "BMP" : "팬"} 빼고 ${won(Math.round(pan.g))}g</span>` : String(raw).includes("+") && n != null ? `<span class="inv-eq">= ${invF(n)}</span>` : "";
-        const meta = [esc(x.code), pan.sel ? `${esc(pan.t)}${pan.n > 1 ? ` × ${pan.n}` : ""}` : ""].filter(Boolean).join(" · ");
+        const totG = (pan.sel ? pan.g : 0) + S.exG, sumLine = (pan.sel || S.ex.length) && totG > 0 && !(!pan.sel && n > 0) ? `<span class="inv-eq">${/^b/.test(pan.sel || (S.ex[0] || {}).c || "") ? "BMP" : "팬"} 빼고 ${won(Math.round(totG))}g</span>` : String(raw).includes("+") && n != null ? `<span class="inv-eq">= ${invF(n)}</span>` : "";
+        const meta = [esc(x.code), [pan.sel ? `${esc(pan.t)}${pan.n > 1 ? ` × ${pan.n}` : ""}` : "", ...S.ex.map((e) => esc(e.t))].filter(Boolean).join(" + ")].filter(Boolean).join(" · ");
         // 펼치면: 담긴 팬(BMP) 고르기 카드 + 원재료로 바꾼 값 (설명 문구는 뺌)
         const cs = panCardsOf(x);
-        const cards = !open || !x.opts.length ? "" : `<div class="inv-pans" id="pans-${esc(x.id)}"><div class="pan-grid${cs.length < 3 ? " two" : ""}" role="group" aria-label="${esc(x.name)} 담긴 그릇">${cs.map(([c, t]) => `<button type="button" class="pan-card" data-pansel="${esc(x.id + "|" + c)}" aria-pressed="${pan.sel === c}"><span class="pan-t">${esc(t)}</span><span class="pan-w">${PAN_TARE[c]}g</span><svg class="pan-ck" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`).join("")}</div>${conv && m ? `<p class="inv-conv">${conv}</p>` : ""}</div>`;
+        const cards = !open || !x.opts.length ? "" : `<div class="inv-pans" id="pans-${esc(x.id)}"><div class="pan-grid${cs.length < 3 ? " two" : ""}" role="group" aria-label="${esc(x.name)} 담긴 그릇">${cs.map(([c, t]) => `<button type="button" class="pan-card" data-pansel="${esc(x.id + "|" + c)}" aria-pressed="${pan.sel === c}"><span class="pan-t">${esc(t)}</span><span class="pan-w">${PAN_TARE[c]}g</span><svg class="pan-ck" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`).join("")}</div>${S.ex.map((e) => { const xid = esc(x.id + "|" + e.i);
+            return `<div class="inv-x${e.bad ? " bad" : ""}"><button type="button" class="inv-xdel" data-xdel="${xid}" aria-label="이 항목 지우기">×</button><select data-part="xc" data-id="${xid}" aria-label="${esc(x.name)} 더한 항목 ${e.i + 2} 그릇">${cs.map(([c, t]) => `<option value="${c}"${c === e.c ? " selected" : ""}>${esc(t)} ${PAN_TARE[c]}g</option>`).join("")}</select><input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="그릇째 g" data-part="xw" data-id="${xid}" value="${esc(e.raw)}" aria-label="${esc(x.name)} 더한 항목 ${e.i + 2} 그릇째 무게"><span class="inv-xeq">${e.light ? '<b class="inv-bad">가벼움</b>' : e.g > 0 ? `${won(Math.round(e.g))}g` : ""}</span></div>`; }).join("")}<button type="button" class="inv-xadd" data-xadd="${esc(x.id)}">+ 항목 추가</button>${conv && m ? `<p class="inv-conv">${conv}</p>` : ""}</div>`;
         const fold = x.opts.length ? `<button type="button" class="inv-fold" data-fold="${esc(x.id)}" aria-expanded="${open}" aria-controls="pans-${esc(x.id)}"><span>${esc(x.name)}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : esc(x.name);
         // 접힌 줄엔 잘못된 것만(원재료로 못 바꿈·못 바꾼 재료·숫자 아님·팬보다 가벼움)
         const lines = [x.opts.length ? "" : '<span class="inv-bad">레시피 없음 · 원자재 칸에 직접</span>', (!m && S.pos) || partial ? (open ? "" : conv) : "", invBad(raw) ? '<b class="inv-bad">숫자와 +만</b>' : "", pan.light ? `<b class="inv-bad">${esc(pan.t)}(${pan.tare}g)보다 가벼운 값 · 그릇째 무게인지 확인</b>` : ""].filter(Boolean).join("<br>");
@@ -3651,13 +3666,22 @@
   $("invBody").addEventListener("click", (e) => {
     const f = e.target.closest("[data-fold]");
     if (f) { const id = f.dataset.fold; if (invOpen.has(id)) invOpen.delete(id); else invOpen.add(id); const y = window.scrollY; renderInv(); window.scrollTo(0, y); const nb = $("invBody").querySelector(`[data-fold="${CSS.escape(id)}"]`); if (nb) nb.focus({ preventScroll: true }); return; }
+    const xa = e.target.closest("[data-xadd]"), xd = e.target.closest("[data-xdel]");
+    if (xa || xd) { // 항목 추가(라인 몫 등) · 지우기
+      const key = xa ? xa.dataset.xadd : xd.dataset.xdel.slice(0, xd.dataset.xdel.lastIndexOf("|")), x = invPreps(model()).find((q) => q.id === key); if (!x) return;
+      const arr = (((invRec().prepX || {})[key]) || []).map((q) => ({ ...q }));
+      if (xa) arr.push({ c: panCardsOf(x) === BMP_CARDS ? "bs" : "n", w: "" }); else arr.splice(+xd.dataset.xdel.slice(xd.dataset.xdel.lastIndexOf("|") + 1), 1);
+      invSave("prepX", key, arr);
+      invKeep(xa ? `#invBody input[data-part=xw][data-id="${CSS.escape(key + "|" + (arr.length - 1))}"]` : null);
+      return;
+    }
     const d = e.target.closest("[data-pansel]"); if (!d) return;
     const pid = d.dataset.pansel, cut = pid.lastIndexOf("|"), id = pid.slice(0, cut), c = pid.slice(cut + 1), x = invPreps(model()).find((q) => q.id === id); if (!x || !PAN_TARE[c]) return;
     const now = panSelOf(invRec(), x), nx = now === c ? "" : c; // 같은 카드를 다시 누르면 풂
     invSave("panSel", id, nx || "-"); if (x.pdf) cfgSet("prepCfg", x.pdf.name, { pan: nx || undefined });
     invKeep(`#invBody [data-pansel="${CSS.escape(pid)}"]`);
   });
-  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg], [data-pansel]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
+  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg], [data-pansel], [data-xadd], [data-xdel]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
   $("invBody").addEventListener("click", (e) => {
     const b = e.target.closest("[data-subtg]"); if (!b) return;
     e.preventDefault();
@@ -3668,6 +3692,7 @@
   // 칸 값 저장 (change·엔터 둘 다). 이미 같은 값이면 아무것도 안 함 → 엔터로 저장한 뒤 커서가 빠지며 오는 change가 두 번 저장하지 않음
   function invCommit(i) {
     const part = i.dataset.part, id = i.dataset.id, v = i.value.trim().replace(/\+$/, "");
+    if (part === "xc" || part === "xw") { const cut = id.lastIndexOf("|"), pid = id.slice(0, cut), k = +id.slice(cut + 1), arr = (((invRec().prepX || {})[pid]) || []).map((e) => ({ ...e })); if (!arr[k]) return; const f = part === "xc" ? "c" : "w"; if (String(arr[k][f] ?? "") === v) return; arr[k][f] = v; invSave("prepX", pid, arr); return; }
     if (part === "subg") { cfgSet("itemCfg", id, { subG: num(v) > 0 ? num(v) : undefined }); return; }
     if (part === "unitg") { cfgSet("itemCfg", id, { unitG: num(v) > 0 ? num(v) : undefined }); return; }
     if (part === "pu") { const x = invPreps(model()).find((p) => p.id === id); if (x && x.pdf) cfgSet("prepCfg", x.pdf.name, { invU: v }); invSave("prepU", id, v); return; }
