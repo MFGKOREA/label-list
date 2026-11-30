@@ -5953,18 +5953,35 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (($("locQ").value || "").trim()) return;
     const h = e.target.closest(".grip"); if (!h) return;
     e.preventDefault();
-    const row = h.closest(".lrow"), box = $("locList"), y0 = e.clientY, top0 = row.offsetTop;
+    const row = h.closest(".lrow"), box = $("locList"), y0 = e.clientY, top0 = row.offsetTop, sy0 = window.scrollY;
     row.classList.add("drag"); h.setPointerCapture(e.pointerId);
-    const move = (ev) => {
-      row.style.transform = `translateY(${ev.clientY - y0}px)`;
-      const mid = top0 + row.offsetHeight / 2 + (ev.clientY - y0);
+    // 11/30 KM "발주품목 순서 바꿀 때 스크롤 끌어서 올라가게": 끄는 손이 화면 위·아래 끝(하단 메뉴 위)에 가까우면 그쪽으로 저절로 스크롤 — 가까울수록 빠르게
+    let lastY = y0, raf = 0;
+    const place = () => {
+      const dy = lastY - y0 + (window.scrollY - sy0);
+      row.style.transform = `translateY(${dy}px)`;
+      const mid = top0 + row.offsetHeight / 2 + dy;
       const rows = [...box.querySelectorAll(".lrow:not(.drag)")];
       const before = rows.find((r) => r.offsetTop + r.offsetHeight / 2 > mid);
       box.querySelectorAll(".lrow").forEach((r) => r.classList.remove("over-top", "over-end"));
       if (before) before.classList.add("over-top"); else if (rows.length) rows[rows.length - 1].classList.add("over-end");
       row._before = before || null;
     };
+    const EDGE = 84; let held = 0;
+    const tick = (t) => {
+      raf = 0;
+      const dk = $("dock"), r = dk && dk.getBoundingClientRect(), bot = r && r.height > 0 && r.top < window.innerHeight ? r.top : window.innerHeight; // 하단 메뉴(고정이라 offsetParent 없음) 위가 아래 끝
+      const v0 = lastY < EDGE ? -Math.min(24, Math.ceil((EDGE - lastY) / 3)) : lastY > bot - EDGE ? Math.min(24, Math.ceil((lastY - (bot - EDGE)) / 3)) : 0;
+      if (!v0) { held = 0; return; }
+      if (!held) held = t; const v = Math.round(v0 * (1 + Math.min(2, (t - held) / 1000))); // 끝에 오래 대고 있을수록 빨라짐(1초에 2배, 2초 뒤 3배) — 긴 목록 맨 끝까지
+      if (!v) return;
+      const was = window.scrollY; window.scrollBy(0, v);
+      if (window.scrollY !== was) place();
+      raf = requestAnimationFrame(tick);
+    };
+    const move = (ev) => { lastY = ev.clientY; place(); if (!raf) raf = requestAnimationFrame(tick); };
     const up = () => {
+      cancelAnimationFrame(raf); raf = 0;
       h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
       box.querySelectorAll(".lrow").forEach((r) => r.classList.remove("over-top", "over-end"));
       row.classList.remove("drag"); row.style.transform = "";
