@@ -30,7 +30,8 @@ const c1 = p.locator('#orderList .cell', { hasText: "테너베이스레몬" }).f
 await ins.nth(0).fill("2"); await ins.nth(0).blur(); await p.waitForTimeout(900);
 ok(posts.some((x) => /input\.2026/.test(x) && /테너베이스레몬/.test(x) && /"s":"2"/.test(x)), "FOH 계산 카드 재고 2 → 시트 저장(merge)");
 const need = await p.locator('#orderList .cell', { hasText: "테너베이스레몬" }).first().getAttribute("data-need");
-ok(/buy|enough|offday/.test(need || ""), "재고 넣으면 필요량 상태가 바뀜: " + need);
+const preO = await p.evaluate(() => { const C = window.__orderCalc, o = C.db()["input." + C.TODAY] || {}, k = Object.keys(o).find((n) => /테너베이스레몬/.test(n)), r = k && o[k]; return r ? +r.o || 0 : 0; }); // 오늘 이미 발주를 넣은 시트 사본이면 '발주완료'(done)
+ok(/buy|enough|offday/.test(need || "") || (preO > 0 && need === "done"), "재고 넣으면 필요량 상태가 바뀜: " + need + (preO ? ` (오늘 발주 ${preO} 이미 있음)` : ""));
 // 재고·발주만 카드(롯데칠성)
 await p.click('#cats button:nth-child(3)'); await p.waitForTimeout(500);
 // 오늘이 그 업체 발주 요일이 아니면 품목이 '숨김'에 접혀 있음(11/20 업체 발주 요일) → 펼쳐서 봄 (요일에 따라 시험이 멈추던 것, 11/28)

@@ -1311,20 +1311,14 @@ button.st-row:active { background: var(--fill); }
 .inv-pans { grid-column: 1 / -1; margin: 2px 0 4px; }
 .inv-pans .inv-basis { margin: 0 0 8px; font-size: 12.5px; text-wrap: pretty; }
 .pan-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.pan-card { display: grid; gap: 5px; align-content: start; min-width: 0; padding: 9px 8px 8px; border-radius: 12px; background: var(--fill); }
-.pan-card label { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pan-card input { width: 100%; min-width: 0; box-sizing: border-box; font-size: 16px; padding: 7px 8px; text-align: right; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: inherit; font-variant-numeric: tabular-nums; }
-.pan-card.has input { border-color: var(--accent); }
-.pan-card.bad input { border-color: var(--rose-ink); }
-.pan-d { justify-self: start; min-height: 28px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-button.pan-d { color: inherit; touch-action: manipulation; cursor: pointer; position: relative; }
-button.pan-d::after { content: ""; position: absolute; inset: -7px -4px; }
-button.pan-d:active { transform: scale(.96); }
-span.pan-d { border-color: transparent; background: none; padding-left: 0; display: inline-flex; align-items: center; }
-.pan-net { min-height: 17px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.pan-net i { font-style: normal; color: var(--muted); }
-.pan-acts { display: none; gap: 6px; }
-.pan-card input:focus ~ .pan-acts { display: flex; } /* 칸에 커서가 있을 때만(깊이 단추를 누를 때 줄이 밀려 헛눌리지 않게) */
-.inv-row .pan-acts .inv-plus { display: inline-block; flex: 1; }
+.pan-card { position: relative; display: grid; gap: 4px; justify-items: start; min-width: 0; min-height: 64px; padding: 10px 10px 9px; border: 1.5px solid transparent; border-radius: 12px; background: var(--fill); color: inherit; font: inherit; text-align: left; touch-action: manipulation; -webkit-user-select: none; user-select: none; cursor: pointer; transition-property: border-color, background-color, transform; transition-duration: 140ms; transition-timing-function: ease-out; }
+.pan-card:active { transform: scale(.97); }
+.pan-card .pan-t { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pan-card .pan-w { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pan-card .pan-ck { position: absolute; top: 8px; right: 8px; opacity: 0; color: var(--accent); transition: opacity 140ms ease-out; }
+.pan-card[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.pan-card[aria-pressed="true"] .pan-ck { opacity: 1; }
+.pan-card[aria-pressed="true"] .pan-w { color: var(--fg); }
+.inv-in .pan-u { width: 64px; font-style: normal; font-size: 12px; font-weight: 700; color: var(--accent); }
 .inv-row.prep:focus-within .inv-in .inv-plus { display: none; }
 .inv-row.prep .inv-in:focus-within .inv-plus { display: inline-block; }

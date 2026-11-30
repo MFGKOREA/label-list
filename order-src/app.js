@@ -3352,7 +3352,7 @@
   const invDay = () => $("invDate").value || TODAY;
   const invRec = () => db["inv." + invDay()] || {};
   const invSave = (part, id, v) => {
-    const r = invRec(), o = { raw: { ...(r.raw || {}) }, sub: { ...(r.sub || {}) }, prep: { ...(r.prep || {}) }, prepU: { ...(r.prepU || {}) }, pan: { ...(r.pan || {}) }, panD: { ...(r.panD || {}) } };
+    const r = invRec(), o = { raw: { ...(r.raw || {}) }, sub: { ...(r.sub || {}) }, prep: { ...(r.prep || {}) }, prepU: { ...(r.prepU || {}) }, panSel: { ...(r.panSel || {}) }, pan: { ...(r.pan || {}) }, panD: { ...(r.panD || {}) } };
     if (v === "" || v == null) delete o[part][id]; else o[part][id] = v;
     setKey("inv." + invDay(), { ...o, at: Date.now() });
   };
@@ -3449,31 +3449,26 @@
     if (o && o.g != null) return u === "X" ? M.prepToRaw(x.pdf, n, "X") : M.prepToRaw(x.pdf, n * o.g, "g");
     return M.prepToRaw(x.pdf, n, u);
   }
-  // 11/29 KM "접기 상태 기본으로 · 아래 3x2 카드 6개: 서드팬 식스팬 나인팬 / 드레인 드레인 드레인 · 프랩 아이템 품목별로" (고른 것: 저울 무게(팬 포함)를 넣음 · 6/4인치는 카드에서 고름)
-  //  팬째 저울에 올린 무게(g)를 넣으면 팬 무게를 빼고 프랩 g으로 → 레시피 일드로 원재료. 같은 팬이 여러 개면 "1250+980"(개수만큼 팬 무게를 뺌)
-  //  팬 무게(g) = KM Inventory_Conversion_Sheet_260730 'INVEN 출력용' 표. 나인팬은 6인치뿐. 저장 inv.<날짜>.pan = { "프랩id|카드": "1250+980" } · panD = { "프랩id|카드": 4 }(깊이, 프랩별로 prepCfg.pd<카드>에 기억)
-  const PAN_TARE = { t: { 6: 396, 4: 300 }, s: { 6: 246, 4: 152 }, n: { 6: 110 }, td: { 6: 472, 4: 378 }, sd: { 6: 280, 4: 184 }, nd: { 6: 132 } };
+  // 11/29 KM "접기 상태 기본으로 · 아래 3x2 카드 6개: 서드팬 식스팬 나인팬 / 드레인 드레인 드레인 · 프랩 아이템 품목별로"
+  // 11/30 KM(사진: 카드마다 빈 팬 무게를 재서 넣어 봄) "품목마다 적는 게 아니라 카드 체크 선택 · 저 데이터 고정"
+  //  → 팬 무게는 KM이 잰 값으로 고정(아래 PAN_TARE, 6/4인치 고르기 없앰). 카드는 무게 칸이 아니라 '이 프랩이 담긴 팬' 고르기(하나, 다시 누르면 풂).
+  //  팬을 고르면 그 줄 칸 하나에 팬째 저울 무게(g)를 넣음 → 팬 무게를 빼고 프랩 g → 레시피 일드로 원재료. 같은 팬 여러 개면 "1250+980"(개수만큼 뺌).
+  //  고른 팬은 그 프랩에 기억(prepCfg[레시피].pan) → 다음 인벤토리에도 그대로. 그날 기록은 inv.<날짜>.panSel = { 프랩id: 카드 }
+  const PAN_TARE = { t: 388, s: 213, n: 96, td: 473, sd: 245, nd: 117 }; // g, KM이 11/30 매장 팬을 직접 잼 (환산 시트 표의 6인치 값과 조금 다름: 서드 396·식스 246·나인 110)
   const PAN_CARDS = [["t", "서드팬"], ["s", "식스팬"], ["n", "나인팬"], ["td", "서드 + 드레인"], ["sd", "식스 + 드레인"], ["nd", "나인 + 드레인"]];
-  const invPanDepth = (rec, x, c) => { const d = num((rec.panD || {})[x.id + "|" + c]) || num(((db.prepCfg || {})[x.pdf ? x.pdf.name : ""] || {})["pd" + c]) || 6; return PAN_TARE[c][d] ? d : 6; };
+  const panSelOf = (rec, x) => { const t = (rec.panSel || {})[x.id]; if (t === "-") return ""; if (t && PAN_TARE[t]) return t; const c = x.pdf && ((db.prepCfg || {})[x.pdf.name] || {}).pan; return c && PAN_TARE[c] ? c : ""; };
   function invPan(rec, x) {
-    let g = 0, any = false, bad = false;
-    const cards = PAN_CARDS.map(([c, t]) => {
-      const raw = (rec.pan || {})[x.id + "|" + c] ?? "", d = invPanDepth(rec, x, c), tare = PAN_TARE[c][d], ok = raw !== "" && invVal(raw) != null;
-      const terms = ok ? String(raw).replace(/[\s,]/g, "").split("+").filter(Boolean).map(Number) : [], light = terms.some((v) => v <= tare);
-      const net = ok && !light ? terms.reduce((a, v) => a + v - tare, 0) : null;
-      if (raw !== "") any = true; if ((raw !== "" && !ok) || light) bad = true; if (net > 0) g += net;
-      return { c, t, raw, d, tare, n: terms.length, net, light, badNum: raw !== "" && !ok };
-    });
-    return { g, any, bad, cards };
+    const sel = panSelOf(rec, x), raw = (rec.prep || {})[x.id] ?? "";
+    if (!sel) return { sel: "", g: 0, any: false, bad: false };
+    const tare = PAN_TARE[sel], ok = raw !== "" && invVal(raw) != null, terms = ok ? String(raw).replace(/[\s,]/g, "").split("+").filter(Boolean).map(Number) : [];
+    const light = terms.some((v) => v <= tare), g = ok && !light ? terms.reduce((a, v) => a + v - tare, 0) : 0;
+    return { sel, t: (PAN_CARDS.find(([c]) => c === sel) || [, ""])[1], tare, n: terms.length, g, light, any: raw !== "", bad: light };
   }
-  // 프랩 한 줄의 합: 바로 넣은 수량(X·포션·g) + 팬 무게 합(g) → 원재료
+  // 프랩 한 줄: 팬을 골랐으면 칸 = 팬째 저울 무게(g) → 팬을 뺀 g, 아니면 칸 = 그 단위 수량(X·포션·g) → 원재료
   function invPrepSum(M, x, rec) {
-    const n = invVal((rec.prep || {})[x.id]), u = (rec.prepU || {})[x.id] || x.def, pan = invPan(rec, x), parts = [];
-    if (n > 0) parts.push(invPrepRaw(M, x, n, u)); if (pan.g > 0) parts.push(invPrepRaw(M, x, pan.g, "g"));
-    let m = null, fail = false; const miss = [];
-    parts.forEach((q) => { if (!q) { fail = true; return; } m = m || new Map(); q.forEach((v, k) => m.set(k, (m.get(k) || 0) + v)); if (q.miss) miss.push(...q.miss); });
-    if (m) m.miss = [...new Set(miss)];
-    return { n, u, pan, has: n != null || pan.any, pos: n > 0 || pan.g > 0, m: fail ? null : m, miss: m ? m.miss : [] };
+    const pan = invPan(rec, x), v = invVal((rec.prep || {})[x.id]), u = (rec.prepU || {})[x.id] || x.def;
+    const q = pan.sel ? (pan.g > 0 ? invPrepRaw(M, x, pan.g, "g") : null) : v > 0 ? invPrepRaw(M, x, v, u) : null, pos = pan.sel ? pan.g > 0 : v > 0;
+    return { n: v, u, pan, has: v != null, pos, m: pos ? q : null, miss: q && q.miss ? q.miss : [] };
   }
   // 소분(원자재를 포션으로 나눠 둔 것)의 1포션 g: 매장 설정 → 라인 레시피에서 그 품목을 가장 많이 쓰는 g → 자기 자신을 원재료로 하는 포션 프랩
   function invSubG(M, it) {
@@ -3584,16 +3579,13 @@
         if (invFilter === "chk" && !(pan.bad || (S.pos && (!m || partial)))) return;
         const basis = [x.pdf ? esc(x.pdf.name) : "", o.t ? esc(o.t) : ""].filter(Boolean).join(" · ");
         const conv = S.pos ? (m ? (m.size ? "→ " + fmtRaw(m) : "") + (partial ? ` <b class="inv-bad">못 바꾼 재료: ${m.miss.map(esc).join(", ")}</b>` : "") : `<b class="inv-bad">원재료로 못 바꿈 · 원자재 칸에 직접 넣어 주세요</b>`) : "";
-        const sel = x.opts.length > 1 ? `<select data-part="pu" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 단위">${x.opts.map((k) => `<option value="${esc(k.u)}"${k.u === u ? " selected" : ""}>${esc(k.label || k.u)}</option>`).join("")}</select>` : `<em>${esc((x.opts[0] || {}).label || u)}</em>`;
-        const sumLine = String(raw).includes("+") && n != null ? `<span class="inv-eq">= ${invF(n)}</span>` : "";
-        const panNote = pan.any ? ` · 팬 ${pan.bad && !(pan.g > 0) ? "확인" : won(Math.round(pan.g)) + "g"}` : "";
-        // 팬 카드 6개 (펼쳤을 때만): 저울 무게 칸 · 팬 깊이(누르면 6″ ↔ 4″) · 팬을 뺀 무게
-        const cards = !open || !x.opts.length ? "" : `<div class="inv-pans" id="pans-${esc(x.id)}">${basis ? `<p class="inv-basis">${basis} · 팬째 저울 무게(g)를 넣으면 팬 무게를 빼요</p>` : ""}<div class="pan-grid">${pan.cards.map((k) => { const pid = x.id + "|" + k.c, two = !!PAN_TARE[k.c][4];
-            const dep = two ? `<button type="button" class="pan-d" data-pd="${esc(pid)}" aria-label="${esc(k.t)} 깊이 ${k.d}인치 · 누르면 ${k.d === 6 ? 4 : 6}인치">${k.d}″ · ${k.tare}g</button>` : `<span class="pan-d">${k.d}″ · ${k.tare}g</span>`;
-            const net = k.badNum ? '<b class="inv-bad">숫자와 + 만</b>' : k.light ? '<b class="inv-bad">팬보다 가벼워요</b>' : k.net != null ? `<b>${won(Math.round(k.net))}g</b>${k.n > 1 ? ` <i>${k.n}개</i>` : ""}` : "";
-            return `<div class="pan-card${k.net != null ? " has" : ""}${k.badNum || k.light ? " bad" : ""}"><label for="pn-${esc(pid)}">${esc(k.t)}</label><input id="pn-${esc(pid)}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="g" data-part="pan" data-id="${esc(pid)}" value="${esc(k.raw)}" aria-label="${esc(x.name)} ${esc(k.t)} 저울 무게"><span class="pan-acts">${plusBtn("pan", pid)}</span>${dep}<span class="pan-net">${net}</span></div>`; }).join("")}</div></div>`;
+        const sel = pan.sel ? `<em class="pan-u">g 팬째</em>` : x.opts.length > 1 ? `<select data-part="pu" data-id="${esc(x.id)}" aria-label="${esc(x.name)} 단위">${x.opts.map((k) => `<option value="${esc(k.u)}"${k.u === u ? " selected" : ""}>${esc(k.label || k.u)}</option>`).join("")}</select>` : `<em>${esc((x.opts[0] || {}).label || u)}</em>`;
+        const sumLine = pan.sel && pan.g > 0 ? `<span class="inv-eq">팬 빼고 ${won(Math.round(pan.g))}g</span>` : String(raw).includes("+") && n != null ? `<span class="inv-eq">= ${invF(n)}</span>` : "";
+        const panNote = pan.sel ? ` · ${esc(pan.t)} ${pan.tare}g${pan.n > 1 ? ` × ${pan.n}` : ""}` : "";
+        // 팬 카드 6개 (펼쳤을 때만): 이 프랩이 담긴 팬 고르기 — 고르면 칸에 팬째 저울 무게, 다시 누르면 풂
+        const cards = !open || !x.opts.length ? "" : `<div class="inv-pans" id="pans-${esc(x.id)}">${basis && !pan.sel ? `<p class="inv-basis">${basis}</p>` : ""}<p class="inv-basis">${pan.sel ? `${esc(pan.t)}을 골랐어요 · 칸에 팬째 저울 무게(g)를 넣으면 팬 무게를 빼요${x.pdf ? ` · ${esc(x.pdf.name)}` : ""}` : "담긴 팬을 고르면 칸에 팬째 저울 무게(g)를 넣어요"}</p><div class="pan-grid" role="group" aria-label="${esc(x.name)} 팬">${PAN_CARDS.map(([c, t]) => `<button type="button" class="pan-card" data-pansel="${esc(x.id + "|" + c)}" aria-pressed="${pan.sel === c}"><span class="pan-t">${esc(t)}</span><span class="pan-w">${PAN_TARE[c]}g</span><svg class="pan-ck" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`).join("")}</div></div>`;
         const fold = x.opts.length ? `<button type="button" class="inv-fold" data-fold="${esc(x.id)}" aria-expanded="${open}" aria-controls="pans-${esc(x.id)}"><span>${esc(x.name)}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : esc(x.name);
-        const lines = [x.opts.length ? "" : '<span class="inv-bad">레시피 없음 · 원자재 칸에 직접</span>', conv, invBad(raw) ? '<b class="inv-bad">숫자와 + 만 넣어 주세요</b>' : "", !open && pan.bad ? '<b class="inv-bad">팬 무게 확인 · 펼쳐서 봐 주세요</b>' : ""].filter(Boolean).join("<br>");
+        const lines = [x.opts.length ? "" : '<span class="inv-bad">레시피 없음 · 원자재 칸에 직접</span>', conv, invBad(raw) ? '<b class="inv-bad">숫자와 + 만 넣어 주세요</b>' : "", pan.light ? `<b class="inv-bad">${esc(pan.t)}(${pan.tare}g)보다 가벼운 값이 있어요 · 팬째 무게인지 확인</b>` : ""].filter(Boolean).join("<br>");
         h += `<div class="inv-row prep${S.has ? " done" : ""}${open ? " open" : ""}"><span class="inv-n">${fold}<small>${esc(x.code)}${panNote}</small></span><span class="inv-in">${sumLine}<input id="iv-${esc(x.id)}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="prep" data-id="${esc(x.id)}" value="${esc(raw)}" aria-label="${esc(x.name)} 재고"${x.opts.length ? "" : " disabled"}>${x.opts.length ? plusBtn("prep", x.id) + sel : ""}</span>${lines ? `<div class="inv-conv">${lines}</div>` : ""}${cards}</div>`;
       });
       box.innerHTML = h || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 프랩이 없어요" : "프랩 목록이 없어요"}</div>`;
@@ -3647,17 +3639,17 @@
     if (i.value && !/\+$/.test(i.value)) i.value += "+";
     i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (er) {}
   });
-  // 프랩 줄 펼치기/접기 · 팬 깊이 바꾸기(6″ ↔ 4″, 그 프랩의 다음 인벤토리에도 기억)
+  // 프랩 줄 펼치기/접기 · 담긴 팬 고르기(그 프랩의 다음 인벤토리에도 기억)
   $("invBody").addEventListener("click", (e) => {
     const f = e.target.closest("[data-fold]");
     if (f) { const id = f.dataset.fold; if (invOpen.has(id)) invOpen.delete(id); else invOpen.add(id); const y = window.scrollY; renderInv(); window.scrollTo(0, y); const nb = $("invBody").querySelector(`[data-fold="${CSS.escape(id)}"]`); if (nb) nb.focus({ preventScroll: true }); return; }
-    const d = e.target.closest("[data-pd]"); if (!d) return;
-    const pid = d.dataset.pd, cut = pid.lastIndexOf("|"), id = pid.slice(0, cut), c = pid.slice(cut + 1), x = invPreps(model()).find((q) => q.id === id); if (!x || !PAN_TARE[c]) return;
-    const nd = invPanDepth(invRec(), x, c) === 6 ? 4 : 6; if (!PAN_TARE[c][nd]) return;
-    invSave("panD", pid, nd); if (x.pdf) cfgSet("prepCfg", x.pdf.name, { ["pd" + c]: nd });
-    invKeep(`#invBody [data-pd="${CSS.escape(pid)}"]`);
+    const d = e.target.closest("[data-pansel]"); if (!d) return;
+    const pid = d.dataset.pansel, cut = pid.lastIndexOf("|"), id = pid.slice(0, cut), c = pid.slice(cut + 1), x = invPreps(model()).find((q) => q.id === id); if (!x || !PAN_TARE[c]) return;
+    const now = panSelOf(invRec(), x), nx = now === c ? "" : c; // 같은 카드를 다시 누르면 풂
+    invSave("panSel", id, nx || "-"); if (x.pdf) cfgSet("prepCfg", x.pdf.name, { pan: nx || undefined });
+    invKeep(`#invBody [data-pansel="${CSS.escape(pid)}"]`);
   });
-  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg], [data-pd]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
+  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg], [data-pansel]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
   $("invBody").addEventListener("click", (e) => {
     const b = e.target.closest("[data-subtg]"); if (!b) return;
     e.preventDefault();
