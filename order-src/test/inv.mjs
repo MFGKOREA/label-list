@@ -50,7 +50,10 @@ await p.evaluate(() => {
   i.value = "2"; i.dispatchEvent(new Event("change", { bubbles: true }));
 });
 await p.waitForTimeout(200);
+await p.click('#invBody [data-fold$="매시드 포테이토"]'); await p.waitForTimeout(200); // 11/30: 원재료로 바꾼 값은 펼쳤을 때만(접힌 줄은 깔끔하게)
 const conv = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep")].find((r) => /매시드 포테이토/.test(r.textContent)).querySelector(".inv-conv").textContent);
+const convClosed = await (async () => { await p.click('#invBody [data-fold$="매시드 포테이토"]'); await p.waitForTimeout(200); return p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep")].find((r) => /매시드 포테이토/.test(r.textContent)).querySelector(".inv-conv")); })();
+ok(convClosed === null, "접힌 줄에는 원재료 줄·설명이 없음(값이 맞으면)");
 ok(/매쉬포테이토\S* 2PK/.test(conv) && /매드크림소스\S* 0\.72EA/.test(conv), "매시드 포테이토 2X → 원재료: " + conv);
 
 // 11/26 KM "레시피 상 일드·환산량으로": 매드 오일 1X = Yield 3,000g → 재료(간 마늘·양파 찹·올리브 오일)로 바뀜
@@ -59,35 +62,46 @@ await p.evaluate(() => {
   i.value = "1"; i.dispatchEvent(new Event("change", { bubbles: true }));
 });
 await p.waitForTimeout(200);
+await p.click('#invBody [data-fold$="매드 오일"]'); await p.waitForTimeout(200);
 const oil = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep")].find((r) => /매드 오일/.test(r.textContent)).querySelector(".inv-conv").textContent);
-ok(/→/.test(oil) && /간마늘\S* 0\.5PK/.test(oil) && /올리브/.test(oil) && !/못 바꾼|못 바꿈/.test(oil), "매드 오일 1X → 원재료 (Yield 3,000g, 간 마늘 250g = 0.5PK): " + oil);
+const bmp = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row.prep.open .pan-card")].map((c) => c.querySelector(".pan-t").textContent + " " + c.querySelector(".pan-w").textContent));
+await p.click('#invBody [data-fold$="매드 오일"]'); await p.waitForTimeout(200);
+ok(/간마늘\S* 0\.5PK/.test(oil) && /올리브/.test(oil) && !/못 바꾼|못 바꿈/.test(oil), "매드 오일 1X → 원재료 (Yield 3,000g, 간 마늘 250g = 0.5PK): " + oil);
+ok(bmp.join("|") === "BMP 작은 것 370g|BMP 큰 것 590g", "매드 오일·매드 스탁·갈릭 브이용은 BMP 두 가지만(11/30 KM): " + bmp.join(" | "));
 
 // 11/29 KM "접기 상태 기본 · 3x2 카드 6개(서드·식스·나인 / 드레인)" → 11/30 "품목마다 적는 게 아니라 카드 체크 선택 · 저 데이터(팬 무게) 고정"
 { const setV = async (sel, v) => { await p.evaluate(([s, val]) => { const i = document.querySelector(s); i.value = val; i.dispatchEvent(new Event("change", { bubbles: true })); }, [sel, v]); await p.waitForTimeout(250); };
   const closed = await p.evaluate(() => ({ open: document.querySelectorAll("#invBody .inv-row.prep.open").length, cards: document.querySelectorAll("#invBody .pan-card").length, folds: document.querySelectorAll("#invBody [data-fold][aria-expanded=false]").length, rows: document.querySelectorAll("#invBody .inv-row.prep").length }));
   ok(closed.open === 0 && closed.cards === 0 && closed.folds === closed.rows && closed.rows > 20, `프랩 줄은 접힌 상태가 기본 (${closed.rows}줄 · 펼친 줄 0 · 카드 0)`);
-  await p.click('#invBody [data-fold$="갈릭 브이용"]'); await p.waitForTimeout(250);
+  await p.click('#invBody [data-fold$="갈릭 크림 치즈"]'); await p.waitForTimeout(250);
   const lab = await p.evaluate(() => ({ t: [...document.querySelectorAll("#invBody .inv-row.prep.open .pan-card")].map((c) => c.querySelector(".pan-t").textContent + " " + c.querySelector(".pan-w").textContent), inputs: document.querySelectorAll("#invBody .pan-card input").length, cols: getComputedStyle(document.querySelector(".pan-grid")).gridTemplateColumns.split(" ").length }));
   ok(lab.t.join("|") === "서드팬 388g|식스팬 213g|나인팬 96g|서드 + 드레인 473g|식스 + 드레인 245g|나인 + 드레인 117g" && lab.inputs === 0 && lab.cols === 3, "펼치면 고르는 카드 6개(3 × 2, 칸 없음) · 팬 무게는 KM이 잰 값 고정: " + lab.t.join(" | "));
-  await p.click('#invBody [data-pansel$="갈릭 브이용|t"]'); await p.waitForTimeout(300); // 서드팬 고름
-  const s1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"), C = window.__orderCalc; return { pressed: [...r.querySelectorAll(".pan-card[aria-pressed=true]")].map((c) => c.querySelector(".pan-t").textContent), unit: (r.querySelector(".inv-in .pan-u") || {}).textContent, small: r.querySelector(".inv-n small").textContent, cfg: ((C.db().prepCfg || {})["Garlic Bouillon"] || {}).pan }; });
-  ok(s1.pressed.join() === "서드팬" && s1.unit === "g 팬째" && /서드팬 388g/.test(s1.small) && s1.cfg === "t", `서드팬을 고르면 체크 · 칸 단위 "g 팬째" · 줄에 "${s1.small}" · 그 프랩에 기억(prepCfg.pan ${s1.cfg})`);
-  await setV('input[data-part=prep][data-id$="갈릭 브이용"]', "1888+1388"); // (1888−388) + (1388−388) = 2,500g
+  await p.click('#invBody [data-pansel$="갈릭 크림 치즈|t"]'); await p.waitForTimeout(300); // 서드팬 고름
+  const s1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"), C = window.__orderCalc; return { pressed: [...r.querySelectorAll(".pan-card[aria-pressed=true]")].map((c) => c.querySelector(".pan-t").textContent), unit: (r.querySelector(".inv-u.pan-u") || {}).textContent, small: r.querySelector(".inv-n small").textContent, cfg: ((C.db().prepCfg || {})["Garlic Cream Cheese"] || {}).pan }; });
+  ok(s1.pressed.join() === "서드팬" && s1.unit === "g" && /서드팬/.test(s1.small) && s1.cfg === "t", `서드팬을 고르면 체크 · 칸 단위 "g"(팬째 무게) · 줄에 "${s1.small}" · 그 프랩에 기억(prepCfg.pan ${s1.cfg})`);
+  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "1888+1388"); // (1888−388) + (1388−388) = 2,500g
   const a1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { eq: (r.querySelector(".inv-eq") || {}).textContent, small: r.querySelector(".inv-n small").textContent, conv: (r.querySelector(".inv-conv") || {}).textContent || "", done: r.classList.contains("done") }; });
   ok(a1.eq === "팬 빼고 2,500g" && /× 2/.test(a1.small) && a1.done, `칸 하나에 팬째 무게 두 개 → 팬 두 번 빼고 2,500g (${a1.small})`);
-  ok(/갈릭브이용엑기스\S* 0\.14EA/.test(a1.conv), `2,500g → 원재료: ${a1.conv} (엑기스 500g × 2,500 ÷ 4,500 = 278g)`);
-  await p.click('#invBody [data-pansel$="갈릭 브이용|sd"]'); await p.waitForTimeout(300); // 식스 + 드레인으로 바꿈 (하나만)
+  ok(/크림치즈/.test(a1.conv) && !/못 바꾼|못 바꿈/.test(a1.conv), `2,500g → 원재료: ${a1.conv}`);
+  await p.click('#invBody [data-pansel$="갈릭 크림 치즈|sd"]'); await p.waitForTimeout(300); // 식스 + 드레인으로 바꿈 (하나만)
   const a2 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { pressed: [...r.querySelectorAll(".pan-card[aria-pressed=true]")].map((c) => c.querySelector(".pan-t").textContent), eq: (r.querySelector(".inv-eq") || {}).textContent }; });
   ok(a2.pressed.join() === "식스 + 드레인" && a2.eq === "팬 빼고 2,786g", `다른 카드를 누르면 그것 하나만 · 같은 무게에서 식스+드레인 245g × 2를 뺌 (${a2.eq})`);
-  await setV('input[data-part=prep][data-id$="갈릭 브이용"]', "200");
+  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "200");
   const a3 = await p.evaluate(() => ({ conv: (document.querySelector("#invBody .inv-row.prep.open .inv-conv") || {}).textContent || "", chk: document.querySelector("#invFilt").textContent }));
   ok(/가벼운 값/.test(a3.conv) && /확인 필요 1/.test(a3.chk), `팬보다 가벼운 무게(200g < 245g)는 빼지 않고 알림 · ${a3.chk}`);
-  await p.click('#invBody [data-pansel$="갈릭 브이용|sd"]'); await p.waitForTimeout(300); // 다시 누르면 풂 → 예전처럼 X 단위
-  const a4 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"), C = window.__orderCalc; return { pressed: r.querySelectorAll(".pan-card[aria-pressed=true]").length, sel: !!r.querySelector(".inv-in select"), cfg: ((C.db().prepCfg || {})["Garlic Bouillon"] || {}).pan }; });
+  await p.click('#invBody [data-pansel$="갈릭 크림 치즈|sd"]'); await p.waitForTimeout(300); // 다시 누르면 풂 → 예전처럼 X 단위
+  const a4 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"), C = window.__orderCalc; return { pressed: r.querySelectorAll(".pan-card[aria-pressed=true]").length, sel: !!r.querySelector("select.inv-u"), cfg: ((C.db().prepCfg || {})["Garlic Cream Cheese"] || {}).pan }; });
   ok(a4.pressed === 0 && a4.sel && a4.cfg === undefined, "같은 카드를 다시 누르면 풀리고 단위 고르기(X·g)로 돌아감");
-  await setV('input[data-part=prep][data-id$="갈릭 브이용"]', "");
-  await p.click('#invBody [data-fold$="갈릭 브이용"]'); await p.waitForTimeout(250);
-  ok((await p.evaluate(() => document.querySelectorAll("#invBody .pan-card").length)) === 0 && posts.some((x) => /"panSel":\{[^}]*갈릭 브이용":"t"/.test(x || "")), "다시 누르면 접힘 · 고른 팬은 시트 inv.날짜의 panSel에 저장"); }
+  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "");
+  await p.click('#invBody [data-fold$="갈릭 크림 치즈"]'); await p.waitForTimeout(250);
+  ok((await p.evaluate(() => document.querySelectorAll("#invBody .pan-card").length)) === 0 && posts.some((x) => /"panSel":\{[^}]*갈릭 크림 치즈":"t"/.test(x || "")), "다시 누르면 접힘 · 고른 팬은 시트 inv.날짜의 panSel에 저장");
+  // BMP(11/30 KM "BMP 작은 거 370g · 큰 거 590g · 매드오일 매드스탁 갈릭브이용"): 매드 스탁에서 BMP 큰 것 고르고 1590 → 1,000g
+  await p.click('#invBody [data-fold$="매드 스탁"]'); await p.waitForTimeout(250);
+  await p.click('#invBody [data-pansel$="매드 스탁|bl"]'); await p.waitForTimeout(300);
+  await setV('input[data-part=prep][data-id$="매드 스탁"]', "1590");
+  const b1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { eq: (r.querySelector(".inv-eq") || {}).textContent, small: r.querySelector(".inv-n small").textContent, cards: r.querySelectorAll(".pan-card").length }; });
+  ok(b1.cards === 2 && b1.eq === "BMP 빼고 1,000g" && /BMP 큰 것/.test(b1.small), `매드 스탁 BMP 큰 것(590g) 고르고 1590 → ${b1.eq} (${b1.small})`);
+  await setV('input[data-part=prep][data-id$="매드 스탁"]', ""); await p.click('#invBody [data-pansel$="매드 스탁|bl"]'); await p.waitForTimeout(250); await p.click('#invBody [data-fold$="매드 스탁"]'); await p.waitForTimeout(250); }
 
 // 소분(KM: 감자튀김 등): 원자재 줄에 포션 칸이 처음부터 열림, 1포션 g = 레시피(감자튀김 200g) → 10포션 = 2kg = 1PK
 await p.click("#invSeg [data-iv=raw]");

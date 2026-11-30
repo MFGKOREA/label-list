@@ -18,6 +18,9 @@ const SCREENS = [
   ["loc-boh", async (p) => { await p.evaluate(() => window.__go("loc")); }],
   ["loc-foh", async (p) => { await p.evaluate(() => window.__go("loc")); await p.waitForTimeout(400); await p.click('#locScope button[data-s="foh"]'); }],
   ["log", async (p) => { await p.evaluate(() => window.__go("log")); }],
+  ["inv-raw", async (p) => { await p.evaluate(() => window.__go("inv")); }],
+  ["inv-prep", async (p) => { await p.evaluate(() => window.__go("inv")); await p.waitForTimeout(300); await p.click("#invSeg [data-iv=prep]"); await p.waitForTimeout(200); const f = await p.$("#invBody [data-fold]"); if (f) await f.click(); }],
+  ["inv-sum", async (p) => { await p.evaluate(() => window.__go("inv")); await p.waitForTimeout(300); await p.click("#invSeg [data-iv=sum]"); }],
 ];
 const out = [];
 for (const w of [360, 390, 430]) for (const scheme of ["light", "dark"]) {
