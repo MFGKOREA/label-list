@@ -3525,6 +3525,8 @@
     invExpMemo.set(M, m); return m;
   }
   const invOff = (t, e) => e != null && t != null && Math.abs(t - e) > Math.max(1.5, e * 0.6) && !(t === 0 && e < 1); // 예상과 차이 큼
+  // 11/30: 숨긴 품목이 'MIS에만 있는 품목'(키 mis:코드)에서 제 품목 줄로 옮겨 오면서, 그 전에 넣은 값(mis:코드)을 잃지 않게 — 품목 키에 값이 없으면 mis:코드 값
+  const invRawOf = (rec, r) => { const o = rec.raw || {}; return o[r.key] ?? (r.it && r.code ? o["mis:" + r.code] : undefined); };
   // 합계: 행마다 셈(통) + 소분 + 프랩 환산 (앱 단위) → MIS 단위
   function invTotals(M) {
     const rec = invRec(), rows = invRows(M), byKey = new Map(rows.map((r) => [r.key, r])), fromPrep = new Map(), bad = [], part = [];
@@ -3536,7 +3538,7 @@
       m.forEach((q, k) => fromPrep.set(k, (fromPrep.get(k) || 0) + q));
     });
     const out = rows.map((r) => {
-      const a = invVal((rec.raw || {})[r.key]), sn = r.it && invSubOn(r.it) ? invVal((rec.sub || {})[r.key]) : null, s = r.it && sn ? invSubQty(M, r.it, sn) : null, b = fromPrep.get(r.key) || 0; // 소분 칸을 닫으면 그 값은 안 셈
+      const a = invVal(invRawOf(rec, r)), sn = r.it && invSubOn(r.it) ? invVal((rec.sub || {})[r.key]) : null, s = r.it && sn ? invSubQty(M, r.it, sn) : null, b = fromPrep.get(r.key) || 0; // 소분 칸을 닫으면 그 값은 안 셈
       if (sn > 0 && s == null) bad.push(`${r.name} 소분(${invSubG(M, r.it) ? `1${r.unit} 무게 모름` : "1포션 g 모름"})`);
       const counted = a != null || sn != null || b > 0, tot = (a || 0) + (s || 0) + b, fx = r.misOnly ? { f: 1, how: "" } : misFactor(r.it, r.mis);
       return { ...r, a, s, b, counted, tot, fx, misQ: fx ? tot * fx.f : null };
@@ -3554,7 +3556,7 @@
     const rec = invRec(), box = $("invBody"), q = invQ.trim();
     const hit = (...t) => !q || t.some((x) => x && (String(x).replace(/\s/g, "").toLowerCase().includes(q.replace(/\s/g, "").toLowerCase()) || dice(q, x) > 0.5));
     const T = invTotals(M), EXP = invExpected(M), preps = invPreps(M);
-    const PS = new Map(preps.map((x) => [x.id, invPrepSum(M, x, rec)])), pc = preps.filter((x) => PS.get(x.id).has).length, rc = T.rows.filter((r) => r.counted).length, need = T.rows.filter((r) => !r.stop).length;
+    const PS = new Map(preps.map((x) => [x.id, invPrepSum(M, x, rec)])), pc = preps.filter((x) => PS.get(x.id).has).length, rc = T.rows.filter((r) => r.counted && !r.stop).length, need = T.rows.filter((r) => !r.stop).length; /* 사용중단 줄에 0을 넣어도 158/156처럼 넘지 않게 */
     const offN = T.rows.filter((r) => r.it && r.counted && invOff(r.tot, EXP.get(r.key))).length;
     const done = Math.min(1, (rc + pc) / Math.max(1, need + preps.length));
     // 선택지 줄이기(11/26 KM 공유 "선택지를 줄이는 규칙"): 거르기는 해당 품목이 있을 때만, 숫자와 함께. 확인 필요만 색으로
@@ -3577,7 +3579,7 @@
         if (invFilter === "todo" && (r.counted || r.stop)) return;
         if (invFilter === "chk" && !off && !(r.counted && r.fx && r.fx.soft) && !(r.counted && !r.fx)) return;
         if (r.g !== last) { const g = groups.get(r.g); h += `<div class="inv-h"><span>${esc(r.g)}</span><small>${g.c}/${g.n}</small></div>`; last = r.g; }
-        const v = (rec.raw || {})[r.key] ?? "", on = r.it && invSubOn(r.it);
+        const v = invRawOf(rec, r) ?? "", on = r.it && invSubOn(r.it);
         // 11/30 KM "인벤토리 탭 전체 UI 정렬 · 쓸데없는 설명 안 보이게": 줄 = 이름 | 칸 | 단위 세 칸 고정(칸·단위가 줄마다 같은 자리), 코드·MIS 안내는 합계 탭에만.
         //  칸에 커서가 있을 때만 그 아래 [소분][+][다음 ↓] (예전엔 칸 옆에 붙어 칸이 왼쪽으로 밀렸음)
         let sub = "";

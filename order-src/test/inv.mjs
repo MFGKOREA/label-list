@@ -132,6 +132,10 @@ ok(bmp.join("|") === "BMP 작은 것 370g|BMP 큰 것 590g", "매드 오일·매
   await btn.click(); await p.waitForTimeout(400);
   const added = await p.evaluate((n) => ({ row: !!document.querySelector(`#invBody input[data-part=raw][data-id="${CSS.escape(n)}"]`), cfg: ((window.__orderCalc.db().itemCfg || {})[n] || {}).invAdd, q: document.querySelector("#invQ").value }), cand);
   ok(added.row && added.cfg === 1 && added.q === "", `[추가]를 누르면 목록에 줄이 생기고(검색 지움) 다음에도 그대로(itemCfg.invAdd)`);
+  // 숨긴 품목이 'MIS에만'(mis:코드) 줄에서 제 줄로 옮겨 와도 그 전에 넣은 값을 잃지 않음 (11/30 크랜베리·아몬드·슈가파우더 값이 안 보였음)
+  const mk = await p.evaluate(() => { const C = window.__orderCalc, M = C.model(), it = M.items.find((i) => i.hidden && !i.foh && (i.codes || []).length && document.querySelector(`#invBody input[data-part=raw][data-id="${CSS.escape(i.key)}"]`)); if (!it) return null; const db = C.db(), k = "inv." + document.querySelector("#invDate").value; db[k] = { ...(db[k] || {}), raw: { ...((db[k] || {}).raw || {}), ["mis:" + it.codes[0]]: "3" } }; delete db[k].raw[it.key]; return it.key; });
+  await p.click("#invSeg [data-iv=prep]"); await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200);
+  ok(mk && (await p.evaluate((k) => document.querySelector(`#invBody input[data-part=raw][data-id="${CSS.escape(k)}"]`).value, mk)) === "3", `예전 'MIS에만' 줄에 넣은 값(mis:코드)이 제 줄(${mk})에 그대로 보임`);
   await p.evaluate((n) => { delete window.__orderCalc.db().itemCfg[n].invAdd; }, cand); await p.click("#invSeg [data-iv=prep]"); await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200); } // 뒤 시험(FOH 빼기)을 위해 되돌림
 
 // 소분(KM: 감자튀김 등): 원자재 줄에 포션 칸이 처음부터 열림, 1포션 g = 레시피(감자튀김 200g) → 10포션 = 2kg = 1PK
