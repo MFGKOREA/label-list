@@ -5237,6 +5237,7 @@
     if (!$("v-files").hidden && !typing("v-files")) renderFiles();
     if (!$("v-alerts").hidden && !typing("v-alerts")) renderAlerts();
     if (!$("v-set").hidden && !typing("v-set")) renderSet();
+    if (!$("v-inv").hidden && !typing("v-inv")) { const y = window.scrollY; renderInv(); window.scrollTo(0, y); } // 11/30 KM "동시입력 가능?": 다른 휴대폰이 넣은 인벤토리 값도 10초 안에 (입력 중이면 기다림)
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pull().then(refreshVisible); });
   // 다른 기기에서 넣은 재고·Forecast도 10~30초 안에 반영 (리포트의 오차 범위 큰 품목 등)
