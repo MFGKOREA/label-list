@@ -3393,16 +3393,19 @@
   function invRows(M) {
     const mis = misStockList(), byCode = new Map(mis.map((r) => [r.code, r])), L = LOCS.map((x) => x[0]), rows = [], used = new Set();
     const codesOf = (it) => (it.codes && it.codes.length ? it.codes : [it.code]).map(String);
-    M.items.filter((it) => !it.hidden && it.code && !it.foh && !invSup(it)).forEach((it) => {
+    // 11/30 KM "아몬드랑 크랜베리 어디 갔노": 발주 목록에서 숨긴 품목(itemCfg.hide)도 MIS 실사 목록에 있으면 제자리(보관 위치)에 — 예전엔 맨 아래 'MIS에만 있는 품목'으로 밀려 안 보였음.
+    //  "하나 더 항목을 만들게": 목록에 없는 품목은 검색해서 [추가] → itemCfg.invAdd = 1이면 FOH·소모품·숨김이어도 넣음
+    const addOn = (it) => !!((db.itemCfg || {})[it.key] || {}).invAdd;
+    M.items.filter((it) => it.code && (addOn(it) || (!it.foh && !invSup(it) && (!it.hidden || codesOf(it).some((c) => byCode.has(c)))))).forEach((it) => {
       const mr = codesOf(it).map((c) => byCode.get(c)).find(Boolean) || null;
-      if (mr && MIS_FOH.test(mr.mc)) return;
-      if (!mr && !/[가-힣]/.test(it.name)) return; // MIS 실사 목록에 없고 이름이 영문뿐 = 와인 (Kono Arouni Sauvignon Blanc 등)
+      if (!addOn(it) && mr && MIS_FOH.test(mr.mc)) return;
+      if (!addOn(it) && !mr && !/[가-힣]/.test(it.name)) return; // MIS 실사 목록에 없고 이름이 영문뿐 = 와인 (Kono Arouni Sauvignon Blanc 등)
       codesOf(it).forEach((c) => used.add(c));
       const c = (db.itemCfg || {})[it.key] || {};
       rows.push({ key: it.key, it, code: mr ? mr.code : String(it.code), name: it.name, unit: invUnitName(it) || (mr ? mr.unit : ""), mis: mr, stop: !mr && /사용중단/.test(it.name), g: it.ledgerOnly ? "수불현황에만" : (LOCS.find((x) => x[0] === locOf(it)) || LOCS[0])[1], gi: it.ledgerOnly ? 7 : Math.max(0, L.indexOf(locOf(it))), ro: num(c.ro) || 999 });
     });
     // MIS 실사 목록에는 있는데 앱 목록(보이는 BOH 식자재)에 없는 품목: MIS 단위로 셈. FOH로 표시된 앱 품목은 뺌(KM)
-    const fohCodes = new Set(M.items.filter((it) => it.foh || invSup(it)).flatMap(codesOf));
+    const fohCodes = new Set(M.items.filter((it) => (it.foh || invSup(it)) && !addOn(it)).flatMap(codesOf));
     mis.forEach((r) => { if (used.has(r.code) || MIS_FOH.test(r.mc) || fohCodes.has(r.code)) return; rows.push({ key: "mis:" + r.code, it: null, code: r.code, name: r.name, unit: r.unit, mis: r, g: "MIS에만 있는 품목", gi: 8, ro: /사용중단/.test(r.name) ? 2000 + r.i : 1000 + r.i, misOnly: true, stop: /사용중단/.test(r.name) }); });
     return rows.sort((a, b) => a.gi - b.gi || a.ro - b.ro || a.name.localeCompare(b.name, "ko"));
   }
@@ -3590,7 +3593,11 @@
         const acts = `<span class="inv-acts">${r.it && !on ? `<button type="button" class="inv-plus inv-subbtn" data-subtg="${esc(r.key)}" aria-pressed="false" tabindex="-1">소분</button>` : ""}${plusBtn("raw", r.key)}</span>`;
         h += `<div class="inv-row${r.counted ? " done" : ""}${off ? " off" : ""}${r.stop ? " stop" : ""}" data-key="${esc(r.key)}"><span class="inv-n">${esc(r.name)}${meta ? `<small>${meta}</small>` : ""}</span><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="raw" data-id="${esc(r.key)}" value="${esc(v)}" aria-label="${esc(r.name)} 재고"><span class="inv-u">${esc(r.unit)}</span>${sumLine}${acts}${sub}${warn}</div>`;
       });
-      box.innerHTML = h || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 품목이 없어요" : "품목이 없어요"}</div>`;
+      // 목록에 없는 품목 추가(11/30 KM "하나 더 항목을 만들게"): 검색어가 있으면 목록 밖 품목(FOH·소모품·숨김 등)을 아래에 [추가]로
+      let more = "";
+      if (q && invFilter === "all") { const inRows = new Set(T.rows.map((r) => r.key)); const cand = M.items.filter((it) => !inRows.has(it.key) && !it.ledgerOnly && hit(it.name, it.code)).slice(0, 8);
+        if (cand.length) more = `<div class="inv-h"><span>목록에 없는 품목</span></div>` + cand.map((it) => `<div class="inv-add"><span class="inv-n">${esc(it.name)}<small>${esc(it.vendor || "")}</small></span><button type="button" class="inv-addbtn" data-invadd="${esc(it.key)}">추가</button></div>`).join(""); }
+      box.innerHTML = (h || more ? h + more : "") || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 품목이 없어요" : "품목이 없어요"}</div>`;
     } else if (invTab === "prep") {
       let h = "";
       preps.filter((x) => hit(x.name, x.pdf && x.pdf.name)).forEach((x) => {
@@ -3666,6 +3673,8 @@
   $("invBody").addEventListener("click", (e) => {
     const f = e.target.closest("[data-fold]");
     if (f) { const id = f.dataset.fold; if (invOpen.has(id)) invOpen.delete(id); else invOpen.add(id); const y = window.scrollY; renderInv(); window.scrollTo(0, y); const nb = $("invBody").querySelector(`[data-fold="${CSS.escape(id)}"]`); if (nb) nb.focus({ preventScroll: true }); return; }
+    const ia = e.target.closest("[data-invadd]");
+    if (ia) { cfgSet("itemCfg", ia.dataset.invadd, { invAdd: 1 }); invQ = ""; $("invQ").value = ""; renderInv(); const n = $("invBody").querySelector(`input[data-part=raw][data-id="${CSS.escape(ia.dataset.invadd)}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.focus({ preventScroll: true }); } toast("인벤토리 목록에 넣었어요"); return; }
     const xa = e.target.closest("[data-xadd]"), xd = e.target.closest("[data-xdel]");
     if (xa || xd) { // 항목 추가(라인 몫 등) · 지우기
       const key = xa ? xa.dataset.xadd : xd.dataset.xdel.slice(0, xd.dataset.xdel.lastIndexOf("|")), x = invPreps(model()).find((q) => q.id === key); if (!x) return;

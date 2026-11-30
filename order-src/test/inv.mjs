@@ -120,6 +120,20 @@ ok(bmp.join("|") === "BMP 작은 것 370g|BMP 큰 것 590g", "매드 오일·매
   ok(b1.cards === 2 && b1.eq === "BMP 빼고 1,000g" && /BMP 큰 것/.test(b1.small), `매드 스탁 BMP 큰 것(590g) 고르고 1590 → ${b1.eq} (${b1.small})`);
   await setV('input[data-part=prep][data-id$="매드 스탁"]', ""); await p.click('#invBody [data-pansel$="매드 스탁|bl"]'); await p.waitForTimeout(250); await p.click('#invBody [data-fold$="매드 스탁"]'); await p.waitForTimeout(250); }
 
+// 11/30 KM "아몬드랑 크랜베리 어디 갔노": 발주 목록에서 숨긴 품목도 MIS 실사 목록에 있으면 제 위치(드라이)에 · "하나 더 항목을 만들게": 검색하면 목록 밖 품목을 [추가]
+{ await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200);
+  const hid = await p.evaluate(() => { const C = window.__orderCalc, M = C.model(), mis = new Set(((C.db().stockProbe || {}).screens || []).flatMap((sc) => ((sc.grids || [])[0] || {}).all || []).filter((r) => !/주류|음료/.test(r[4] || "")).map((r) => String(r[0]))); const its = M.items.filter((i) => i.hidden && !i.foh && !i.ledgerOnly && (i.codes || []).some((c) => mis.has(String(c)))).map((i) => i.name);
+    const rows = [...document.querySelectorAll("#invBody .inv-row, #invBody .inv-h")].map((r) => r.classList.contains("inv-h") ? "##" + r.querySelector("span").textContent : r.dataset.key); const misAt = rows.indexOf("##MIS에만 있는 품목");
+    return { its, bad: its.filter((n) => { const k = rows.indexOf(n); return k < 0 || (misAt >= 0 && k > misAt); }) }; });
+  ok(hid.its.length > 0 && hid.bad.length === 0, `숨긴 품목 ${hid.its.length}개(${hid.its.slice(0, 3).join(", ")})도 제 보관 위치 묶음에 (맨 아래 MIS에만 아님)` + (hid.bad.length ? " — 빠짐: " + hid.bad.join(", ") : ""));
+  const cand = await p.evaluate(() => { const C = window.__orderCalc, M = C.model(), keys = new Set([...document.querySelectorAll("#invBody .inv-row")].map((r) => r.dataset.key)); const it = M.items.find((i) => i.foh && !keys.has(i.key) && /[가-힣]{2}/.test(i.name)); return it ? it.name : null; });
+  await p.fill("#invQ", cand.slice(0, 4)); await p.waitForTimeout(400);
+  const btn = p.locator(`#invBody [data-invadd="${cand}"]`); ok(await btn.count() === 1, `검색하면 목록에 없는 품목(${cand})이 [추가]로`);
+  await btn.click(); await p.waitForTimeout(400);
+  const added = await p.evaluate((n) => ({ row: !!document.querySelector(`#invBody input[data-part=raw][data-id="${CSS.escape(n)}"]`), cfg: ((window.__orderCalc.db().itemCfg || {})[n] || {}).invAdd, q: document.querySelector("#invQ").value }), cand);
+  ok(added.row && added.cfg === 1 && added.q === "", `[추가]를 누르면 목록에 줄이 생기고(검색 지움) 다음에도 그대로(itemCfg.invAdd)`);
+  await p.evaluate((n) => { delete window.__orderCalc.db().itemCfg[n].invAdd; }, cand); await p.click("#invSeg [data-iv=prep]"); await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200); } // 뒤 시험(FOH 빼기)을 위해 되돌림
+
 // 소분(KM: 감자튀김 등): 원자재 줄에 포션 칸이 처음부터 열림, 1포션 g = 레시피(감자튀김 200g) → 10포션 = 2kg = 1PK
 await p.click("#invSeg [data-iv=raw]");
 await p.waitForTimeout(200);
