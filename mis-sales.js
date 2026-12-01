@@ -987,17 +987,31 @@
           return { id: g.id || "", n: rows.length, page: !!o.pagination, cols: cs.map((c) => `${c.field}=${title(c)}${c.hidden ? " (숨김)" : ""}`), sample: rows.slice(0, 5).map((r) => Object.fromEntries(keep.map((c) => [c.field, txt(r[c.field])]))) };
         });
         if (!got) S.err = "조회 결과가 안 옴";
-        // 읽기: 품목코드·품목명·규격·단위·사용량 열을 이름으로 찾음 (가장 줄이 많은 표)
+        // 12/1 첫 실제 조회: 위 표(dataGrid1)는 매장 한 줄 요약, 품목 표(dataGrid2)는 매장 줄을 눌러야 채워짐 → 매장 줄을 눌러 품목 표를 불러옴
+        const colsOf = (g) => { const o = $(g).datagrid("options"); return [].concat(...(o.frozenColumns || []), ...(o.columns || [])).filter((c) => c.field); };
+        const isItem = (g) => colsOf(g).some((c) => /NM_ITEM|품목\s*명/i.test(c.field + " " + title(c)));
+        const gD = gs.find(isItem), gM = gs.find((g) => g !== gD && (L.raw(g) || []).length);
+        if (gD && !(L.raw(gD) || []).length && gM) {
+          step = label + " 매장 줄 누르기";
+          const mo = $(gM).datagrid("options"), mr = L.raw(gM) || [], idx = Math.max(0, mr.findIndex((r) => /수원/.test(String(r.NM_STORE || ""))));
+          const prev2 = L.refs();
+          try { $(gM).datagrid("selectRow", idx); } catch (e) {}
+          for (const ev of ["onClickRow", "onDblClickRow", "onClickCell"]) { if (typeof mo[ev] === "function") { try { ev === "onClickCell" ? mo[ev].call(gM, idx, "NM_STORE", mr[idx]) : mo[ev].call(gM, idx, mr[idx]); } catch (e) {} break; } }
+          const got2 = await L.awaitLoad(prev2, T.q); await L.idle(T.q);
+          S.click = got2 ? `품목 ${(L.raw(gD) || []).length}줄` : "품목 표가 안 채워짐";
+          S.after = gs.map((g) => ({ id: g.id || "", n: (L.raw(g) || []).length }));
+        }
+        // 읽기: 품목코드·품목명·규격·단위·사용량 열을 이름으로 찾음 (품목명 열이 있는 표, 없으면 가장 줄이 많은 표)
         if (!scout && gs.length) {
-          const g = gs.slice().sort((a, b) => (L.raw(b) || []).length - (L.raw(a) || []).length)[0], o = $(g).datagrid("options");
+          const g = gD || gs.slice().sort((a, b) => (L.raw(b) || []).length - (L.raw(a) || []).length)[0], o = $(g).datagrid("options");
           const cs = [].concat(...(o.frozenColumns || []), ...(o.columns || [])).filter((c) => c.field);
           const col = (re, not) => cs.find((c) => re.test(title(c) + " " + c.field) && !(not && not.test(title(c) + " " + c.field)));
-          const cCode = col(/품목\s*코드|CD_ITEM/i), cName = col(/품목\s*명|NM_ITEM/i), cSpec = col(/규격|TX_SPEC/i), cUnit = col(/단위|UNIT/i), cUse = col(/사용\s*량|USED?_QTY|USE_QTY/i, /금액|AMT|단가/i);
+          const cCode = col(/품목\s*코드|CD_ITEM/i), cName = col(/품목\s*명|NM_ITEM/i), cSpec = col(/규격|TX_SPEC/i), cUnit = col(/단위|UNIT/i), cUse = col(/실사\s*출고\s*수량|OUT_QTY_S\b/i) || col(/사용\s*량|USED?_QTY|USE_QTY/i, /금액|AMT|단가/i), cTheo = col(/이론\s*기준\s*출고\s*수량|OUT_QTY_T\b/i);
           if (o.pagination) { S.err = "표가 여러 쪽(페이지)이라 아직 못 읽음"; }
           else if (!cName || !cUse) { S.err = `열을 못 찾음 (품목명 ${cName ? "○" : "×"} · 사용량 ${cUse ? "○" : "×"})`; }
           else {
-            const rows = (L.raw(g) || []).map((r) => ({ name: txt(r[cName.field]), code: cCode ? txt(r[cCode.field]) : "", spec: cSpec ? txt(r[cSpec.field]) : "", unit: cUnit ? txt(r[cUnit.field]) : "", usage: num(r[cUse.field]) })).filter((r) => r.name && r.usage != null);
-            S.read = { n: rows.length, cols: [cCode, cName, cSpec, cUnit, cUse].map((c) => (c ? `${c.field}=${title(c)}` : "")) };
+            const rows = (L.raw(g) || []).map((r) => ({ name: txt(r[cName.field]), code: cCode ? txt(r[cCode.field]) : "", spec: cSpec ? txt(r[cSpec.field]) : "", unit: cUnit ? txt(r[cUnit.field]) : "", usage: num(r[cUse.field]), theo: cTheo ? num(r[cTheo.field]) : null })).filter((r) => r.name && r.usage != null);
+            S.read = { n: rows.length, cols: [cCode, cName, cSpec, cUnit, cUse, cTheo].map((c) => (c ? `${c.field}=${title(c)}` : "")) };
             if (rows.length) { saved = { at: Date.now(), ym, src: "MIS " + label + " (자동)", url: S.url, cols: S.read.cols, rows }; }
             else S.err = S.err || "읽은 줄 0";
           }
