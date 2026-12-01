@@ -926,6 +926,93 @@
     return finish(true, `재고마감관리 살펴보기 · ${out.screens.map((x) => `${x.label} ${x.err ? "✗ " + x.err : `표 ${(x.grids || []).length}개 · 열 ${((x.grids || [])[0] || { cols: [] }).cols.length} · 줄 ${((x.grids || [])[0] || {}).n ?? 0}`}`).join(" / ")} (조회만, 수량 저장 안 함)`, {});
   }
 
+  // ---------- 비교수불부(월) · 수불현황 (12/1 KM "GW 상황판은 너 스스로 계속 데이터를 수집해야 해, 내가 넣어 주는 방식이 아닌") ----------
+  //  경영정보 › 재고마감관리 › 5.비교수불부(월)(없으면 3.수불현황)을 열어 그 달(job.ym, 없으면 지난달)로 [조회]만 하고 품목별 사용량을 읽음 → 시트 ledgerMis.YYYY-MM
+  //  KM이 올리던 '품목별비교수불부' 엑셀과 같은 자료. job.scout = 1 이면 화면 모양만(입력칸·버튼·표 열·앞 몇 줄의 코드·이름, 수량 없음) ledgerProbe 에
+  //  ⚠ 저장·마감·확정·삭제·업로드는 누르지 않음. 사람 이름 칸은 저장하지 않음
+  async function runLedger() {
+    const ym = /^\d{4}-\d\d$/.test(job.ym || "") ? job.ym : new Date(Date.now() + 9 * 3600e3 - 28 * 864e5).toISOString().slice(0, 7);
+    const scout = !!job.scout, out = { at: Date.now(), ym, screens: [] };
+    const NAME = /작성자|사원|담당|등록자|수정자|이름|성명|USER/i, NUM = /수량|재고|금액|단가|원가|차이|합계|사용|qty|amt|cnt|price|use/i;
+    const isMenu = (w) => { try { return !!w.document.querySelector(".tree-title") || /LeftFrame/i.test(w.location.href); } catch (e) { return true; } };
+    const waitFor = async (fn, ms) => { for (let k = 0; k < ms / 200; k++) { const r = fn(); if (r) return r; await sleep(200); } return null; };
+    const trees = () => frames().filter((w) => { try { return !!w.document.querySelector(".tree-title"); } catch (e) { return false; } });
+    const title = (c) => String(c.title || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+    const txt = (v) => String(v ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+    const num = (v) => { const x = Number(String(v ?? "").replace(/,/g, "").trim()); return isFinite(x) ? x : null; };
+    const screens = scout ? [["비교수불부(월)", /^5\.\s*비교수불부/], ["수불현황", /^3\.\s*수불현황/]] : [["비교수불부(월)", /^5\.\s*비교수불부/]];
+    let saved = null;
+    for (const [label, RE] of screens) {
+      const S = { label };
+      try {
+        step = label + " 메뉴";
+        for (let round = 0; round < 6 && !byText(RE, ".tree-title"); round++) { let did = 0; for (const w of trees()) { let hits = []; try { hits = [...w.document.querySelectorAll(".tree-hit.tree-collapsed")]; } catch (e) {} for (const h of hits) { try { h.click(); did++; } catch (e) {} } } if (!did) break; await sleep(400); }
+        const hit = byText(RE, ".tree-title"); if (!hit) { S.err = "메뉴 못 찾음"; out.screens.push(S); continue; }
+        const before = new Set(frames());
+        hit.el.click(); hit.el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        const R = await waitFor(() => frames().filter((w) => w !== window.top && !isMenu(w) && !before.has(w)).find((w) => { try { return !!w.jQuery && w.document.body && w.document.body.innerText.length > 20; } catch (e) { return false; } }), 10000);
+        if (!R) { S.err = "화면이 안 열림"; out.screens.push(S); continue; }
+        await sleep(1500);
+        const $ = R.jQuery, d = R.document;
+        S.url = String(R.location.href).replace(/\?.*$/, "").slice(0, 160);
+        // 조회 조건: easyui 원래 칸(숨김 포함)의 종류·값(날짜·달·코드처럼 보이는 값만)
+        const widgets = [...d.querySelectorAll("input, select")].filter((i) => i.type !== "password" && $ && ["datebox", "combobox", "textbox", "numberbox", "combogrid"].some((k) => $(i).data(k)));
+        const kindOf = (i) => ["datebox", "combogrid", "combobox", "numberbox", "textbox"].find((k) => $(i).data(k)) || "";
+        const valOf = (i, k) => { try { return String($(i)[k]("getValue") ?? ""); } catch (e) { return String(i.value || ""); } };
+        S.inputs = widgets.slice(0, 30).map((i) => { const k = kindOf(i), v = valOf(i, k); return { id: i.id || i.name || "", k, v: /^[\d.\-\/]{4,10}$/.test(v) || /^\d{6,8}$/.test(v) ? v : v ? "(값 있음)" : "" }; });
+        // 달 칸(YYYY-MM · YYYYMM)을 그 달로
+        step = label + " 달 넣기";
+        S.set = [];
+        for (const i of widgets) {
+          const k = kindOf(i), v = valOf(i, k);
+          let nv = null;
+          if (/^\d{4}-\d\d$/.test(v)) nv = ym; else if (/^\d{6}$/.test(v) && /^20\d\d(0[1-9]|1[0-2])$/.test(v)) nv = ym.replace("-", "");
+          else if (/^\d{4}-\d\d-\d\d$/.test(v) && /FR|FROM|ST|시작/i.test(i.id + i.name)) nv = ym + "-01";
+          else if (/^\d{4}-\d\d-\d\d$/.test(v) && /TO|END|종료/i.test(i.id + i.name)) { const e = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5), 0)); nv = e.toISOString().slice(0, 10); }
+          if (nv == null) continue;
+          try { $(i)[k]("setValue", nv); S.set.push(`${i.id || i.name}:${v}→${nv}`); } catch (e) { S.set.push(`${i.id || i.name}: 못 넣음`); }
+        }
+        S.buttons = [...d.querySelectorAll("a.l-btn, a.easyui-linkbutton, button, input[type=button]")].map((b) => (b.textContent || b.value || "").trim()).filter((t) => t && t.length < 20).slice(0, 30);
+        step = label + " 조회";
+        const btn = [...d.querySelectorAll("a, button, input[type=button], span.l-btn-text")].find((b) => /^조\s*회$/.test((b.textContent || b.value || "").trim()));
+        if (!btn || !$) { S.err = "조회 단추 없음"; out.screens.push(S); continue; }
+        const L = loader($, d); await L.idle(T.q); const prev = L.refs(); press(R, btn.closest("a, button, input") || btn);
+        const got = await L.awaitLoad(prev, T.q); await L.idle(T.q);
+        step = label + " 읽기";
+        const gs = L.grids();
+        S.grids = gs.map((g) => {
+          const o = $(g).datagrid("options"), cs = [].concat(...(o.frozenColumns || []), ...(o.columns || [])).filter((c) => c.field);
+          const rows = L.raw(g) || [];
+          const keep = cs.filter((c) => !NAME.test(title(c) + c.field) && !NUM.test(title(c)));
+          return { id: g.id || "", n: rows.length, page: !!o.pagination, cols: cs.map((c) => `${c.field}=${title(c)}${c.hidden ? " (숨김)" : ""}`), sample: rows.slice(0, 5).map((r) => Object.fromEntries(keep.map((c) => [c.field, txt(r[c.field])]))) };
+        });
+        if (!got) S.err = "조회 결과가 안 옴";
+        // 읽기: 품목코드·품목명·규격·단위·사용량 열을 이름으로 찾음 (가장 줄이 많은 표)
+        if (!scout && gs.length) {
+          const g = gs.slice().sort((a, b) => (L.raw(b) || []).length - (L.raw(a) || []).length)[0], o = $(g).datagrid("options");
+          const cs = [].concat(...(o.frozenColumns || []), ...(o.columns || [])).filter((c) => c.field);
+          const col = (re, not) => cs.find((c) => re.test(title(c) + " " + c.field) && !(not && not.test(title(c) + " " + c.field)));
+          const cCode = col(/품목\s*코드|CD_ITEM/i), cName = col(/품목\s*명|NM_ITEM/i), cSpec = col(/규격|TX_SPEC/i), cUnit = col(/단위|UNIT/i), cUse = col(/사용\s*량|USED?_QTY|USE_QTY/i, /금액|AMT|단가/i);
+          if (o.pagination) { S.err = "표가 여러 쪽(페이지)이라 아직 못 읽음"; }
+          else if (!cName || !cUse) { S.err = `열을 못 찾음 (품목명 ${cName ? "○" : "×"} · 사용량 ${cUse ? "○" : "×"})`; }
+          else {
+            const rows = (L.raw(g) || []).map((r) => ({ name: txt(r[cName.field]), code: cCode ? txt(r[cCode.field]) : "", spec: cSpec ? txt(r[cSpec.field]) : "", unit: cUnit ? txt(r[cUnit.field]) : "", usage: num(r[cUse.field]) })).filter((r) => r.name && r.usage != null);
+            S.read = { n: rows.length, cols: [cCode, cName, cSpec, cUnit, cUse].map((c) => (c ? `${c.field}=${title(c)}` : "")) };
+            if (rows.length) { saved = { at: Date.now(), ym, src: "MIS " + label + " (자동)", url: S.url, cols: S.read.cols, rows }; }
+            else S.err = S.err || "읽은 줄 0";
+          }
+        }
+      } catch (e) { S.err = `${step}: ${String(e && e.message || e).slice(0, 120)}`; }
+      out.screens.push(S);
+      if (saved) break;
+    }
+    if (scout || !saved) await set("ledgerProbe", out).catch(() => {});
+    if (scout) return finish(true, `수불 화면 살펴보기 ${ym} · ${out.screens.map((x) => `${x.label} ${x.err ? "✗ " + x.err : `표 ${(x.grids || []).length}개 · 줄 ${((x.grids || [])[0] || {}).n ?? 0}`}`).join(" / ")} (조회만)`);
+    if (!saved) return finish(false, `수불 ${ym} 못 읽음 · ${out.screens.map((x) => `${x.label} ${x.err || "?"}`).join(" / ")}`);
+    await set("ledgerMis." + ym, saved);
+    return finish(true, `${ym} 비교수불부 ${saved.rows.length}품목 읽음 (조회만)`, { ledgerYm: ym, ledgerN: saved.rows.length });
+  }
+
   // ---------- LineCheck현황 (11/26 KM: 경영정보 › 매장운영관리 › 관리메뉴 › LineCheck현황, 당일 조회 → FOH·BOH2 ○/△/X, X면 한글표시사항 앱 알림) ----------
   //  1단계(지금): 화면을 조회만 해서 표 모양과 칸 값을 시트 lineCheckProbe·lineCheck.날짜에 남김(알림은 아직 안 보냄 — 화면 모양을 본 뒤 규칙을 붙임)
   //  사람 이름처럼 보이는 칸(이름·성명·작성자·사원·담당·ID·전화)은 저장하지 않음. 조회 말고는 아무것도 누르지 않음
@@ -1218,13 +1305,13 @@
   //  salesPush = { id, at, status, kind, from, to, also: { menu|gross: { from, to } }, parts: { gross|menu|now: { status, text, doneAt, … } }, cur, prog }
   //  예전엔 두 버튼이 한 칸(salesPush)을 서로 덮어써서, 하나가 도는 중에 다른 걸 누르면 둘 다 꼬였음
   const base = job, k0 = base.kind || "gross", done = {};
-  const labelOf = { gross: "Gross", menu: "메뉴 판매", now: "지금 Gross", scout: "MIS 메뉴 살펴보기", hour: "시간대별 매출", orders: "주문현황", recv: "입고현황", sets: "Set판매현황", xfer: "매장간재고이동", linecheck: "LineCheck현황", stockscout: "재고마감관리 살펴보기" };
+  const labelOf = { gross: "Gross", menu: "메뉴 판매", now: "지금 Gross", scout: "MIS 메뉴 살펴보기", hour: "시간대별 매출", orders: "주문현황", recv: "입고현황", sets: "Set판매현황", xfer: "매장간재고이동", linecheck: "LineCheck현황", ledger: "비교수불부", stockscout: "재고마감관리 살펴보기" };
   // 종류별 할 일 (11/13): 새 종류는 여기에 더하면 확장을 다시 깔지 않아도 됨. 모르는 종류는 하지 않고 그렇게 적음
-  const RUN = { gross: () => runGross(), now: () => runGross(), menu: () => runMenu(), scout: () => runScout(), hour: () => runHour(), orders: () => runOrders(), recv: () => runRecv(), sets: () => runSets(), xfer: () => runXfer(), linecheck: () => runLineCheck(), stockscout: () => runStockScout() };
+  const RUN = { gross: () => runGross(), now: () => runGross(), menu: () => runMenu(), scout: () => runScout(), hour: () => runHour(), orders: () => runOrders(), recv: () => runRecv(), sets: () => runSets(), xfer: () => runXfer(), linecheck: () => runLineCheck(), stockscout: () => runStockScout(), ledger: () => runLedger() };
   const needRange = (k) => /^(gross|menu)$/.test(k);
   //  1.17.0: today(오늘 중간값)도 종류마다 같이 넘겨야 함. 예전엔 also로 덧붙인 sets의 today:1이 job을 만들 때 빠져서
   //   오늘 중간값이 완결된 하루 기록(setDay.날짜)에 섞였음(매시간 :40 수집). 지금은 req.today → job.today로 그대로 전달
-  const queue = [[k0, { from: base.from, to: base.to, force: base.force, today: base.today }]];
+  const queue = [[k0, { from: base.from, to: base.to, force: base.force, today: base.today, ym: base.ym, scout: base.scout }]];
   // 11/26 KM 라인체크 · 11/28 알림 설정 화면(시트 lineCheckCfg = { time, secs, skipSun }): 당일 되풀이(12·16·20시) 중 고른 시각 뒤에 도는 때마다 덧붙여 조회. 기본 20:00 · 런치 먼저 확인(lunch)을 켜면 그 시각부터도 · 일요일 쉬기는 켰을 때만
   if (k0 === "now" && base.today) {
     const t = new Date(Date.now() + 9 * 3600e3), c = ((await get().catch(() => ({}))) || {}).lineCheckCfg || {};
@@ -1237,7 +1324,7 @@
       const [kind, req] = queue.shift();
       // 계획표(gw-plan)에서 덧붙인 일(시간대별·주문현황)은 날짜 없이 옴 → 어제(한국 날짜)까지로 (11/13: 날짜가 없으면 시간대별이 Invalid Date로 멈추던 것)
       const yest = new Date(Date.now() + 9 * 3600e3 - 864e5).toISOString().slice(0, 10);
-      job = { ...base, kind: kind === "gross" ? undefined : kind, from: req.from, to: req.to || (needRange(kind) ? req.to : yest), force: req.force, today: req.today == null ? base.today : req.today };
+      job = { ...base, kind: kind === "gross" ? undefined : kind, from: req.from, to: req.to || (needRange(kind) ? req.to : yest), force: req.force, today: req.today == null ? base.today : req.today, ym: req.ym ?? base.ym, scout: req.scout ?? base.scout };
       step = "시작"; Object.keys(diag).forEach((k) => delete diag[k]);
       if (kind !== k0) await merge("salesPush", { cur: kind, prog: null }).catch(() => {});
       const r = left() < T.reserve ? { ok: false, text: "시간이 모자라 시작 못 함 · 다시 눌러 주세요", extra: {} } : RUN[kind] ? await RUN[kind]() : { ok: false, text: "모르는 종류라 하지 않음: " + String(kind).slice(0, 20), extra: {} };
