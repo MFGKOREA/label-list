@@ -1001,7 +1001,17 @@
           const tr = trs.find((t) => +t.getAttribute("datagrid-row-index") === idx) || trs[0];
           const cell = tr && (tr.querySelector('td[field="NM_STORE"] div') || tr.querySelector("td div") || tr);
           let got2 = null;
-          if (cell) {
+          // 12/1 세 번째: 줄에 처리 함수가 없음 → 화면 스크립트에서 품목 표(dataGrid2)를 채우는 곳의 앞뒤 글(코드만)과 체크칸 이름, 줄 안 링크를 남김
+          try {
+            const code = [...d.scripts].map((x) => x.textContent || "").join("\n"), hits = [];
+            for (const m of code.matchAll(/dataGrid2/g)) { if (hits.length >= 6) break; hits.push(code.slice(Math.max(0, m.index - 220), m.index + 160).replace(/\s+/g, " ").replace(/\d{4,}/g, "#")); }
+            S.code = hits;
+            S.checks = [...d.querySelectorAll("input[type=checkbox], input[type=radio]")].slice(0, 12).map((i) => `${i.id || i.name}=${i.checked ? "on" : "off"}:${((i.closest("label") || {}).textContent || (i.nextSibling && i.nextSibling.textContent) || (i.parentElement && i.parentElement.textContent) || "").replace(/\s+/g, " ").trim().slice(0, 30)}`);
+            S.links = tr ? [...tr.querySelectorAll("a, [onclick], span[class]")].slice(0, 8).map((x) => `${x.tagName}.${x.className || ""}${x.getAttribute("onclick") ? " onclick=" + x.getAttribute("onclick").replace(/\d{4,}/g, "#").slice(0, 120) : ""}${x.getAttribute("href") ? " href=" + String(x.getAttribute("href")).replace(/\d{4,}/g, "#").slice(0, 120) : ""}`) : [];
+          } catch (e) { S.code = ["읽기 실패: " + String(e && e.message || e).slice(0, 80)]; }
+          const link = tr && tr.querySelector("a, [onclick]");
+          if (link) { press(R, link); got2 = await L.awaitLoad(prev2, 8000); await L.idle(T.q); S.linkClick = (L.raw(gD) || []).length ? "링크로 채워짐" : "링크 눌러도 안 채워짐"; }
+          if (cell && !(L.raw(gD) || []).length) {
             press(R, cell); got2 = await L.awaitLoad(prev2, 8000); await L.idle(T.q);
             if (!(L.raw(gD) || []).length) { const prev3 = L.refs(); cell.dispatchEvent(new R.MouseEvent("dblclick", { bubbles: true })); got2 = await L.awaitLoad(prev3, T.q); await L.idle(T.q); }
           }
