@@ -2974,16 +2974,58 @@
   //  재고·발주만 보는 FOH 품목(plain)의 업체 발주일: 발주시트 On Hand 칸에 예상 재고를 회색(<i>)으로(센 값은 검정 <b>), 발주 카드는 재고 칸 위 작은 "예상 N"(BOH와 같은 estchip). 저장 안 함.
   //  예상 = 마지막으로 센 값(60일 안) + 그 뒤 MIS 입고 − 수불 사용량(rateA, 100만원당) × 그 사이 Gross(실제, 없으면 Forecast). 센 날은 반나절만 씀(낮에 셈).
   //  한 번도 안 센 품목·수불 사용량이 없는 품목은 예상 없음(빈칸 그대로)
+  // 12/1 KM "43주부터 지금까지 FOH On Hand 없는 발주일 · 예상 재고로 채워 · 와인 및 음료 · 계산을 통한 예상 온핸드" + "수불부를 통해 봐도 참고가 될 듯":
+  //  하루 사용량 = 그 달 수불부 실사 출고량(KM 수불 파일, 없으면 MIS 비교수불부(월) OUT_QTY_S) ÷ 그 달 Gross × 그날 Gross. 수불부 없는 달(12월)은 가장 가까운 지난달 비율, 그것도 없으면 rateA.
+  //  입고 = MIS 입고현황(misRecv, 10/17부터). 흐름 F(x) = x까지 입고 − x 전날까지 사용 (아침, 그날 입고 뒤).
+  //  기준점: ① 센 값이 있으면 발주일에 가장 가까운 센 날(앞이면 앞으로, 뒤면 거꾸로 거슬러) — 센 날은 낮에 셈(반나절 사용)
+  //          ② 한 번도 안 센 품목(와인 등)은 '가장 적었던 때 = 0'(입고 직전 바닥)으로 둔 최소 추정. 수불부에 월초·월말 재고 칸이 없어(비교수불부는 출고량만) 절대 수준은 센 값이 있어야 정확
+  //  입고도 센 값도 없는 품목은 빈칸. 저장 안 함(화면 계산). 센 값을 넣으면 그 칸은 검정, 다음 발주일부터 그 값이 기준점
+  const PLAIN_FROM = () => Object.keys(db).filter((k) => /^misRecv\.\d{4}-\d\d-\d\d$/.test(k)).sort()[0]?.slice(8) || addDays(TODAY, -60);
+  const ledUse = (it, m) => { // 그 달 수불부 실사 출고량(MIS 단위), 수불부가 없는 달이면 null
+    const cs = (it.codes || [it.code]).map(String), pick = (rows) => { let u = null; (rows || []).forEach((r) => { if (r && cs.includes(String(r.code))) u = (u || 0) + num(r.usage); }); return u; }; /* 품목 줄이 없으면 null → 그 전 달 수불부로 (탄산은 10월 줄 없음, 9월 1.8) */
+    const L = (db["month." + m] || {}).ledger, lm = db["ledgerMis." + m];
+    const a = L && Array.isArray(L.rows) ? pick(L.rows) : null; if (a != null) return a;
+    return lm && lm.ok !== false && Array.isArray(lm.rows) ? pick(lm.rows) : null;
+  };
+  const monthGross = new Map();
+  const mGross = (m) => { if (monthGross.has(m)) return monthGross.get(m); let g = 0; for (let x = m + "-01"; x.slice(0, 7) === m; x = addDays(x, 1)) g += dayGross(x, true).v || 0; monthGross.set(m, g); return g; };
+  const plainRate = (it, x) => { // 그날 Gross 1원당 사용량(재고 단위)
+    for (let k = 0; k < 4; k++) { const [y, mo] = x.slice(0, 7).split("-").map(Number), m = new Date(Date.UTC(y, mo - 1 - k, 1)).toISOString().slice(0, 7), u = ledUse(it, m), g = mGross(m); if (u != null && g > 0) return { r: ordToStock(it, u) / g, m }; }
+    return { r: (it.rateA || 0) / 1e6, m: "" };
+  };
+  const pf1 = (x) => String(Math.round(x * 10) / 10);
   const plainEst = (it, d) => {
-    if (!it.plain || it.hidden || !(it.rateA > 0)) return null;
-    let x0 = null, s0 = 0;
-    for (let k = 1; k <= 60; k++) { const x = addDays(d, -k), v = (db["input." + x] || {})[it.key]; if (counted(v)) { x0 = x; s0 = stockOf(it, v); break; } }
-    if (!x0) return null;
-    let g = 0, rc = 0; const cs = (it.codes || [it.code]).map(String);
-    for (let x = x0; x < d; x = addDays(x, 1)) g += (dayGross(x, true).v || 0) * (x === x0 ? 0.5 : 1);
-    for (let x = addDays(x0, 1); x <= d; x = addDays(x, 1)) ((db["misRecv." + x] || {}).rows || []).forEach((m) => { if (cs.includes(String(m.code))) rc += ordToStock(it, num(m.qty)); });
-    const raw = Math.max(0, s0 + rc - it.rateA * g / 1e6);
-    return { v: raw / (it.box || 1), from: x0, s0, rc, use: it.rateA * g / 1e6 };
+    if (!it.plain || it.hidden) return null;
+    const from = PLAIN_FROM(), end = d > TODAY ? d : TODAY, cs = (it.codes || [it.code]).map(String);
+    if (d < from) return null;
+    const days = []; for (let x = from; x <= end; x = addDays(x, 1)) days.push(x);
+    const rec = {}, use = {}, cnt = [];
+    days.forEach((x) => {
+      rec[x] = 0; ((db["misRecv." + x] || {}).rows || []).forEach((m) => { if (cs.includes(String(m.code))) rec[x] += ordToStock(it, num(m.qty)); });
+      use[x] = plainRate(it, x).r * (dayGross(x, true).v || 0);
+      const v = (db["input." + x] || {})[it.key]; if (counted(v) && x <= TODAY) cnt.push({ x, s: stockOf(it, v) });
+    });
+    // 새로 들인 품목(첫 입고 전 달 수불부 사용 0·없음, 센 값 없음): 첫 입고 전엔 쓸 수 없으니 그 달 사용량을 첫 입고 뒤 날들에만 나눔 (11/24 처음 들어온 와인 6종)
+    const r1st = days.find((x) => rec[x] > 0);
+    if (r1st && !cnt.length) { const [y, mo] = r1st.slice(0, 7).split("-").map(Number), pm = new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7), pu = ledUse(it, pm);
+      if (!(pu > 0)) { const mDays = days.filter((x) => x.slice(0, 7) === r1st.slice(0, 7)), tot = mDays.reduce((t, x) => t + use[x], 0), aft = mDays.filter((x) => x >= r1st), g = aft.reduce((t, x) => t + use[x], 0);
+        days.forEach((x) => { if (x < r1st) use[x] = 0; }); if (g > 0) aft.forEach((x) => { use[x] *= tot / g; }); } }
+    let R = 0, U = 0; const F = {}, E = {};
+    days.forEach((x) => { R += rec[x]; F[x] = R - U; U += use[x]; E[x] = R - U; }); // F = 아침(그날 입고 뒤), E = 저녁(다음 입고 전)
+    const rcIn = (a, b) => days.filter((x) => x > a && x <= b).reduce((t, x) => t + rec[x], 0), useIn = (a, b) => days.filter((x) => x >= a && x < b).reduce((t, x) => t + use[x], 0);
+    let off, why;
+    const before = cnt.filter((c) => c.x <= d).pop(), after = cnt.find((c) => c.x > d), c = before || after;
+    if (c) { off = c.s - (F[c.x] - 0.5 * use[c.x]);
+      why = c.x <= d ? `${mmdd(c.x)} 센 ${pf1(c.s / (it.box || 1))} + 입고 ${pf1(rcIn(c.x, d) / (it.box || 1))} − 사용 ${pf1((useIn(c.x, d) - 0.5 * use[c.x]) / (it.box || 1))}`
+        : `${mmdd(c.x)} 센 ${pf1(c.s / (it.box || 1))}에서 거슬러: − 그 사이 입고 ${pf1(rcIn(d, c.x) / (it.box || 1))} + 사용 ${pf1((useIn(d, c.x) + 0.5 * use[c.x]) / (it.box || 1))}`; }
+    else {
+      if (!days.some((x) => rec[x] > 0)) return null; // 입고도 센 값도 없으면 근거 없음
+      off = -Math.min(0, ...days.map((x) => E[x]));
+      why = `한 번도 안 셈 → 입고(10/17~)·수불부 사용량으로, 가장 적었던 때를 0으로 본 최소 추정`;
+    }
+    const raw = Math.max(0, off + F[d]), rt = plainRate(it, d);
+    return { v: raw / (it.box || 1), from: c ? c.x : null, s0: c ? c.s / (it.box || 1) : null, kind: c ? "count" : "min", why: why + (rt.m ? ` (사용량 = ${rt.m.slice(5)}월 수불부 비율)` : " (사용량 = 앱 수불 비율)"),
+      rc: c && c.x <= d ? rcIn(c.x, d) : 0, use: c && c.x <= d ? useIn(c.x, d) - 0.5 * use[c.x] : 0 };
   };
   // 재고 칸 상태: none 빈칸 · counted 센 값 · est 앱이 채운 예상 재고 (발주 계산엔 쓰되 채점·학습엔 안 씀)
   const cellState = (v) => (!v || v.s === "" || v.s == null || !isFinite(num(v.s)) ? "none" : v.est ? "est" : "counted");
@@ -3180,7 +3222,7 @@
     d.innerHTML = top + lastLine +
       `<div class="c-bot"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${estGap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${balGap ? `<span class="boxnote" title="시작재고+입고−사용−로스가 기말−미충족과 맞지 않습니다">수지</span>` : ""}${unitGap ? `<span class="boxnote" title="묶음 올림이 리드타임 사용량과 안전재고를 못 덮습니다">단위</span>` : ""}${it.packN ? `<span class="boxnote">재고는 ${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}으로<br>1${it.boxLabel === "PK" ? "박스" : esc(it.pk.order || unit)} = ${it.packN}${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}</span>` : it.box ? `<span class="boxnote">재고는 박스로<br>1박스 = ${it.box}${esc(unit === "PK" ? "팩" : unit)}</span>` : `<span>${esc(it.unit || unit)}</span>`}${incHtml(it, TODAY, unit)}${c0 && !c0.none && c0.famAdd >= 0.05 ? `<span class="famnote" title="가족 행사일 웰컴 만다린 샐러드 몫">가족 행사 +${r1(c0.famAdd)}${esc(unit)}</span>` : ""}<span class="incnote wipnote"${wipTxt() ? "" : " hidden"}>${wipTxt()}</span><span class="boxnote cutnote"${cutTxt() ? "" : " hidden"}>${esc(cutTxt())}</span>${vc.days && vc.note ? `<span class="boxnote">${esc(vc.note)}</span>` : ""}${it.thaw ? `<span class="boxnote">해동 ${it.thaw}일</span>` : ""}${it.useK !== 1 ? `<span class="boxnote">반영 ${it.useK > 1 ? "+" : ""}${Math.round((it.useK - 1) * 100)}%</span>` : ""}${showSold ? '<button type="button" class="soldbtn" aria-pressed="false">품절 기록</button>' : ""}</span>` +
       // 재고칸 + 그 위 예상 재고 상자 (11/15 KM "예상 재고는 원래 위치에서 진하게") + 그 아래 작은 [어제와 같음 N] (11/19 KM "카드 재고칸 아래로 작게": 오늘 안 셌고 어제 센 값이 있을 때만, 누르면 그 값이 들어가 저장)
-      (() => `<div class="stk">${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(`${mmdd(pe.from)} 센 ${r1(pe.s0)} + 입고 ${r1(pe.rc)} − 사용 ${r1(pe.use)} (수불 사용량 × 매출)`) : ""}">${estTxt}</span>` : ""}<label class="fld"><span>재고</span><input type="number" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.s)}" aria-label="${esc(it.name)} 재고(${it.box ? it.boxLabel : esc(unit)})"></label>${sameBtn}</div>`)() +
+      (() => `<div class="stk">${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(pe.why) : ""}">${estTxt}</span>` : ""}<label class="fld"><span>재고</span><input type="number" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.s)}" aria-label="${esc(it.name)} 재고(${it.box ? it.boxLabel : esc(unit)})"></label>${sameBtn}</div>`)() +
       `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})"></label>` +
       `<span class="needbox">${draw()}</span></div>`;
     const [si, ii] = d.querySelectorAll("input");
@@ -3538,7 +3580,7 @@
       if (d > TODAY || it.xcode) return "";
       const v = (db["input." + d] || {})[it.key] || {};
       if (counted(v)) return `<b>${f1(num(v.s))}</b>`;
-      if (plainNow(it) && vcfg(it).days) { const pe = isOrderDay(it, d) ? plainEst(it, d) : null; return pe ? `<i title="${esc(`${mmdd(pe.from)} 센 ${f1(pe.s0)} + 입고 ${f1(pe.rc)} − 사용 ${f1(pe.use)}`)}">${f1(pe.v)}</i>` : ""; } // 11/30 KM "롯데칠성·주류 발주일에 온핸드 대략 채워 · 너의 예상이면 회색, 우리가 넣으면 검정"
+      if (plainNow(it) && vcfg(it).days) { const pe = isOrderDay(it, d) ? plainEst(it, d) : null; return pe ? `<i${pe.kind === "min" ? ' class="mn"' : ""} title="${esc(pe.why)}">${f1(pe.v)}</i>` : ""; } // 11/30 KM "롯데칠성·주류 발주일에 온핸드 대략 채워 · 너의 예상이면 회색, 우리가 넣으면 검정"
       const e = estStock(it, d, null, false, d), u = it.box || 1;
       if (e && e.unk) return `<i title="입고 확인 필요">확인</i>`;
       if (e) { const st = countStepOf(it); return `<i>${f1(st && e.v >= st ? e.v : (st ? e.raw : e.v) / u)}</i>`; } // 발주 카드의 "예상" 칩과 같은 값(박스 품목은 BOX)

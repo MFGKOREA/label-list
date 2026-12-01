@@ -1563,3 +1563,9 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .rs-cc li p { margin: 0; text-wrap: pretty; word-break: keep-all; overflow-wrap: anywhere; }
 .rs-cc .g { width: 6px; height: 6px; margin: calc((13.5px * var(--rf) * 1.5 - 6px) / 2) auto 0; border-radius: 50%; background: var(--rose-ink); }
 .rs-ing .n small { white-space: nowrap; }
+/* 12/1 FOH 음료·주류 발주일 예상: 한 번도 안 센 품목은 '최소 추정'(가장 적었던 때 = 0) → 점선 밑줄로 구분 */
+.logt td.s i.mn, .loglegend i.mn { text-decoration: underline dotted; text-underline-offset: 2px; }
+.loglegend { margin: -6px 2px 12px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.loglegend b { color: var(--fg); }
+.loglegend i { font-style: italic; }
+body.log-print .loglegend { display: none; }
