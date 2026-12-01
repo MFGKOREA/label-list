@@ -931,7 +931,7 @@
   //  KM이 올리던 '품목별비교수불부' 엑셀과 같은 자료. job.scout = 1 이면 화면 모양만(입력칸·버튼·표 열·앞 몇 줄의 코드·이름, 수량 없음) ledgerProbe 에
   //  ⚠ 저장·마감·확정·삭제·업로드는 누르지 않음. 사람 이름 칸은 저장하지 않음
   async function runLedger() {
-    const ym = /^\d{4}-\d\d$/.test(job.ym || "") ? job.ym : new Date(Date.now() + 9 * 3600e3 - 28 * 864e5).toISOString().slice(0, 7);
+    const ym = /^\d{4}-\d\d$/.test(job.ym || "") ? job.ym : (() => { const t = new Date(Date.now() + 9 * 3600e3); return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), 0)).toISOString().slice(0, 7); })(); /* 없으면 지난달 */
     const scout = !!job.scout, out = { at: Date.now(), ym, screens: [] };
     const NAME = /작성자|사원|담당|등록자|수정자|이름|성명|USER/i, NUM = /수량|재고|금액|단가|원가|차이|합계|사용|qty|amt|cnt|price|use/i;
     const isMenu = (w) => { try { return !!w.document.querySelector(".tree-title") || /LeftFrame/i.test(w.location.href); } catch (e) { return true; } };
@@ -995,10 +995,17 @@
           step = label + " 매장 줄 누르기";
           const mo = $(gM).datagrid("options"), mr = L.raw(gM) || [], idx = Math.max(0, mr.findIndex((r) => /수원/.test(String(r.NM_STORE || ""))));
           const prev2 = L.refs();
-          try { $(gM).datagrid("selectRow", idx); } catch (e) {}
-          for (const ev of ["onClickRow", "onDblClickRow", "onClickCell"]) { if (typeof mo[ev] === "function") { try { ev === "onClickCell" ? mo[ev].call(gM, idx, "NM_STORE", mr[idx]) : mo[ev].call(gM, idx, mr[idx]); } catch (e) {} break; } }
-          const got2 = await L.awaitLoad(prev2, T.q); await L.idle(T.q);
-          S.click = got2 ? `품목 ${(L.raw(gD) || []).length}줄` : "품목 표가 안 채워짐";
+          // 12/1 두 번째: 함수를 직접 부르면 안 채워짐 → 화면의 그 줄(tr)을 진짜로 누름(click → dblclick). 어떤 처리 함수가 있는지도 남김
+          S.ev = ["onClickRow", "onDblClickRow", "onClickCell", "onDblClickCell", "onSelect"].filter((k) => typeof mo[k] === "function" && !/^function\s*\(\w*(,\s*\w+)*\)\s*\{\s*\}$/.test(String(mo[k]))).map((k) => `${k}:${String(mo[k]).replace(/\s+/g, " ").slice(0, 160)}`);
+          const trs = (() => { try { return [...$(gM).datagrid("getPanel").find(".datagrid-view2 .datagrid-body tr.datagrid-row")]; } catch (e) { return []; } })();
+          const tr = trs.find((t) => +t.getAttribute("datagrid-row-index") === idx) || trs[0];
+          const cell = tr && (tr.querySelector('td[field="NM_STORE"] div') || tr.querySelector("td div") || tr);
+          let got2 = null;
+          if (cell) {
+            press(R, cell); got2 = await L.awaitLoad(prev2, 8000); await L.idle(T.q);
+            if (!(L.raw(gD) || []).length) { const prev3 = L.refs(); cell.dispatchEvent(new R.MouseEvent("dblclick", { bubbles: true })); got2 = await L.awaitLoad(prev3, T.q); await L.idle(T.q); }
+          }
+          S.click = `${cell ? "줄 누름" : "줄을 못 찾음"} · ${(L.raw(gD) || []).length ? `품목 ${(L.raw(gD) || []).length}줄` : "품목 표가 안 채워짐"}`;
           S.after = gs.map((g) => ({ id: g.id || "", n: (L.raw(g) || []).length }));
         }
         // 읽기: 품목코드·품목명·규격·단위·사용량 열을 이름으로 찾음 (품목명 열이 있는 표, 없으면 가장 줄이 많은 표)

@@ -73,6 +73,13 @@ def pc(mode):
         if mode == "never" or (mode == "ignore_first" and len(seen) == 1):
             return
         time.sleep(0.6)
+        if mode == "closed_always" or (mode == "closed_first" and len(seen) == 1):  # 12/1: PC가 집어 갔다가 몇 초 만에 탭이 닫혀 멈춤
+            with sheet.lock:
+                p = sheet.d["salesPush"]
+                if p["id"] == req["id"]:
+                    p.update(status="error", startAt=p["at"] + 100, doneAt=p["at"] + 5000, text="PC가 5초 만에 멈춤 · 멈춘 곳: GW 탭이 닫힘")
+            return
+        m0 = "ok" if mode == "closed_first" else mode
         with sheet.lock:
             p = sheet.d["salesPush"]
             if p["id"] != req["id"]:
@@ -82,10 +89,10 @@ def pc(mode):
             p.setdefault("parts", {})
             for k in kinds:
                 rng = p if (p.get("kind") or "gross") == k else p["also"][k]
-                p["parts"][k] = {"status": "error" if mode in ("error", "login") else "done", "doneAt": t, "text": "GW 로그인이 풀려 MIS를 못 열었어요" if mode == "login" else "가짜"}
-                if mode in ("ok", "ignore_first") and k == "scout":
+                p["parts"][k] = {"status": "error" if m0 in ("error", "login") else "done", "doneAt": t, "text": "GW 로그인이 풀려 MIS를 못 열었어요" if m0 == "login" else "가짜"}
+                if m0 in ("ok", "ignore_first") and k == "scout":
                     sheet.d["gwScout"] = {"at": t, "menus": [{"d": 0, "t": "가"}]}
-                elif mode in ("ok", "ignore_first"):
+                elif m0 in ("ok", "ignore_first"):
                     x = rng["from"]
                     while x <= rng["to"]:
                         if k == "gross":
@@ -93,7 +100,7 @@ def pc(mode):
                         elif k == "menu":
                             sheet.d.setdefault("menuDay." + x, {"at": t, "rows": [{"m": "a", "q": 1}]})
                         x = (datetime.date.fromisoformat(x) + datetime.timedelta(days=1)).isoformat()
-            p.update(status="error" if mode in ("error", "login") else "done", doneAt=t, text="GW 로그인이 풀려 MIS를 못 열었어요" if mode == "login" else "가짜", startAt=p["at"] + 100)
+            p.update(status="error" if m0 in ("error", "login") else "done", doneAt=t, text="GW 로그인이 풀려 MIS를 못 열었어요" if m0 == "login" else "가짜", startAt=p["at"] + 100)
 
     return run
 
@@ -137,6 +144,8 @@ def main():
         case("H 발주 시간대(13:00) → 미룸(기록 ordertime)", "2026-11-13T13:00", {"miss_g": [Y]}, "ok", 2, lambda q, o: not q, log=("skip", "ordertime")),
         case("I 다른 매출 요청이 도는 중 → 덮지 않음", N, {"miss_g": [Y], "salesPush": {"id": 5, "at": ms(N) - 60e3, "status": "running", "startAt": ms(N) - 50e3}}, "ok", 2, lambda q, o: not q, log=("skip", "busy")),
         case("J 발주 전송 중 → 미룸", N, {"miss_g": [Y], "misPush": {"date": "2026-11-13", "status": "pending", "at": ms(N) - 30e3}}, "ok", 2, lambda q, o: not q, log=("skip", "ordering")),
+        case("K3 PC가 집어 갔다가 몇 초 만에 탭이 닫혀 멈춤 → 쉬었다 한 번 다시 요청해 받음(기록 ok)", N, {"miss_g": [Y]}, "closed_first", 0, lambda q, o: len(q) == 2 and q[1].get("re") == 2 and "다시 요청" in o, extra=("--retry-wait", "0.3"), log=("ok", "ok")),
+        case("K4 다시 요청해도 또 탭이 닫힘 → 두 번까지만, 못 받음(기록 no_reply)", N, {"miss_g": [Y]}, "closed_always", 4, lambda q, o: len(q) == 2, extra=("--retry-wait", "0.3"), log=("fail", "no_reply")),
         case("K PC가 오류로 끝냄 → 못 받음(기록 other)", N, {"miss_g": [Y]}, "error", 4, lambda q, o: len(q) == 1, log=("fail", "other")),
         case("K2 로그인이 풀려 못 받음 → 기록 login(사람이 봐야 함)", N, {"miss_g": [Y]}, "login", 4, lambda q, o: len(q) == 1 and "로그인 풀림" in o, log=("fail", "login")),
         case("K3 기록이 이미 60개 → 60개로 유지, 맨 끝이 새 기록", N, {"collectLog": [{"t": "2026-11-01 10:23", "r": "ok", "why": "ok"}] * 60}, None, 0, lambda q, o: not q, log=("fresh", "fresh")),

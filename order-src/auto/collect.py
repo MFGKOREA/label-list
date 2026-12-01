@@ -96,6 +96,34 @@ def md(d):
     return "%d/%d" % (int(d[5:7]), int(d[8:10]))
 
 
+TRANSIENT = re.compile(r"탭이 닫힘|창이 닫힘|다시 눌러|응답 없음|멈춤")
+
+
+def wait_result(a, req, make):
+    """요청 뒤 PC 결과를 기다림. PC가 2분 반 안에 움직임이 없으면 한 번만 다시 보냄(11/12 실제: 켜져 있는데 요청을 놓친 적 있음). (마지막 salesPush, PC가 집어 갔는지)"""
+    t0, resent, p = time.time(), False, {}
+    while time.time() - t0 < a.wait:
+        time.sleep(a.poll)
+        try:
+            s = get("&status=1", tries=1).get("status") or {}
+        except SystemExit:
+            continue
+        p = s.get("salesPush") or {}
+        if (p.get("at") or 0) < req["at"]:
+            continue  # 옛 서버는 쓰는 순간 칸이 잠깐 안 보임
+        if p.get("status") in ("done", "error"):
+            break
+        if p.get("status") == "pending" and not resent and time.time() - t0 > a.resend:
+            f = get()["data"]
+            pa, fa = f.get("salesPush") or {}, f.get("misAgent") or {}
+            working = (fa.get("stepAt") or 0) > (pa.get("at") or 0) - 5000 or bool(fa.get("job")) and (fa.get("at") or 0) > (pa.get("at") or 0)
+            if pa.get("status") == "pending" and not working and not pa.get("re"):
+                post({"action": "set", "key": "salesPush", "value": make(1)})
+                print("PC가 못 받아 한 번 다시 보냄")
+            resent = True
+    return p, p.get("status") not in ("pending", None) or bool(p.get("startAt"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry", action="store_true", help="시트에 쓰지 않고 무엇을 할지만 보여 줌")
@@ -105,6 +133,7 @@ def main():
     ap.add_argument("--now", help="시험용: 지금 시각을 이 값(한국 시각, 2026-11-13T10:23)으로 봄")
     ap.add_argument("--poll", type=float, default=10, help="결과를 다시 보는 간격(초)")
     ap.add_argument("--resend", type=float, default=150, help="PC가 조용하면 다시 보내기까지(초)")
+    ap.add_argument("--retry-wait", type=float, default=90, help="PC가 금방 멈췄을 때 다시 요청하기 전 쉬는 시간(초)")
     ap.add_argument("--backup", default=os.path.join(os.path.expanduser("~"), ".cache", "order-auto"))
     a = ap.parse_args()
 
@@ -157,12 +186,13 @@ def main():
         k = (j or {}).get("kind") or "" if isinstance(j, dict) else ""
         if not re.fullmatch(r"[a-z]{2,12}", k) or k in ("gross", "menu", "now") or k in seen or not j.get("key"):
             continue
-        have = d.get(str(j["key"]).replace("{Y}", Y))
+        PM = (datetime.date.fromisoformat(T).replace(day=1) - datetime.timedelta(days=1)).isoformat()[:7]  # 지난달 (비교수불부)
+        have = d.get(str(j["key"]).replace("{Y}", Y).replace("{PM}", PM))
         due = have is None or (j.get("freshDays") and (now - (datetime.datetime.fromisoformat(have["to"]).replace(tzinfo=datetime.timezone.utc).timestamp() * 1000 if isinstance(have, dict) and have.get("to") else (have.get("at", 0) if isinstance(have, dict) else 0))) > j["freshDays"] * 86400e3)
         if not due or tried_any(k):
             continue
         seen.add(k)
-        jobs.append(j)
+        jobs.append(dict(j, args=dict(j.get("args") or {}, ym=PM)) if k == "ledger" else j)
 
     # 당일 발주 (11/16 KM "내가 쉬면 발주 얼마나 한지 모르잖아, 오후 3~4시 발주현황 조회해서 입고 데이터에 포함"):
     #  15시 뒤(발주 마감 14:45 뒤) 오늘 주문현황을 아직 안 읽었으면 한 번 읽음 → misOrder.오늘 → 앱이 들어올 양에 넣음(앱 발주 칸이 빈 품목만)
@@ -243,29 +273,17 @@ def main():
     os.makedirs(a.backup, exist_ok=True)
     json.dump(sp, open(os.path.join(a.backup, "salesPush_%s.json" % kst.strftime("%Y%m%d_%H%M%S")), "w"), ensure_ascii=False)
     post({"action": "set", "key": "salesPush", "value": req})
-
-    # 기다림: PC가 2분 반 안에 움직임이 없으면 한 번만 다시 보냄(11/12 실제: 켜져 있는데 요청을 놓친 적 있음)
-    t0, resent, cur = time.time(), False, req
-    while time.time() - t0 < a.wait:
-        time.sleep(a.poll)
-        try:
-            s = get("&status=1", tries=1).get("status") or {}
-        except SystemExit:
-            continue
-        p = s.get("salesPush") or {}
-        if (p.get("at") or 0) < req["at"]:
-            continue  # 옛 서버는 쓰는 순간 칸이 잠깐 안 보임
-        if p.get("status") in ("done", "error"):
-            break
-        if p.get("status") == "pending" and not resent and time.time() - t0 > a.resend:
-            f = get()["data"]
-            pa, fa = f.get("salesPush") or {}, f.get("misAgent") or {}
-            working = (fa.get("stepAt") or 0) > (pa.get("at") or 0) - 5000 or bool(fa.get("job")) and (fa.get("at") or 0) > (pa.get("at") or 0)
-            if pa.get("status") == "pending" and not working and not pa.get("re"):
-                cur = make(1)
-                post({"action": "set", "key": "salesPush", "value": cur})
-                print("PC가 못 받아 한 번 다시 보냄")
-            resent = True
+    t0 = time.time()
+    p, picked = wait_result(a, req, make)
+    # 12/1 되돌려 보기(collectLog 11/16~12/1, 20번 중 못 받음 12): PC가 집어 갔다가 몇 초 만에 "GW 탭이 닫힘 · 자동 창이 닫힘 · 다시 눌러 주세요"로 멈춘 것이 3번
+    #  (11/26 10:23·15:23, 11/29 15:23) — 다시 누르면 되는 일인데 다음 차례(5시간 뒤)까지 기다렸음 → 90초 쉬고 한 번만 다시 요청. 로그인·화면·합계(사람이 볼 일)는 다시 안 함
+    #  확장은 GW 로그인을 30분에 2번까지만 하므로 다시 요청은 한 번만
+    if p.get("status") == "error" and TRANSIENT.search(str(p.get("text") or "")) and not re.search(r"로그인|비밀번호", str(p.get("text") or "")) and (p.get("doneAt") or 0) - (p.get("startAt") or p.get("at") or 0) < 120e3:
+        print("PC가 금방 멈춤(%s) → 90초 뒤 한 번 다시 요청" % str(p.get("text"))[:60])
+        time.sleep(a.retry_wait)
+        req = make(2)
+        post({"action": "set", "key": "salesPush", "value": req})
+        p, picked = wait_result(a, req, make)
 
     f = get()["data"]
     p = f.get("salesPush") or {}

@@ -550,8 +550,10 @@
 
   // ---------- 데이터 모음 ----------
   // db 키: master.order, master.prep, month.YYYY-MM = { gross, ledger, sales, line, prep }, forecast, onhand(log), prepOnhand.YYYY-MM-DD, map
-  const months = () => Object.keys(db).filter((k) => k.startsWith("month.")).map((k) => k.slice(6)).sort();
-  const mget = (m) => db["month." + m] || {};
+  const months = () => [...new Set(Object.keys(db).filter((k) => /^(month|ledgerMis)\.\d{4}-\d\d$/.test(k)).map((k) => k.slice(k.indexOf(".") + 1)))].sort();
+  // 12/1 KM "GW 상황판은 너 스스로 계속 데이터를 수집해야 해": 수불현황을 KM이 올리지 않아도 매장 PC가 MIS 5.비교수불부(월)에서 읽은 것(ledgerMis.YYYY-MM, 재고실사출고수량)을 씀.
+  //  KM이 올린 파일(month.YYYY-MM.ledger)이 있으면 그것이 먼저
+  const mget = (m) => { const o = db["month." + m] || {}, lm = db["ledgerMis." + m]; return !o.ledger && lm && Array.isArray(lm.rows) && lm.rows.length ? { ...o, ledger: { file: "MIS 비교수불부(월) 자동", at: lm.at, src: "mis", rows: lm.rows.map((r) => ({ name: r.name, usage: r.usage, code: r.code || "", group: "", unit: r.unit || "", spec: r.spec || "" })) } } : o; };
   // 날짜별 메뉴 판매의 소계 줄 빼기 (11/13): MIS 메뉴별 매출현황에는 중분류마다 "[스테이크] 스테이크"처럼 이름이 중분류와 같은 소계 줄이 섞여 옴.
   //  이 줄이 엉뚱한 레시피에 붙어(Soup → 머시룸 수프, 파스타 → 포 갈릭 스테이크 파스타 …) 10월만 9,800개를 더 셌음. 같은 중분류에 다른 메뉴가 있을 때만 소계로 봄(메뉴가 하나뿐인 중분류는 그대로)
   // 11/18 새 POS: 메뉴명 칸이 있는데 소분류(Soup·Salad 같은 분류)를 메뉴로 읽은 날(11/16~17)은 없는 날로 봄(11/16은 머리글 기록 전에 받아 머리글 없음 = 새 POS 첫날) — 분류 이름이 비슷한 레시피에 붙어 사용량을 흔듦. 시트 값은 지우지 않음(PC가 다시 받아 덮어씀)
@@ -4690,7 +4692,7 @@
       // 졸업식 (가까운 학교가 있는 날만: 가까운 학교 이름·km, 먼 학교는 개수만)
       const pr = promoDay(d);
       if (pr.length) lines.push({ k: "promo", html: `<b class="f-ev-k promo">프로모션</b><span class="f-ev-n">${esc(pr.map((p) => p.n).join(" · "))}</span><span class="f-ev-m">${esc([...new Set(pr.map((p) => p.who).filter(Boolean))].join(" · "))}</span>` });
-      if (near.length) lines.push({ k: "sch", html: `<b class="f-ev-k">졸업식</b><b class="f-ev-k fam">가족</b><span class="f-ev-n">${esc(near.map((e) => `${e.n}${e.km != null ? " " + (Math.round(num(e.km) * 10) / 10) + "km" : ""}`).join(" · "))}</span>${far ? `<span class="f-ev-m">먼 학교 ${far}곳 뺌</span>` : ""}` }); /* 먼 학교만 있는 날은 줄을 안 그림 */
+      if (near.length) lines.push({ k: "sch", html: `<b class="f-ev-k">${esc([...new Set(near.map((e) => e.k || "졸업식"))].join("·"))}</b><b class="f-ev-k fam">가족</b><span class="f-ev-n">${esc(near.map((e) => `${e.n}${e.km != null ? " " + (Math.round(num(e.km) * 10) / 10) + "km" : ""}`).join(" · "))}</span>${far ? `<span class="f-ev-m">먼 학교 ${far}곳 뺌</span>` : ""}` }); /* 먼 학교만 있는 날은 줄을 안 그림 */
       lines.forEach((L, i) => {
         const last = i === lines.length - 1, ft = last ? famTxt : "";
         if (L.k === "promo") { row.insertAdjacentHTML("beforeend", `<div class="f-ev${ft ? " has-fam" : ""}" data-famd="${d}" data-fk="promo">${L.html}${ft ? `<span class="f-ev-f">${ft}</span>` : ""}</div>`); return; }
@@ -5202,28 +5204,21 @@
     const evAt = num((db.events || {}).at);
     rows.push({ k: "events", t: "행사 일정", sub: "", v: evAt > 0 ? `${ago(evAt)} 갱신` : "없음", s: !(evAt > 0) ? "none" : Date.now() - evAt < 2 * 864e5 ? "ok" : Date.now() - evAt < 7 * 864e5 ? "warn" : "bad" });
     // 12/1 KM "더 추가할 부분 없어? 필요 데이터": 계산에 쓰는데 상황판에 없던 자료. 사람이 넣거나 가끔 오는 자료라 빨강(폰 알림)은 쓰지 않고 노랑까지
-    //  점장 Forecast: 앞으로 7일 중 빈 날 (빈 날은 데이터 예상으로 계산)
-    const fcEmpty = []; for (let i = 0; i < 7; i++) { const d = addDays(TODAY, i); if (!(num((fc[d] || {}).fc) > 0)) fcEmpty.push(d); }
-    const fcLast = Object.keys(fc).filter((d) => d >= TODAY && num((fc[d] || {}).fc) > 0).sort().pop() || null;
-    rows.push({ k: "fc", t: "점장 Forecast", sub: fcEmpty.length ? `${fcEmpty.slice(0, 3).map(dd).join("·")}${fcEmpty.length > 3 ? ` 외 ${fcEmpty.length - 3}일` : ""} 빈칸 → 데이터 예상으로 계산` : "", v: fcLast ? `${dd(fcLast)}까지` : "없음", s: fcEmpty.length ? "warn" : "ok" });
     //  날씨 예보 (날씨 보정): 데스크위젯이 매일 갱신
     const wx = db.weather || {}, wxAt = num(wx.at), wxTo = Object.keys(wx.days || {}).sort().pop() || null;
     rows.push({ k: "wx", t: "날씨 예보", sub: wxTo ? `${dd(wxTo)}까지` : "", v: wxAt > 0 ? `${ago(wxAt)} 갱신` : "없음", s: !(wxAt > 0) ? "none" : Date.now() - wxAt < 2 * 864e5 ? "ok" : "warn" });
-    //  졸업식(schoolEv)·브랜드 프로모션(promoEv): 끝나 가면 다음 일정을 넣으라고 노랑
-    const schTo = (db.schoolEv || {}).to || Object.keys((db.schoolEv || {}).days || {}).sort().pop() || null;
-    const prTo = (((db.promoEv || {}).items) || []).map((x) => x && x.to).filter(Boolean).sort().pop() || null;
-    const soon = (d) => !d || d < addDays(TODAY, 7);
-    rows.push({ k: "plan", t: "졸업식·프로모션", sub: [schTo && soon(schTo) ? "다음 졸업식 일정 필요" : "", prTo && soon(prTo) ? "다음 달 프로모션 필요" : ""].filter(Boolean).join(" · "), v: [schTo ? `졸업 ${dd(schTo)}` : "", prTo ? `행사 ${dd(prTo)}` : ""].filter(Boolean).join(" · ") + (schTo || prTo ? "까지" : "없음"), s: !schTo && !prTo ? "none" : soon(schTo) || soon(prTo) ? "warn" : "ok" });
-    //  월 수불현황 (A 비율·월 채점): 지난달 것이 3일 넘게 없으면 노랑
-    const ledM = Object.keys(db).filter((k) => /^month\.\d{4}-\d\d$/.test(k) && ((db[k] || {}).ledger || {}).rows).map((k) => k.slice(6)).sort().pop() || null;
+    //  학사일정(schoolEv, 나이스 · 매주)·브랜드 프로모션(promoEv, 공식 이벤트 목록 · 매일): 자동 수집(auto/calendar.py)이 제때 돌았는지
+    const se = db.schoolEv || {}, pe = db.promoEv || {}, sAt = num(se.autoAt), pAt = num(pe.siteAt);
+    const schTo = Object.keys(se.days || {}).sort().pop() || null;
+    const late = (at, d) => !(at > 0) || Date.now() - at > d * 864e5;
+    rows.push({ k: "plan", t: "학사일정·프로모션", sub: [sAt > 0 ? `학교 ${ago(sAt)}` : "학교 자동 수집 전", pAt > 0 ? `프로모션 ${ago(pAt)}` : "프로모션 자동 수집 전"].join(" · "), v: schTo ? `${dd(schTo)}까지` : "없음", s: !se.days && !pe.items ? "none" : late(sAt, 8) || late(pAt, 2) ? "warn" : "ok" });
+    //  월 수불현황 (A 비율·월 채점): 매장 PC가 MIS 5.비교수불부(월)에서 읽음(ledgerMis) · KM이 올린 파일도 셈. 지난달 것이 4일부터 없으면 노랑
+    const ledM = months().filter((m) => (mget(m).ledger || {}).rows).pop() || null, ledSrc = ledM && mget(ledM).ledger.src === "mis" ? "MIS 자동" : "올린 파일";
     const prevM = addDays(TODAY.slice(0, 8) + "01", -1).slice(0, 7);
-    rows.push({ k: "ledger", t: "월 수불현황", sub: ledM && ledM < prevM ? `${+prevM.slice(5)}월 것 필요` : "", v: ledM ? `${+ledM.slice(5)}월까지` : "없음", s: !ledM ? "none" : ledM >= prevM || +TODAY.slice(8) <= 3 ? "ok" : "warn" });
+    rows.push({ k: "ledger", t: "월 수불현황", sub: ledM ? (ledM < prevM ? `${+prevM.slice(5)}월 것 받는 중 · ${ledSrc}` : ledSrc) : "", v: ledM ? `${+ledM.slice(5)}월까지` : "없음", s: !ledM ? "none" : ledM >= prevM || +TODAY.slice(8) <= 3 ? "ok" : "warn" });
     //  이동현황 (매장 간 이동 = 입고·사용에 들어감)
     const xs = db.misXferScan || {};
     rows.push({ k: "xfer", t: "이동현황", sub: "", v: xs.to ? `${dd(xs.to)}까지` : "없음", s: !xs.to ? "none" : gap(want, xs.to) <= 2 ? "ok" : "warn" });
-    //  프랩 재고(프랩 탭 On Hand): 프랩 학습이 이 기록으로 배움
-    const pLast = lastOf("prepOnhand.");
-    rows.push({ k: "prepoh", t: "프랩 재고 입력", sub: pLast && gap(TODAY, pLast) > 7 ? "프랩 학습이 멈춰 있음" : "", v: pLast ? `${dd(pLast)}` : "없음", s: "info" });
     const sp = db.salesPush || {}, mp = (sp.parts || {}).menu || {}, ss = db.misSetScan || {};
     // 세트(Set판매현황) 합계: 11/16 첫 실제 수집에서 28일 중 26일이 "다름"이었는데 읽기 오류가 아니라 대조 기준 문제(소계 ROANDPRE·와인 WINE을 겹쳐 더함)였음.
     //  기준을 고친 뒤(mis-sales.js, misSetScan.rule 2)의 결과만 빨강에 넣고, 예전 기준 결과는 참고 글로만
