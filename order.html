@@ -1441,6 +1441,22 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .rec-body.nopic .rc-tx { padding-top: 11px; }
 .rd-ph.nopic { height: 52px; background: none; }
 .rd-ph.nopic .rc-ini { display: none; }
+/* 12/1 KM "시각적 정렬 · UI 정렬": 같은 줄의 두 카드는 코드 · 이름 · 영어 이름 · 수율 · 재료 줄이 같은 높이에서 시작 (subgrid, 안 되는 브라우저는 예전처럼) */
+.rc-e:empty, .rc-tags:empty { display: block; margin: 0; }
+@supports (grid-template-rows: subgrid) {
+  .rec-grid { row-gap: 0; } /* 카드 사이 세로 간격은 카드 아래 여백으로 (목록의 줄 간격이 카드 속 줄마다 끼지 않게) */
+  .rc { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 0; align-content: start; margin-bottom: 10px; }
+  .rc-tx { display: contents; }
+  .rc-tx > * { margin-inline: 12px; min-width: 0; }
+  .rc-c2 { justify-self: start; }
+  .rec-body .rc-t { margin-top: 10px; align-self: start; }
+  .rec-body.nopic .rc-c2 { margin-top: 12px; margin-bottom: 0; }
+  .rec-body.nopic .rc-t { margin-top: 6px; }
+  .rc-e:not(:empty) { margin-top: 2px; }
+  .rc-tags:not(:empty) { margin-top: 7px; }
+  .rc-i { margin-top: 7px; margin-bottom: 12px; align-self: start; }
+  .rec-g + .rec-g { margin-top: 14px; } /* 카드 아래 여백 10px + 14px = 묶음 사이 24px */
+}
 
 </style>
 </head>
@@ -1592,8 +1608,8 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
       <span class="right" id="recN"></span>
     </div>
     <div class="seg" role="tablist" aria-label="레시피 종류" id="recSeg">
-      <button type="button" role="tab" data-rk="line" aria-selected="true">Line</button>
-      <button type="button" role="tab" data-rk="prep" aria-selected="false">Prep</button>
+      <button type="button" role="tab" data-rk="prep" aria-selected="true">Prep</button>
+      <button type="button" role="tab" data-rk="line" aria-selected="false">Line</button>
     </div>
     <label class="search">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -4126,9 +4142,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   //  사진 = recipe-img/map.json ("line:이름 열쇠" → 파일, build.py가 앱 안에 넣음). 본사 레시피 PDF(261127)의 완성 사진(Standard Plating · Standard Quality)만 잘라 둠 — 글자(만드는 법)는 넣지 않음. 사진 없는 레시피는 글자 칸
   //  분류 = 코드 앞 번호(4-2 → 파스타). 코드 '시즌-N' = 시즌, '매장' = 매장 레시피
   const REC_CAT = { line: { 1: "샐러드", 2: "애피타이저", 3: "피자", 4: "파스타", 5: "라이스", 6: "스테이크", 7: "사이드", 8: "디저트", 9: "브런치", 10: "키즈" }, prep: { 1: "오일", 2: "농산물", 3: "해산물", 4: "육류", 5: "공산품", 6: "소스", 7: "시즌", 8: "브런치" } };
-  let recKind = "line", recCatSel = "", recShown = [];
+  let recKind = "prep", recCatSel = "", recShown = []; /* 12/1 KM "프랩이 먼저": Prep | Line 순서, 처음엔 Prep */
   const recImg = {} || {}; /* build.py가 recipe-img/map.json을 넣음 */
-  try { if (localStorage.getItem("recKind") === "prep") recKind = "prep"; } catch (e) {}
+  try { if (localStorage.getItem("recKind") === "line") recKind = "line"; } catch (e) {}
   const recKey = (s) => String(s || "").replace(/&amp;/g, "&").replace(/½/g, "1/2").toLowerCase().replace(/[^0-9a-z가-힣/]/g, "");
   function recList(kind) {
     let last = null;
@@ -4162,8 +4178,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : []; /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
       return `<button type="button" class="rc" data-ri="${i}">
         <span class="rc-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="" loading="lazy" decoding="async">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}${r.code ? `<span class="rc-code">${esc(recCode(r))}</span>` : ""}</span>
-        <span class="rc-tx">${r.code ? `<span class="rc-c2">${esc(recCode(r))}</span>` : ""}<span class="rc-t">${esc(t)}</span>${t !== r.name ? `<span class="rc-e">${esc(r.name)}</span>` : ""}
-        ${meta.length ? `<span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}</span>` : ""}
+        <span class="rc-tx"><span class="rc-c2">${esc(recCode(r) || "·")}</span><span class="rc-t">${esc(t)}</span><span class="rc-e">${t !== r.name ? esc(r.name) : ""}</span>
+        <span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}</span>
         <span class="rc-i">${ing.length ? esc(ing.slice(0, 4).map((x) => x.n).join(" · ")) + (ing.length > 4 ? ` <b>+${ing.length - 4}</b>` : "") : "재료 정보 없음"}</span></span>
       </button>`;
     };

@@ -2162,9 +2162,9 @@
   //  사진 = recipe-img/map.json ("line:이름 열쇠" → 파일, build.py가 앱 안에 넣음). 본사 레시피 PDF(261127)의 완성 사진(Standard Plating · Standard Quality)만 잘라 둠 — 글자(만드는 법)는 넣지 않음. 사진 없는 레시피는 글자 칸
   //  분류 = 코드 앞 번호(4-2 → 파스타). 코드 '시즌-N' = 시즌, '매장' = 매장 레시피
   const REC_CAT = { line: { 1: "샐러드", 2: "애피타이저", 3: "피자", 4: "파스타", 5: "라이스", 6: "스테이크", 7: "사이드", 8: "디저트", 9: "브런치", 10: "키즈" }, prep: { 1: "오일", 2: "농산물", 3: "해산물", 4: "육류", 5: "공산품", 6: "소스", 7: "시즌", 8: "브런치" } };
-  let recKind = "line", recCatSel = "", recShown = [];
+  let recKind = "prep", recCatSel = "", recShown = []; /* 12/1 KM "프랩이 먼저": Prep | Line 순서, 처음엔 Prep */
   const recImg = /*RECIPE_IMG_MAP*/null || {}; /* build.py가 recipe-img/map.json을 넣음 */
-  try { if (localStorage.getItem("recKind") === "prep") recKind = "prep"; } catch (e) {}
+  try { if (localStorage.getItem("recKind") === "line") recKind = "line"; } catch (e) {}
   const recKey = (s) => String(s || "").replace(/&amp;/g, "&").replace(/½/g, "1/2").toLowerCase().replace(/[^0-9a-z가-힣/]/g, "");
   function recList(kind) {
     let last = null;
@@ -2198,8 +2198,8 @@
       const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : []; /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
       return `<button type="button" class="rc" data-ri="${i}">
         <span class="rc-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="" loading="lazy" decoding="async">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}${r.code ? `<span class="rc-code">${esc(recCode(r))}</span>` : ""}</span>
-        <span class="rc-tx">${r.code ? `<span class="rc-c2">${esc(recCode(r))}</span>` : ""}<span class="rc-t">${esc(t)}</span>${t !== r.name ? `<span class="rc-e">${esc(r.name)}</span>` : ""}
-        ${meta.length ? `<span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}</span>` : ""}
+        <span class="rc-tx"><span class="rc-c2">${esc(recCode(r) || "·")}</span><span class="rc-t">${esc(t)}</span><span class="rc-e">${t !== r.name ? esc(r.name) : ""}</span>
+        <span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}</span>
         <span class="rc-i">${ing.length ? esc(ing.slice(0, 4).map((x) => x.n).join(" · ")) + (ing.length > 4 ? ` <b>+${ing.length - 4}</b>` : "") : "재료 정보 없음"}</span></span>
       </button>`;
     };

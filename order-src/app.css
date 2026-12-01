@@ -1421,3 +1421,19 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .rec-body.nopic .rc-tx { padding-top: 11px; }
 .rd-ph.nopic { height: 52px; background: none; }
 .rd-ph.nopic .rc-ini { display: none; }
+/* 12/1 KM "시각적 정렬 · UI 정렬": 같은 줄의 두 카드는 코드 · 이름 · 영어 이름 · 수율 · 재료 줄이 같은 높이에서 시작 (subgrid, 안 되는 브라우저는 예전처럼) */
+.rc-e:empty, .rc-tags:empty { display: block; margin: 0; }
+@supports (grid-template-rows: subgrid) {
+  .rec-grid { row-gap: 0; } /* 카드 사이 세로 간격은 카드 아래 여백으로 (목록의 줄 간격이 카드 속 줄마다 끼지 않게) */
+  .rc { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 0; align-content: start; margin-bottom: 10px; }
+  .rc-tx { display: contents; }
+  .rc-tx > * { margin-inline: 12px; min-width: 0; }
+  .rc-c2 { justify-self: start; }
+  .rec-body .rc-t { margin-top: 10px; align-self: start; }
+  .rec-body.nopic .rc-c2 { margin-top: 12px; margin-bottom: 0; }
+  .rec-body.nopic .rc-t { margin-top: 6px; }
+  .rc-e:not(:empty) { margin-top: 2px; }
+  .rc-tags:not(:empty) { margin-top: 7px; }
+  .rc-i { margin-top: 7px; margin-bottom: 12px; align-self: start; }
+  .rec-g + .rec-g { margin-top: 14px; } /* 카드 아래 여백 10px + 14px = 묶음 사이 24px */
+}
