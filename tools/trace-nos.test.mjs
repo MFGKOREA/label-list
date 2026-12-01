@@ -139,7 +139,7 @@ new Function(fs.readFileSync(new URL("../trace-nos.js", import.meta.url), "utf8"
 new Function(fs.readFileSync(new URL("../ocr-preprocess.js", import.meta.url), "utf8"));
 new Function(fs.readFileSync(new URL("../sw.js", import.meta.url), "utf8"));
 const sw = fs.readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-assert.match(sw, /label-list-shell-v10/); // 화면·스크립트를 고치면 올린다(v10: 라벨 사진 버튼 갤럭시 카메라 바로 열기)
+assert.match(sw, /label-list-shell-v12/); // 화면·스크립트를 고치면 올린다(v12: 윗부분 한 줄·알림 띠·전달사항 접기)
 assert.match(sw, /ocr-preprocess\.js/); // 오프라인에서도 2차 읽기 모듈을 받는다
 assert.match(sw, /photo-prep\.js/);
 assert.match(sw, /barcode-decoder\.js/); // 바코드 모듈도 앱과 같은 판으로 맞춰 둔다
