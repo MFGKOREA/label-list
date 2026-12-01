@@ -54,7 +54,14 @@ t("F3 hourShare 8일 전 → 다시", P(base(N, { scout: true, hourShare: { to: 
 const OPLAN = [{ id: "o", kind: "orders", key: "misOrderScan", freshDays: 2 }];
 t("F4 주문현황 어제까지 읽음 → 안 함", P(base(N, { scout: true, misOrderScan: { at: 1, to: Y } }), N, {}, OPLAN), (r) => r.act === "none");
 t("F5 주문현황 그제까지만 → 오늘 다시 (어제 날짜 없이 보내면 PC가 어제로)", P(base(N, { scout: true, misOrderScan: { at: 1, to: addDay(Y, -1) } }), N, {}, OPLAN), (r, q) => r.act === "request" && q.kind === "orders" && !q.to);
+// 비교수불부(월): 칸 이름 {PM} = 지난달. 지난달 것이 있으면 안 읽음 (12.01: {Y}만 풀어 날마다 다시 읽었음) · collect.py 와 같게 ym 을 실음
+const LPLAN = [{ id: "ledger-1", kind: "ledger", key: "ledgerMis.{PM}", label: "비교수불부(월) 지난달" }];
+t("P1 비교수불부: 지난달(10월) 것이 없음 → 요청 · ym 2026-10", P(base(N), N, {}, LPLAN), (r, q) => r.act === "request" && q.kind === "ledger" && q.ym === "2026-10");
+t("P2 비교수불부: 지난달 것이 있음 → 안 함", P(base(N, { "ledgerMis.2026-10": { at: 1, ym: "2026-10", rows: [{}] } }), N, {}, LPLAN), (r) => r.act === "none");
+const N12 = ms("2026-12-01T10:23");
+t("P3 12/1: 지난달은 11월 (10월 것만 있으면 요청)", P(base(N12, { "ledgerMis.2026-10": { at: 1, ym: "2026-10", rows: [{}] } }), N12, {}, LPLAN), (r, q) => r.act === "request" && q.ym === "2026-11");
+t("P4 12/2: 11월 것이 있으면 안 함", P(base(ms("2026-12-02T10:23"), { "ledgerMis.2026-11": { at: 1, ym: "2026-11", rows: [{}] } }), ms("2026-12-02T10:23"), {}, LPLAN), (r) => r.act === "none");
 // 실제 gw-plan.json 검사: 배열이고, 각 항목이 알려진 kind·key를 가짐 (mis-sales.js RUN에 있는 종류만)
 // 실제 gw-plan.json 검사: 배열이고, 각 항목이 알려진 kind·key를 가짐 (mis-sales.js RUN 종류 + 당일 되풀이 kind now·setsToday·menuToday — periodic.test.mjs가 봄)
-t("Z 실제 gw-plan.json 모양", { act: Array.isArray(SHIPPED) && SHIPPED.every((j) => j && /^(scout|hour|orders|recv|xfer|sets|now|setsToday|menuToday|daily|pl|catalog)$/.test(j.kind) && j.key) ? "none" : "bad", why: "" }, (r) => r.act === "none");
+t("Z 실제 gw-plan.json 모양", { act: Array.isArray(SHIPPED) && SHIPPED.every((j) => j && /^(scout|hour|orders|recv|xfer|sets|now|setsToday|menuToday|daily|pl|catalog|ledger)$/.test(j.kind) && j.key) ? "none" : "bad", why: "" }, (r) => r.act === "none");
 console.log(`${pass}/${n} 통과`); process.exit(pass === n ? 0 : 1);
