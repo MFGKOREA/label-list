@@ -1046,7 +1046,7 @@
             const mrow = gM ? (L.raw(gM) || []).find((r) => /수원/.test(String(r.NM_STORE || ""))) || (L.raw(gM) || [])[0] : null;
             const amtS = mrow ? num(mrow.OUT_AMT_S) : null, amtT = mrow ? num(mrow.OUT_AMT_T) : null, ratio = amtS != null && amtT ? Math.round((amtS / amtT) * 1000) / 1000 : null;
             const conf = cCode ? (L.raw(g) || []).filter((r) => /확인|완료|Y/.test(String(r.NM_CONFIRM || ""))).length : 0;
-            if (rows.length) { saved = { at: Date.now(), ym, src: "MIS " + label + " (자동)", url: S.url, cols: S.read.cols, ratio, confirmed: conf, ok: ratio != null && ratio >= 0.6 && ratio <= 1.6, rows }; }
+            if (rows.length) { saved = { at: Date.now(), ym, src: "MIS " + label + " (자동)", url: S.url, cols: S.read.cols, ratio, confirmed: conf, ok: ratio != null && ratio >= 0.6 && ratio <= 1.6, how: [S.click, S.tabPick].filter(Boolean).join(" / ").slice(0, 160), rows }; }
             else S.err = S.err || "읽은 줄 0";
           }
         }
