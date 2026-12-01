@@ -44,19 +44,19 @@ const prep = await Q.evaluate(() => [...document.querySelectorAll("#prepList .ce
 ok(prep.some((t) => /치킨 다이스/.test(t) && /가족 행사 오늘/.test(t)), "프랩: " + prep.map((t) => t.slice(0, 60)).join(" / "));
 // 4) Forecast 화면: 51주(12/14~) 베이비페어 날에 '가족' 표시와 더 잡는 개수, 지난 노부영 날엔 실제 · 평소
 await Q.evaluate(() => window.__go("forecast")); await Q.waitForTimeout(700);
-const evs = await Q.evaluate(() => [...document.querySelectorAll("#fcRows .f-ev")].map((e) => ({ d: e.dataset.famd, fam: !!e.querySelector(".f-ev-k.fam"), t: e.textContent })));
+const evs = await Q.evaluate(() => [...document.querySelectorAll('#fcRows .f-ev[data-fk="conv"]')].map((e) => ({ d: e.dataset.famd, fam: !!e.querySelector(".f-ev-k.fam"), t: e.textContent })));
 const bf = evs.filter((e) => e.d >= "2026-12-17" && e.d <= "2026-12-20");
 ok(bf.length === 4 && bf.every((e) => e.fam && /웰컴 샐러드 \+\d+개 더 잡음/.test(e.t)), "베이비페어 4일: " + bf.map((e) => e.t.replace(/\s+/g, " ").slice(-24)).join(" / "));
 ok(evs.filter((e) => !e.fam).every((e) => !/웰컴/.test(e.t)), "가족 행사가 아닌 날엔 표시 없음");
 await Q.evaluate(() => { document.querySelector("#wPrev").click(); }); await Q.waitForTimeout(200);
 for (let i = 0; i < 4; i++) { await Q.evaluate(() => document.querySelector("#wPrev").click()); await Q.waitForTimeout(150); }
-const old = await Q.evaluate(() => [...document.querySelectorAll("#fcRows .f-ev")].filter((e) => e.dataset.famd === "2026-11-15").map((e) => e.textContent.replace(/\s+/g, " ")));
+const old = await Q.evaluate(() => [...document.querySelectorAll('#fcRows .f-ev[data-fk="conv"]')].filter((e) => e.dataset.famd === "2026-11-15").map((e) => e.textContent.replace(/\s+/g, " ")));
 ok(old.length === 1 && /가족/.test(old[0]) && /웰컴 샐러드 21개 \(평소 7\)/.test(old[0]), "지난 노부영 11/15: " + old.join(""));
 // 5) 행사 줄을 누르면 끄고 켬 → settings.famEv 에 저장
 const posts = [], R = await open("2026-12-16", D, posts);
 await R.evaluate(() => window.__go("forecast")); await R.waitForTimeout(600);
-await R.evaluate(() => document.querySelector('#fcRows .f-ev[data-famd="2026-12-17"]').click()); await R.waitForTimeout(1600);
-const off = await R.evaluate(() => { const e = document.querySelector('#fcRows .f-ev[data-famd="2026-12-17"]'); return { fam: !!e.querySelector(".f-ev-k.fam"), t: e.textContent }; });
+await R.evaluate(() => document.querySelector('#fcRows .f-ev[data-famd="2026-12-17"][data-fk="conv"]').click()); await R.waitForTimeout(1600);
+const off = await R.evaluate(() => { const e = document.querySelector('#fcRows .f-ev[data-famd="2026-12-17"][data-fk="conv"]'); return { fam: !!e.querySelector(".f-ev-k.fam"), t: e.textContent }; });
 const sent = posts.filter((x) => /famEv/.test(x || "")).join(" ");
 ok(!off.fam && !/웰컴/.test(off.t) && /베이비페어\+유아교육전\\?":0/.test(sent), "누르면 꺼짐 · settings.famEv 저장: " + sent.slice(0, 160));
 // 6) 직접 정하기: 노부영을 끄면 배울 행사가 없어 더하지 않음, 마이펫페어를 켜면 그날도 가족 행사로 셈
@@ -68,7 +68,29 @@ const D3 = JSON.parse(JSON.stringify(D)); D3.settings = { ...(D3.settings || {})
 const T = await open("2026-12-17", D3);
 const f3 = await famOf(T), c3 = await T.evaluate(() => document.querySelectorAll("#orderList .famnote").length);
 ok(f3.n === 0 && f3.delta === 0 && c3 === 0, "배울 가족 행사가 없으면 더하지 않음 (카드 표시 0)");
-ok([Q, R, S, T].every((p) => p.errs.length === 0), "오류 없음");
+// 7) 졸업식 (12/1 KM 엑셀 · "거리가 멀면 안 오겠지만"): schoolEv 의 학교 중 매장에서 2.5km 안만 가족 행사. 시험용 가짜 학교 자료
+const SCH = { days: {
+  "2026-12-17": [{ k: "졸업식", n: "먼초", full: "먼초등학교", km: 5.31, area: "영통구 기타" }],
+  "2026-12-18": [{ k: "졸업식", n: "가까운초", full: "가까운초등학교", km: 1.33, area: "광교권" }],
+  "2026-12-31": [{ k: "졸업식", n: "옆초", full: "옆초등학교", km: 0.53 }, { k: "졸업식", n: "옆2초", full: "옆2초등학교", km: 0.55, area: "영통구 기타" }, { k: "졸업식", n: "거리모름초", full: "거리모름초등학교", area: "광교권" }] } };
+const D4 = JSON.parse(JSON.stringify(D)); D4.schoolEv = SCH;
+const U = await open("2026-12-16", D4);
+await U.evaluate(() => window.__go("forecast")); await U.waitForTimeout(600);
+const sl = await U.evaluate(() => Object.fromEntries([...document.querySelectorAll('#fcRows .f-ev[data-fk="sch"]')].map((e) => [e.dataset.famd, { fam: !!e.querySelector(".f-ev-k.fam"), t: e.textContent.replace(/\s+/g, " ") }])));
+ok(sl["2026-12-18"] && sl["2026-12-18"].fam && /가까운초 1\.3km/.test(sl["2026-12-18"].t), "12/18 졸업식 줄: " + (sl["2026-12-18"] || {}).t);
+ok(sl["2026-12-17"] && !sl["2026-12-17"].fam && /2\.5km 안 학교 없음/.test(sl["2026-12-17"].t) && /먼 학교 1곳 뺌/.test(sl["2026-12-17"].t), "12/17 먼 학교만: " + (sl["2026-12-17"] || {}).t);
+const V = await open("2026-12-30", D4);
+const c31 = await V.evaluate(() => document.querySelectorAll("#orderList .famnote").length);
+await V.evaluate(() => window.__go("forecast")); await V.waitForTimeout(600);
+const t31 = await V.evaluate(() => { const e = document.querySelector('#fcRows .f-ev[data-famd="2026-12-31"][data-fk="sch"]'); return e ? e.textContent.replace(/\s+/g, " ") : ""; });
+ok(c31 > 0 && /옆초 0\.5km · 옆2초 0\.6km · 거리모름초/.test(t31) && /웰컴 샐러드 \+\d+개 더 잡음/.test(t31), `컨벤션 행사 없는 12/31 졸업식만으로 가족 행사 (카드 ${c31}개 · ${t31})`);
+const D5 = JSON.parse(JSON.stringify(D4)); D5.settings = { ...(D5.settings || {}), famKm: 1, famEv: { "옆초등학교": 0, "옆2초등학교": 0, "거리모름초등학교": 0 } };
+const X = await open("2026-12-16", D5);
+await X.evaluate(() => window.__go("forecast")); await X.waitForTimeout(600);
+const s18 = await X.evaluate(() => { const e = document.querySelector('#fcRows .f-ev[data-famd="2026-12-18"][data-fk="sch"]'); return e ? !!e.querySelector(".f-ev-k.fam") : null; });
+const Y = await open("2026-12-30", D5), c31b = await Y.evaluate(() => document.querySelectorAll("#orderList .famnote").length);
+ok(s18 === false && c31b === 0, `famKm 1km면 1.33km 학교는 빠짐 · 학교를 끄면(famEv 0) 그날 더하지 않음 (카드 ${c31b}개)`);
+ok([Q, R, S, T, U, V, X, Y].every((p) => p.errs.length === 0), "오류 없음");
 console.log(`가족 행사 시험 통과 ${pass} · 실패 ${fail}`);
 await b.close();
 process.exit(fail ? 1 : 0);

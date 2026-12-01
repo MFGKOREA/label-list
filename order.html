@@ -2553,7 +2553,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const WELCOME_RE = /웰컴/;
   const famName = (n) => String(n || "").replace(/&#0*(\d+);/g, (m, c) => String.fromCharCode(+c)).replace(/&amp;/g, "&"); /* 행사 이름의 &#038;·&#8216; 등을 글자로 */
   const famOn = (n) => { const o = ((db.settings || {}).famEv || {})[famName(n)]; return o === 1 || o === 0 ? o === 1 : FAM_RE.test(famName(n)); };
-  const famDay = (d) => { const e = evDay(d); return !!(e && num(e.n) > 0 && (e.names || []).some(famOn)); };
+  // 12/1 KM 엑셀(광교·영통구 졸업식 일정, "우리 매장과 거리가 멀면 안 오겠지만"): 시트 schoolEv.days[날짜] = [{k:"졸업식", n:"산의초", full, lv, st 학생수, km 매장에서 직선 거리, area}]
+  //  매장에서 famKm(기본 2.5km, settings.famKm) 안의 학교 졸업식 날 = 가족 행사. 거리를 모르면 KM 엑셀의 '광교권'만. settings.famEv[학교 이름] = 0 이면 뺌, 1 이면 멀어도 넣음
+  const FAM_KM = () => { const v = num((db.settings || {}).famKm); return v > 0 ? v : 2.5; };
+  const schoolNear = (e) => { const o = ((db.settings || {}).famEv || {})[e.full || e.n]; if (o === 0 || o === 1) return o === 1; return e.km != null ? num(e.km) <= FAM_KM() : e.area === "광교권"; };
+  const schoolDay = (d) => ((((db.schoolEv || {}).days || {})[d]) || []).filter((e) => e && e.n);
+  const famConv = (d) => { const e = evDay(d); return !!(e && num(e.n) > 0 && (e.names || []).some(famOn)); };
+  const famDay = (d) => famConv(d) || schoolDay(d).some(schoolNear);
   /* 기간 [from, to)의 가족 행사일 Gross 합. left = 첫날 남은 몫 */
   const famSum = (from, to, act, left) => { let s = 0; for (let d = from; d < to; d = addDays(d, 1)) if (famDay(d)) s += (d === from && left != null ? left : 1) * dayGross(d, act).v; return s; };
   function wxK() {
@@ -3164,12 +3170,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
 
     // 가족 행사 웰컴 샐러드 (위 FAM_RE): 메뉴 판매가 있는 날 전부로 (행사가 드물어 28일로는 모자람)
     //  평소 = 가족 행사가 아닌 날의 웰컴 쿠폰 메뉴 수 ÷ Gross (주말·평일 따로). 넘침 = 가족 행사일 (실제 − 평소 × 그날 Gross) 합 ÷ 그날들 Gross
-    //  앞으로의 가족 행사일에 더할 양 delta = 넘침 × n/(n+1) (n = 가족 행사일 수, 한 번 본 것은 덜 믿음). 1개 = 지금 레시피(웰컴 쿠폰 메뉴 최근 28일 판매로 가중)
+    //  앞으로의 가족 행사일에 더할 양 delta = 넘침 × n/(n+1) (n = 가족 행사일 수, 한 번 본 것은 덜 믿음). 1개 = 지금 레시피(웰컴 쿠폰 메뉴, 메뉴 판매가 있는 마지막 28일 판매로 가중)
     //  지난 가족 행사일의 넘침은 평소 비율(rollOf·주말 배수)에서 뺌 (keep). 실제 사용량(menuUseOn)은 그대로
     const famX = (() => {
       const fc = db.forecast || {}, out = { delta: 0, raw: 0, n: 0, base: {}, per: new Map(), prep: new Map(), keep: new Map(), days: [] };
-      const acc = { we: [0, 0, 0], wd: [0, 0, 0] }, fam = [], from28 = addDays(TODAY, -28); let nq = 0; /* acc: [웰컴 수, Gross, 날 수] */
-      Object.keys(db).filter((k) => /^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(8) < TODAY && Array.isArray((db[k] || {}).rows)).sort().forEach((k) => {
+      const mk = Object.keys(db).filter((k) => /^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(8) < TODAY && Array.isArray((db[k] || {}).rows)).sort();
+      const acc = { we: [0, 0, 0], wd: [0, 0, 0] }, fam = [], from28 = mk.length ? addDays(mk[mk.length - 1].slice(8), -27) : TODAY; let nq = 0; /* acc: [웰컴 수, Gross, 날 수] · 1개 레시피는 메뉴 판매가 있는 마지막 28일로 */
+      mk.forEach((k) => {
         const d = k.slice(8), G = num((fc[d] || {}).act); if (!(G > 0)) return;
         let W = 0;
         dayRowsOf(k).forEach((r) => {
@@ -6554,21 +6561,30 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         `<input class="act" inputmode="numeric" enterkeyhint="next" placeholder="${d <= TODAY ? "입력" : "–"}" value="${comma(f.act)}" aria-label="${mmdd(d)} 실제 Gross Sales (원)">` + diffHTML(f.fc, f.act);
       // 컨벤션센터 행사 (11/15 KM 시안 A 고름 "참가인원·수용인원 있으면 좋을 듯"): 데스크위젯이 매일 보내는 events → 그날 줄 아래에 종류·이름, 숫자가 있으면 수용·예상 관람 한 줄 더
       //  고정 1.71배는 쓰지 않음(11/15에 더 틀렸음). 관람 인원(exp)이 있으면 그 비율, 없으면 +2%. 여기 줄은 이름·규모.
-      const ev = ((db.events || {}).days || {})[d];
+      const ev = ((db.events || {}).days || {})[d], sch = schoolDay(d);
+      // 12/1 가족 행사: '가족' 표시 + 웰컴 만다린 샐러드 (지난 날 = 실제 / 평소, 앞으로 = 더 잡는 개수). 행사 줄을 누르면 가족 행사로 볼지 켜고 끔
+      const fx = model().famX, past = fx && fx.days.find((x) => x.d === d), fam = famDay(d);
+      const famTxt = !fam ? "" : past ? `웰컴 샐러드 ${Math.round(past.W)}개 (평소 ${Math.round(past.exp)})` : fx && fx.delta > 0 && d >= TODAY ? `웰컴 샐러드 +${Math.max(1, Math.round(fx.delta * dayGross(d, false).v / 1e6))}개 더 잡음` : "";
+      const near = sch.filter(schoolNear), far = sch.length - near.length, lines = [];
       if (ev && ev.n) {
         const kind = ev.exh ? "전시회" : ev.conv ? "컨벤션" : "행사", ppl = (v) => Math.round(num(v)).toLocaleString("ko-KR") + "명";
-        // 12/1 가족 행사: '가족' 표시 + 웰컴 만다린 샐러드 (지난 날 = 실제 / 평소, 앞으로 = 더 잡는 개수). 행사 줄을 누르면 가족 행사로 볼지 켜고 끔
-        const fam = famDay(d), fx = model().famX, past = fx && fx.days.find((x) => x.d === d);
-        const famTxt = !fam ? "" : past ? `웰컴 샐러드 ${Math.round(past.W)}개 (평소 ${Math.round(past.exp)})` : fx && fx.delta > 0 && d >= TODAY ? `웰컴 샐러드 +${Math.max(1, Math.round(fx.delta * dayGross(d, false).v / 1e6))}개 더 잡음` : "";
         const meta = [num(ev.cap) > 0 ? "수용 " + ppl(ev.cap) : "", num(ev.exp) > 0 ? "예상 관람 " + ppl(ev.exp) : ""].filter(Boolean).join(" · ");
-        row.insertAdjacentHTML("beforeend", `<div class="f-ev${famTxt ? " has-fam" : ""}" role="button" tabindex="0" data-famd="${d}" title="눌러서 가족 행사로 보기 · 안 보기"><b class="f-ev-k${ev.exh ? " exh" : ""}">${kind}</b>${fam ? '<b class="f-ev-k fam">가족</b>' : ""}<span class="f-ev-n">${esc((ev.names || []).map(famName).join(" · "))}</span>${meta ? `<span class="f-ev-m">${meta}</span>` : ""}${famTxt ? `<span class="f-ev-f">${famTxt}</span>` : ""}</div>`);
-        row.querySelector(".f-ev").addEventListener("click", () => {
-          const on = famDay(d), st = { ...(db.settings || {}) }, fe = { ...(st.famEv || {}) };
-          (ev.names || []).forEach((n) => { fe[famName(n)] = on ? 0 : 1; });
+        lines.push({ k: "conv", html: `<b class="f-ev-k${ev.exh ? " exh" : ""}">${kind}</b>${famConv(d) ? '<b class="f-ev-k fam">가족</b>' : ""}<span class="f-ev-n">${esc((ev.names || []).map(famName).join(" · "))}</span>${meta ? `<span class="f-ev-m">${meta}</span>` : ""}` });
+      }
+      // 졸업식 (가까운 학교만 이름, 먼 학교는 개수만)
+      if (sch.length) lines.push({ k: "sch", html: `<b class="f-ev-k">졸업식</b>${near.length ? '<b class="f-ev-k fam">가족</b>' : ""}<span class="f-ev-n">${near.length ? esc(near.map((e) => `${e.n}${e.km != null ? " " + (Math.round(num(e.km) * 10) / 10) + "km" : ""}`).join(" · ")) : `${FAM_KM()}km 안 학교 없음`}</span>${far ? `<span class="f-ev-m">먼 학교 ${far}곳 뺌</span>` : ""}` });
+      lines.forEach((L, i) => {
+        const last = i === lines.length - 1, ft = last ? famTxt : "";
+        row.insertAdjacentHTML("beforeend", `<div class="f-ev${ft ? " has-fam" : ""}" role="button" tabindex="0" data-famd="${d}" data-fk="${L.k}" title="눌러서 가족 행사로 보기 · 안 보기">${L.html}${ft ? `<span class="f-ev-f">${ft}</span>` : ""}</div>`);
+        row.lastElementChild.addEventListener("click", () => {
+          const st = { ...(db.settings || {}) }, fe = { ...(st.famEv || {}) };
+          let on;
+          if (L.k === "conv") { on = famConv(d); (ev.names || []).forEach((n) => { fe[famName(n)] = on ? 0 : 1; }); }
+          else { on = near.length > 0; (on ? near : sch).forEach((e) => { fe[e.full || e.n] = on ? 0 : 1; }); }
           st.famEv = fe; setKey("settings", st); invalidate(); renderForecast();
           toast(on ? "가족 행사 표시를 껐어요" : "가족 행사로 봐요 · 웰컴 만다린 샐러드 재료를 더 잡아요");
         });
-      }
+      });
       const [fi, ai] = row.querySelectorAll("input");
       const upd = () => {
         [fi, ai].forEach((el) => { const v = el.value.replace(/\D/g, ""); const c = v ? Number(v).toLocaleString("ko-KR") : ""; if (el.value !== c) el.value = c; });
