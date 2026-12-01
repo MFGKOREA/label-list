@@ -1384,6 +1384,7 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .c-meta .famnote { color: var(--chick-ink); font-size: 12px; font-weight: 700; line-height: 1.25; white-space: normal; }
 .f-row .f-ev.has-fam { flex-wrap: wrap; }
 .f-row .f-ev-f { flex: 0 0 100%; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; }
+.f-row .f-ev-k.promo { background: var(--accent-soft); color: var(--accent-text); } /* 12/1 브랜드 프로모션 */
 
 </style>
 </head>
@@ -2560,6 +2561,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const schoolDay = (d) => ((((db.schoolEv || {}).days || {})[d]) || []).filter((e) => e && e.n);
   const famConv = (d) => { const e = evDay(d); return !!(e && num(e.n) > 0 && (e.names || []).some(famOn)); };
   const famDay = (d) => famConv(d) || schoolDay(d).some(schoolNear);
+  // 12/1 KM "매드포갈릭 행사도 검색해봐 디테일하게 · 우리도 하는 행사가 있어": 브랜드 프로모션 시트 promoEv.items = [{from, to, n, k, who, note}] (공식 이벤트 페이지·기사로 조사)
+  //  Forecast 화면에 그날 걸린 프로모션 이름만 (한 달 넘게 상시인 것은 뺌). 계산에는 아직 안 씀 — 블프 전 메뉴 40% 주말엔 같은 매출에 음식이 약 20% 더 나갔지만
+  //  그 날들을 평소 비율에서 빼 보는 되돌려 보기(11/16~30, 12일)가 평균 오차 9.6 → 9.4%, 치우침 −4.5 → −6.4%로 뚜렷이 낫지 않음 (주말 2일만 8.1 → 3.5%, 15.8 → 10.7%)
+  const promoDay = (d) => (((db.promoEv || {}).items) || []).filter((p) => p && p.n && p.from <= d && d <= p.to && (parseISO(p.to) - parseISO(p.from)) / 864e5 <= 31);
   /* 기간 [from, to)의 가족 행사일 Gross 합. left = 첫날 남은 몫 */
   const famSum = (from, to, act, left) => { let s = 0; for (let d = from; d < to; d = addDays(d, 1)) if (famDay(d)) s += (d === from && left != null ? left : 1) * dayGross(d, act).v; return s; };
   function wxK() {
@@ -6571,10 +6576,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         const meta = [num(ev.cap) > 0 ? "수용 " + ppl(ev.cap) : "", num(ev.exp) > 0 ? "예상 관람 " + ppl(ev.exp) : ""].filter(Boolean).join(" · ");
         lines.push({ k: "conv", html: `<b class="f-ev-k${ev.exh ? " exh" : ""}">${kind}</b>${famConv(d) ? '<b class="f-ev-k fam">가족</b>' : ""}<span class="f-ev-n">${esc((ev.names || []).map(famName).join(" · "))}</span>${meta ? `<span class="f-ev-m">${meta}</span>` : ""}` });
       }
-      // 졸업식 (가까운 학교만 이름, 먼 학교는 개수만)
-      if (sch.length) lines.push({ k: "sch", html: `<b class="f-ev-k">졸업식</b>${near.length ? '<b class="f-ev-k fam">가족</b>' : ""}<span class="f-ev-n">${near.length ? esc(near.map((e) => `${e.n}${e.km != null ? " " + (Math.round(num(e.km) * 10) / 10) + "km" : ""}`).join(" · ")) : `${FAM_KM()}km 안 학교 없음`}</span>${far ? `<span class="f-ev-m">먼 학교 ${far}곳 뺌</span>` : ""}` });
+      // 졸업식 (가까운 학교가 있는 날만: 가까운 학교 이름·km, 먼 학교는 개수만)
+      const pr = promoDay(d);
+      if (pr.length) lines.push({ k: "promo", html: `<b class="f-ev-k promo">프로모션</b><span class="f-ev-n">${esc(pr.map((p) => p.n).join(" · "))}</span><span class="f-ev-m">${esc([...new Set(pr.map((p) => p.who).filter(Boolean))].join(" · "))}</span>` });
+      if (near.length) lines.push({ k: "sch", html: `<b class="f-ev-k">졸업식</b><b class="f-ev-k fam">가족</b><span class="f-ev-n">${esc(near.map((e) => `${e.n}${e.km != null ? " " + (Math.round(num(e.km) * 10) / 10) + "km" : ""}`).join(" · "))}</span>${far ? `<span class="f-ev-m">먼 학교 ${far}곳 뺌</span>` : ""}` }); /* 먼 학교만 있는 날은 줄을 안 그림 */
       lines.forEach((L, i) => {
         const last = i === lines.length - 1, ft = last ? famTxt : "";
+        if (L.k === "promo") { row.insertAdjacentHTML("beforeend", `<div class="f-ev${ft ? " has-fam" : ""}" data-famd="${d}" data-fk="promo">${L.html}${ft ? `<span class="f-ev-f">${ft}</span>` : ""}</div>`); return; }
         row.insertAdjacentHTML("beforeend", `<div class="f-ev${ft ? " has-fam" : ""}" role="button" tabindex="0" data-famd="${d}" data-fk="${L.k}" title="눌러서 가족 행사로 보기 · 안 보기">${L.html}${ft ? `<span class="f-ev-f">${ft}</span>` : ""}</div>`);
         row.lastElementChild.addEventListener("click", () => {
           const st = { ...(db.settings || {}) }, fe = { ...(st.famEv || {}) };

@@ -1364,3 +1364,4 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .c-meta .famnote { color: var(--chick-ink); font-size: 12px; font-weight: 700; line-height: 1.25; white-space: normal; }
 .f-row .f-ev.has-fam { flex-wrap: wrap; }
 .f-row .f-ev-f { flex: 0 0 100%; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; }
+.f-row .f-ev-k.promo { background: var(--accent-soft); color: var(--accent-text); } /* 12/1 브랜드 프로모션 */
