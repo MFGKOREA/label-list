@@ -3005,6 +3005,10 @@
       use[x] = plainRate(it, x).r * (dayGross(x, true).v || 0);
       const v = (db["input." + x] || {})[it.key]; if (counted(v) && x <= TODAY) cnt.push({ x, s: stockOf(it, v) });
     });
+    // 12/2 검증에서 찾음: 입고현황(misRecv)은 다음 날 아침에 들어와서, 어제 들어왔을 발주(11/30 서영주류 → 12/1)가 오늘 예상에서 빠졌음
+    //  → 입고 자료가 아직 없는 날(마지막 misRecv 뒤)은 MIS 주문현황 발주를 업체 입고일(deliveryOf)에 들어온 것으로 셈
+    const lastRecv = (Object.keys(db).filter((k) => /^misRecv\.\d{4}-\d\d-\d\d$/.test(k)).sort().pop() || "").slice(8), expd = [];
+    days.forEach((x) => ((db["misOrder." + x] || {}).rows || []).forEach((m) => { if (!cs.includes(String(m.code))) return; const a = deliveryOf(it, x); if (a > lastRecv && rec[a] != null) { rec[a] += ordToStock(it, num(m.qty)); expd.push(`${mmdd(a)} ${pf1(num(m.qty))}`); } }));
     // 새로 들인 품목(첫 입고 전 달 수불부 사용 0·없음, 센 값 없음): 첫 입고 전엔 쓸 수 없으니 그 달 사용량을 첫 입고 뒤 날들에만 나눔 (11/24 처음 들어온 와인 6종)
     const r1st = days.find((x) => rec[x] > 0);
     if (r1st && !cnt.length) { const [y, mo] = r1st.slice(0, 7).split("-").map(Number), pm = new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7), pu = ledUse(it, pm);
@@ -3024,7 +3028,8 @@
       why = `한 번도 안 셈 → 입고(10/17~)·수불부 사용량으로, 가장 적었던 때를 0으로 본 최소 추정`;
     }
     const raw = Math.max(0, off + F[d]), rt = plainRate(it, d);
-    return { v: raw / (it.box || 1), from: c ? c.x : null, s0: c ? c.s / (it.box || 1) : null, kind: c ? "count" : "min", why: why + (rt.m ? ` (사용량 = ${rt.m.slice(5)}월 수불부 비율)` : " (사용량 = 앱 수불 비율)"),
+    const expTxt = expd.length && days.some((x) => x > lastRecv && x <= d && rec[x] > 0) ? ` · 입고 자료 전이라 발주로 셈: ${expd.join(", ")}` : "";
+    return { v: raw / (it.box || 1), from: c ? c.x : null, s0: c ? c.s / (it.box || 1) : null, kind: c ? "count" : "min", why: why + (rt.m ? ` (사용량 = ${rt.m.slice(5)}월 수불부 비율)` : " (사용량 = 앱 수불 비율)") + expTxt,
       rc: c && c.x <= d ? rcIn(c.x, d) : 0, use: c && c.x <= d ? useIn(c.x, d) - 0.5 * use[c.x] : 0 };
   };
   // 재고 칸 상태: none 빈칸 · counted 센 값 · est 앱이 채운 예상 재고 (발주 계산엔 쓰되 채점·학습엔 안 씀)

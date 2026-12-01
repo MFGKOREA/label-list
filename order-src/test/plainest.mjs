@@ -24,6 +24,9 @@ ok(withE.length > 0 && withE.every((x) => Math.abs(x.e.v - Math.max(0, x.e.s0 + 
 ok(minE.length > 0 && minE.every((x) => x.e.v >= 0 && /최소 추정/.test(x.e.why)), `한 번도 안 센 품목은 최소 추정: ${minE.length}개 — ${minE.slice(0, 3).map((x) => x.n.slice(0, 12) + " " + Math.round(x.e.v * 10) / 10).join(", ")}`);
 const back = await P.evaluate(() => { const C = window.__orderCalc, M = C.model(), it = M.items.find((i) => i.name === "칠성사이다시럽"); return [C.plainEst(it.key, "2026-10-19"), C.plainEst(it.key, "2026-11-16")]; });
 ok(back.every((e) => e && e.kind === "count" && /거슬러/.test(e.why)), `센 날(11/19) 전 발주일도 센 값에서 거슬러 계산: 10/19 ${back[0] && Math.round(back[0].v * 10) / 10} · 11/16 ${back[1] && Math.round(back[1].v * 10) / 10}`);
+// 12/2 검증에서 찾음: 입고현황이 아직 없는 날(11/30 발주 → 12/1 입고)은 발주를 업체 입고일에 들어온 것으로 셈
+const exp = await P.evaluate(() => { const C = window.__orderCalc, it = C.model().items.find((i) => /^Roberto/.test(i.name)); return it ? [C.plainEst(it.key, "2026-11-30"), C.plainEst(it.key, "2026-12-02")] : null; });
+ok(!exp || (exp[1] && /발주로 셈/.test(exp[1].why) && exp[1].v - exp[0].v > 4), `입고 자료 전 발주는 입고일에 셈: Roberto 11/30 ${exp && Math.round(exp[0].v * 10) / 10} → 12/2 ${exp && exp[1] && Math.round(exp[1].v * 10) / 10} (11/30 발주 6병)`);
 // 발주 카드: BOH처럼 재고 칸 위 작은 "예상 N" · 재고 칸은 비어 있음(placeholder "–")
 const chips = await P.evaluate((ns) => ns.map((n) => { const i = [...document.querySelectorAll("input[aria-label]")].find((x) => (x.getAttribute("aria-label") || "").startsWith(n + " 재고")); const st = i && i.closest(".stk"); return { n, chip: st && st.querySelector(".estchip") ? st.querySelector(".estchip").textContent : "", v: i ? i.value : null, ph: i ? i.placeholder : null }; }), withE.map((x) => x.n));
 ok(chips.every((c, k) => c.chip === `예상 ${Math.round(withE[k].e.v * 10) / 10}BOX` && c.v === "" && c.ph === "–"), "발주 카드: 재고 칸 위 작은 예상 칩(BOH와 같은 모양) · 칸은 비어 있음 — " + chips.slice(0, 3).map((c) => `${c.n} ${c.chip}`).join(", "));
