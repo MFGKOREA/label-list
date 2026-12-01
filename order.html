@@ -4309,7 +4309,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const recCode = (r) => String(r.code || "").replace(/^시즌-/, "S");
   // 조리 시간 (12/1 KM "라인 메뉴 시간 관련도 써줘"): 레시피 PDF 조리 순서에서 '분·초'가 든 줄. 새로 올린 PDF는 parseRecipePdf가 r.time에 넣고,
   //  11월 PDF는 시트 recipeTime.line(레시피 이름 열쇠 → 줄 목록)에 넣어 둠. 카드엔 기구별 첫 시간(오븐 2분 30초 ×2 · 프라이어 45초), 스테이크는 두께표의 총 시간
-  const REC_EQ = [[/오븐/, "오븐"], [/프라이어|기름에/, "프라이어"], [/그리들/, "그리들"], [/차\s*그릴|그릴드|그릴에서|그릴하/, "그릴"], [/전자레인지/, "전자레인지"], [/파니니\s*기계/, "파니니"], [/찬물|차가운 물/, "해동"]];
+  const REC_EQ = [[/오븐/, "오븐"], [/프라이어|기름에/, "프라이어"], [/그리들/, "그리들"], [/차\s*그릴|그릴드|그릴에서|그릴하/, "그릴"], [/전자레인지/, "전자레인지"], [/파니니\s*기계/, "파니니"], [/얼음물/, "얼음물"], [/끓는\s*물|물이\s*끓으면|데친다|데쳐/, "끓는 물"], [/용액|침지/, "침지"], [/해동/, "해동"], [/약\s*불|센\s*불|중\s*불/, "불"]]; /* 12/1: 프랩 세척·침지가 '해동'으로 붙던 것 고침 */
   const REC_T = /(\d+\s*[~∼]\s*\d+\s*(?:분|초)|\d+\s*분\s*\d+\s*초|\d+(?:\.\d+)?\s*분|\d+\s*초)(?:\s*[~∼]\s*\d+\s*(?:분|초))?/g;
   const recTimeLines = (r, kind) => { const own = Array.isArray(r.time) && r.time.length ? r.time : (((db.recipeTime || {})[kind || "line"] || {})[recKey(r.name)]) || []; return own.map((t) => String(t).replace(/\(\s*\d+\s*[˚°]?\s*[F℉]\s*\)\s*˚?/g, "").replace(/˚/g, "").replace(/^\[?\s*\d+\s*\.(?!\d)\s*/, "").replace(/^\[(.*)\]$/, "$1").replace(/\s+/g, " ").trim()).filter((t, i, a) => t && a.indexOf(t) === i); };
   const recThick = (t) => { const m = /^(\d[\d.]*\s*~\s*\d[\d.]*\s*cm)\s+(.+?)\s+(\d+초)\s+(\S+)\s+(\d+분\s*±\s*α)$/.exec(t); return m ? { cm: m[1].replace(/\s/g, ""), cook: m[2], side: m[3], rest: m[4], total: m[5].replace(/\s/g, "") } : null; };
@@ -4386,7 +4386,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (!recShown.length) { $("recBody").innerHTML = `<div class="empty">'${esc($("recQ").value.trim())}'에 맞는 레시피가 없어요</div>`; return; }
     const card = (r) => {
       const i = recShown.indexOf(r), pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
-      const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : [], tms = recTimeSum(r, kind), dim = recDimChip(r, kind); /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
+      const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `쉘프라이프 ${num(r.shelf)}일` : ""].filter(Boolean) /* 12/1 KM "보관 3일 말고 쉘프라이프 3일" */ : [], tms = recTimeSum(r, kind), dim = recDimChip(r, kind); /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
       return `<button type="button" class="rc" data-ri="${i}">
         <span class="rc-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="" loading="lazy" decoding="async">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}${r.code ? `<span class="rc-code">${esc(recCode(r))}</span>` : ""}</span>
         <span class="rc-tx"><span class="rc-c2">${esc(recCode(r) || "·")}</span><span class="rc-t">${esc(t)}</span><span class="rc-e">${t !== r.name ? esc(r.name) : ""}</span>
@@ -4422,7 +4422,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const kind = recKind, pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
     const tms = recTimeSum(r, kind), { ccp } = recPoints(r, kind), dims = recDims(r, kind), { steps, plate } = recSteps(r, kind);
     const th = recTimeLines(r, kind).map(recThick).filter(Boolean);
-    const tags = [recCatOf(kind, r), r.code ? recCode(r) : "", kind === "prep" && /\d/.test(r.yield || "") ? `수율 ${r.yield}` : "", kind === "prep" && num(r.shelf) > 0 ? `보관 ${num(r.shelf)}일` : "", r.store ? "매장 레시피" : ""].filter(Boolean);
+    const tags = [recCatOf(kind, r), r.code ? recCode(r) : "", kind === "prep" && /\d/.test(r.yield || "") ? `수율 ${r.yield}` : "", kind === "prep" && num(r.shelf) > 0 ? `쉘프라이프 ${num(r.shelf)}일` : "", r.store ? "매장 레시피" : ""].filter(Boolean);
     // 재료는 1열: 2열은 긴 이름이 좁은 칸에서 끊겨 읽기 어려웠음(12/1) — 이름 왼쪽 · 무게(굵게) 오른쪽 끝 · 양은 그 앞에 작게
     const amt = (x) => { const w = String(x.w || "").trim(), v = String(x.v || "").trim(); return w ? `${v ? `<small>${esc(v)}</small>` : ""}<b>${esc(w)}</b>` : `<b class="v">${esc(v)}</b>`; };
     const secAt = steps.findIndex((x) => /^<.*>$/.test(x)), main = secAt > 0 ? steps.slice(0, secAt) : steps, rest = secAt > 0 ? steps.slice(secAt) : [];
