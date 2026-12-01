@@ -2260,7 +2260,7 @@
         <button type="submit" class="rd-x" value="x" aria-label="닫기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="rd-hd"><h3>${esc(t)}</h3>${t !== r.name ? `<p class="rd-e">${esc(r.name)}</p>` : ""}<div class="rd-tags">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</div></div>
       ${recTimeBlock(r)}
-      <div class="rd-list">${ing.length ? `<div class="rd-row rd-h"><span>재료 ${ing.length}</span>${hasW ? "<span>무게</span>" : ""}${hasV ? "<span>양</span>" : ""}</div>` + ing.map((x) => `<div class="rd-row"><span class="rd-n">${esc(x.n)}</span>${hasW ? `<span class="rd-w">${esc(String(x.w || "").trim() || "–")}</span>` : ""}${hasV ? `<span class="rd-v">${esc(String(x.v || "").trim() || "–")}</span>` : ""}</div>`).join("") : `<div class="empty">재료 정보가 없어요</div>`}</div>
+      <div class="rd-list">${ing.length ? `<div class="rd-row rd-h"><span>재료 ${ing.length}</span>${hasW ? "<span class=\"rd-w\">무게</span>" : ""}${hasV ? "<span class=\"rd-v\">양</span>" : ""}</div>` + ing.map((x) => `<div class="rd-row"><span class="rd-n">${esc(x.n)}</span>${hasW ? `<span class="rd-w">${esc(String(x.w || "").trim())}</span>` : ""}${hasV ? `<span class="rd-v">${esc(String(x.v || "").trim())}</span>` : ""}</div>`).join("") : `<div class="empty">재료 정보가 없어요</div>`}</div>
     </form>`;
     dlg.querySelector(".rd-list").style.setProperty("--rd-cols", hasW && hasV ? "minmax(0,1fr) auto auto" : hasW || hasV ? "minmax(0,1fr) auto" : "1fr");
     dlg.showModal(); const f = dlg.querySelector("form"); f.tabIndex = -1; f.focus();

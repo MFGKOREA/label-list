@@ -1456,3 +1456,18 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .rd-th-r b { font-weight: 800; }
 .rd-th-hd { font-size: 11px; font-weight: 800; color: var(--muted); padding-top: 4px; }
 .rc-tags { align-items: flex-start; align-content: flex-start; } /* 칩이 줄 높이만큼 늘어나지 않게 */
+/* 12/1 KM 휴대폰 화면 "정렬이 안 되어 있음": 줄마다 칸 너비를 따로 재서 무게·양 칸이 어긋났음 → 표 전체가 한 칸 틀(subgrid)을 같이 씀. 무게는 오른쪽 끝, 양은 왼쪽 끝 맞춤 */
+.rd-list { display: grid; grid-template-columns: var(--rd-cols, minmax(0, 1fr) auto auto); }
+.rd-list > .empty { grid-column: 1 / -1; }
+.rd-row { grid-column: 1 / -1; }
+@supports (grid-template-columns: subgrid) { .rd-row { grid-template-columns: subgrid; } }
+@supports not (grid-template-columns: subgrid) { .rd-row { grid-template-columns: minmax(0, 1fr) 64px 84px; } }
+.rd-v, .rd-h span:nth-child(3) { text-align: left; }
+.rd-h span:not(:first-child) { min-width: 0; }
+.rd-w:empty::before, .rd-v:empty::before { content: ""; }
+/* 사진이 없으면 위 빈칸(52px) 없이 제목부터, 닫기 버튼은 제목 오른쪽 */
+.rd-ph.nopic { height: 0; overflow: visible; z-index: 1; }
+.rd-ph.nopic .rd-x { top: 14px; right: 14px; background: var(--fill); color: var(--fg); }
+.rd-ph.nopic + .rd-hd { padding-top: 22px; padding-right: 64px; }
+.rd-h .rd-w, .rd-h .rd-v { color: var(--muted); font-weight: 800; } /* 머리글도 아래 값과 같은 쪽 맞춤 (무게 오른쪽 · 양 왼쪽) */
+.rd-h span.rd-v { text-align: left; }
