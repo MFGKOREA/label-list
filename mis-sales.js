@@ -1016,7 +1016,10 @@
               const tabs = $(tt).tabs("tabs") || [], titles = tabs.map((t) => { try { return String($(t).panel("options").title || "").replace(/<[^>]+>/g, "").trim(); } catch (e) { return ""; } });
               S.tabs = titles; let ti = tabs.findIndex((t) => { try { return !!t[0].querySelector("#" + (gD.id || "dataGrid2")); } catch (e) { return false; } });
               if (ti < 0) ti = titles.findIndex((x) => /품목|상세|Item/i.test(x));
-              if (ti >= 0) { const prev4 = L.refs(); try { $(tt).tabs("select", ti); } catch (e) {} if ($(tt).tabs("getSelected") && !(L.raw(gD) || []).length) { const o4 = $(tt).tabs("options"); try { if (typeof o4.onSelect === "function") o4.onSelect.call(tt, titles[ti], ti); } catch (e) {} } got2 = await L.awaitLoad(prev4, T.q); await L.idle(T.q); S.tabPick = `${titles[ti] || ti}번 탭 → ${(L.raw(gD) || []).length ? "품목 " + (L.raw(gD) || []).length + "줄" : "안 채워짐"}`; }
+              if (ti >= 0) { const prev4 = L.refs(); try { $(tt).tabs("select", ti); } catch (e) {} if ($(tt).tabs("getSelected") && !(L.raw(gD) || []).length) { const o4 = $(tt).tabs("options"); try { if (typeof o4.onSelect === "function") o4.onSelect.call(tt, titles[ti], ti); } catch (e) {} } got2 = await L.awaitLoad(prev4, T.q); await L.idle(T.q); S.tabPick = `${titles[ti] || ti} 탭 → ${(L.raw(gD) || []).length ? "품목 " + (L.raw(gD) || []).length + "줄" : "안 채워짐"}`;
+                // 12/1 다섯 번째: 탭만 고르면 안 채워짐 → 품목별 탭이 고른 채로 [조회]를 다시 누름 (조회 함수가 지금 탭을 보고 품목 표를 불러오는 듯)
+                if (!(L.raw(gD) || []).length) { const prev5 = L.refs(); press(R, btn.closest("a, button, input") || btn); got2 = await L.awaitLoad(prev5, T.q); await L.idle(T.q); S.tabPick += ` · 다시 조회 → ${(L.raw(gD) || []).length ? "품목 " + (L.raw(gD) || []).length + "줄" : "안 채워짐"}`; }
+              }
             } else S.tabs = "탭 없음";
           } catch (e) { S.tabPick = "탭 고르기 실패: " + String(e && e.message || e).slice(0, 80); }
           const link = !(L.raw(gD) || []).length && tr && tr.querySelector("a, [onclick]");
