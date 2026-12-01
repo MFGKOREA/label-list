@@ -574,6 +574,28 @@ li.expired .name { text-decoration: none; }
 .sh-two button { height: 50px; font: inherit; font-size: 15px; font-weight: 700; border: 0; border-radius: 14px; background: var(--fill); color: var(--fg); cursor: pointer; }
 .sh-del { display: block; width: 100%; height: 48px; margin-top: 6px; font: inherit; font-size: 15px; font-weight: 800; border: 0; background: none; color: var(--rose-t); cursor: pointer; }
 /* 뺀 품목 되돌리기 */
+/* ---- 12/01 윗부분 정리: 매장 이름 ▾ (눌러서 매장 변경) · 접속 · 날짜 한 줄, 홈 화면 추가·알림은 필요할 때만 띠 한 줄 ---- */
+.store-change { display: none !important; }
+.store-btn { font: inherit; border: 0; background: none; padding: 4px 0; color: var(--fg); display: inline-flex; align-items: center; gap: 2px; cursor: pointer; min-width: 0; -webkit-tap-highlight-color: transparent; }
+.store-btn .store { overflow: hidden; text-overflow: ellipsis; font-size: 19px; font-weight: 800; letter-spacing: -0.03em; }
+.store-btn svg { flex: none; width: 18px; height: 18px; fill: none; stroke: #8a8a8a; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.top { flex-wrap: nowrap; }
+.top-right { display: flex; align-items: center; gap: 10px; min-width: 0 !important; }
+.top-right .howto-open { display: none; }
+.top-right .today { background: none; padding: 0; font-size: 15px; font-weight: 700; color: #444; }
+.hdr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); margin: 0; }
+.tipbar { display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 14px; padding: 8px 8px 8px 14px; margin-top: 10px; font-size: 14px; font-weight: 700; color: var(--fg); }
+.tipbar svg { flex: none; width: 18px; height: 18px; fill: none; stroke: #8a8a8a; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.tipbar span { flex: 1; min-width: 0; }
+.tipbar button { flex: none; font: inherit; font-size: 14px; font-weight: 800; border: 0; border-radius: 10px; padding: 8px 14px; background: var(--brand); color: #fff; cursor: pointer; }
+/* 전달사항: 평소엔 한 줄 (적힌 말은 다 보이게), 누르면 적는 칸 */
+.nt-view { display: none; width: 100%; text-align: left; font: inherit; background: none; border: 0; padding: 0; color: var(--fg); cursor: pointer; align-items: flex-start; gap: 8px; -webkit-tap-highlight-color: transparent; }
+.notice.shut .nt-view { display: flex; }
+.notice.shut .nt-head, .notice.shut textarea { display: none; }
+.nt-view .t { flex: none; }
+.nt-view .tx { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+.nt-view .tx.none { color: #9a9a9a; font-weight: 600; }
+.nt-view .go { flex: none; font-size: 14px; font-weight: 800; color: var(--brand); padding-top: 2px; }
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 30; max-width: 528px; margin: 0 auto; display: flex; align-items: center; gap: 10px; background: #222; color: #fff; border-radius: 14px; padding: 6px 6px 6px 16px; font-size: 14.5px; font-weight: 700; box-shadow: 0 8px 22px rgb(0 0 0 / .25); }
 .toast span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast button { flex: none; font: inherit; font-size: 14.5px; font-weight: 800; color: #8fe0bd; background: none; border: 0; padding: 10px 12px; cursor: pointer; }
@@ -591,7 +613,7 @@ li.expired .name { text-decoration: none; }
 <div class="toast" id="toast" role="status" hidden><span id="toastT"></span><button type="button" id="toastB">되돌리기</button></div>
 <div class="wrap">
   <div class="top">
-    <span class="store-wrap"><span class="store" id="storeName">MG수원컨벤션점</span><button type="button" class="store-change" id="storeChange">매장 변경</button></span>
+    <span class="store-wrap"><button type="button" class="store-btn" id="storeBtn" aria-label="매장 변경"><span class="store" id="storeName">MG수원컨벤션점</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button><button type="button" class="store-change" id="storeChange">매장 변경</button></span>
     <span class="top-right">
       <span class="online" id="online" hidden><i></i><span>접속중 <b id="onlineN">0</b>명</span></span>
       <button type="button" class="howto-open" id="howtoOpen">홈 화면 추가</button>
@@ -599,6 +621,7 @@ li.expired .name { text-decoration: none; }
       <span class="push-why" id="pushWhy" hidden></span>
     </span>
   </div>
+  <div class="tipbar" id="tipBar" hidden><svg viewBox="0 0 24 24" aria-hidden="true" id="tipIc"></svg><span id="tipT"></span><button type="button" id="tipB"></button></div>
   <header class="hdr">
     <h1 id="title">한글표시사항 리스트</h1>
     <div class="today" id="today"></div>
@@ -694,7 +717,8 @@ li.expired .name { text-decoration: none; }
   </div>
 
   <div class="todaybar" id="todayBar">
-    <div class="notice" id="notice">
+    <div class="notice shut" id="notice">
+      <button type="button" class="nt-view" id="noticeView"><span class="t">전달사항</span><span class="tx" id="noticeViewT"></span><span class="go" id="noticeViewGo">적기</span></button>
       <div class="nt-head"><span class="t">전달사항</span><span class="nt-time" id="noticeTime"></span></div>
       <textarea id="noticeInput" rows="1" maxlength="200" placeholder="적으면 바로 자동 저장돼요"></textarea>
     </div>
@@ -2198,9 +2222,15 @@ li.expired .name { text-decoration: none; }
 
   // ---- 전달사항: 바로 쓰고, 멈추면 자동 저장 ----
   function fitNotice() { const t = $("noticeInput"); t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }
+  function paintNoticeView() {
+    const v = $("noticeInput").value.trim();
+    $("noticeViewT").textContent = v || "없음"; $("noticeViewT").classList.toggle("none", !v);
+    $("noticeViewGo").textContent = v ? "고치기" : "적기";
+  }
   function renderNotice() {
     const t = $("noticeInput");
     if (document.activeElement !== t && !noticeDirty) { t.value = (notice && notice.memo) || ""; fitNotice(); }
+    paintNoticeView();
     if (!noticeDirty) { $("noticeTime").textContent = ""; $("noticeTime").classList.remove("err"); }
   }
   async function saveNotice() {
@@ -2216,7 +2246,9 @@ li.expired .name { text-decoration: none; }
     noticeDirty = true; fitNotice();
     clearTimeout(noticeTimer); noticeTimer = setTimeout(saveNotice, 1500);
   });
-  $("noticeInput").addEventListener("blur", saveNotice);
+  $("noticeInput").addEventListener("blur", async () => { await saveNotice(); if (!noticeDirty && document.activeElement !== $("noticeInput")) { paintNoticeView(); $("notice").classList.add("shut"); } });
+  $("noticeView").onclick = () => { $("notice").classList.remove("shut"); fitNotice(); $("noticeInput").focus(); };
+  paintNoticeView();
 
   // ---- COGS 분석: 두 달 그로스 + 수불현황 → TS % 변화와 이유 (파일은 이 기기 안에서만 계산) ----
   // 수불현황에 금액 칸이 있으면 그 금액, 없으면 발주시트 단가 × 사용량(예시). 수원점은 발주앱의 그로스·수불현황을 먼저 채움
@@ -2983,8 +3015,18 @@ li.expired .name { text-decoration: none; }
   window.addEventListener("appinstalled", () => { installEvt = null; $("howtoOpen").hidden = true; });
   if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) $("howtoOpen").hidden = true; // 이미 홈 화면 앱으로 연 경우
   // 오른쪽 위(접속중·홈 화면 추가)를 아래 날짜 상자와 같은 폭으로 맞춰 가운데 정렬
-  const alignTop = () => { document.querySelector(".top-right").style.minWidth = $("today").offsetWidth + "px"; };
-  alignTop(); addEventListener("resize", alignTop);
+  document.querySelector(".top-right").appendChild($("today")); // 날짜는 윗줄 오른쪽 (큰 제목 줄은 없앰)
+  // 홈 화면 추가·알림: 아직 안 한 것만 띠 한 줄 (알림 먼저, 켜지면 홈 화면 추가). 두 버튼은 그대로 두고 상태만 읽음
+  const TIP_BELL = '<path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4"/>', TIP_HOME = '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>';
+  function paintTip() {
+    const p = $("pushOpen"), h = $("howtoOpen");
+    const pushNeed = !p.hidden && !p.classList.contains("push-on"), homeNeed = !h.hidden;
+    $("tipBar").hidden = !pushNeed && !homeNeed;
+    if (pushNeed) { $("tipIc").innerHTML = TIP_BELL; $("tipT").textContent = /꺼짐/.test(p.textContent) ? "알림이 꺼져 있어요" : "유통기한·전달사항 알림 받기"; $("tipB").textContent = /꺼짐/.test(p.textContent) ? "켜는 법" : "켜기"; $("tipB").onclick = () => p.click(); }
+    else if (homeNeed) { $("tipIc").innerHTML = TIP_HOME; $("tipT").textContent = "홈 화면에 추가하면 앱처럼 열려요"; $("tipB").textContent = "추가"; $("tipB").onclick = () => h.click(); }
+  }
+  ["pushOpen", "howtoOpen"].forEach((k) => new MutationObserver(paintTip).observe($(k), { attributes: true, childList: true, characterData: true, subtree: true }));
+  paintTip();
   $("howtoOpen").onclick = async () => {
     if (installEvt) { $("addHome").hidden = false; $("addHomeGo").focus(); return; }
     howtoTab(!/android/i.test(navigator.userAgent)); $("howto").hidden = false;
@@ -3072,6 +3114,7 @@ li.expired .name { text-decoration: none; }
   });
   $("pickCancel").onclick = () => { $("picker").hidden = true; document.body.style.overflow = ""; };
   $("storeChange").onclick = () => openPicker(true);
+  $("storeBtn").onclick = () => openPicker(true);
 
   // 주소 끝에 ?pick 을 붙이면 기억된 매장과 상관없이 매장 선택 화면 (관리자 확인용)
   if (new URLSearchParams(location.search).has("pick")) openPicker(storeKnown);
