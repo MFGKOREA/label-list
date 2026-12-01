@@ -552,8 +552,11 @@
   // db 키: master.order, master.prep, month.YYYY-MM = { gross, ledger, sales, line, prep }, forecast, onhand(log), prepOnhand.YYYY-MM-DD, map
   const months = () => [...new Set(Object.keys(db).filter((k) => /^(month|ledgerMis)\.\d{4}-\d\d$/.test(k)).map((k) => k.slice(k.indexOf(".") + 1)))].sort();
   // 12/1 KM "GW 상황판은 너 스스로 계속 데이터를 수집해야 해": 수불현황을 KM이 올리지 않아도 매장 PC가 MIS 5.비교수불부(월)에서 읽은 것(ledgerMis.YYYY-MM, 재고실사출고수량)을 씀.
-  //  KM이 올린 파일(month.YYYY-MM.ledger)이 있으면 그것이 먼저
-  const mget = (m) => { const o = db["month." + m] || {}, lm = db["ledgerMis." + m]; return !o.ledger && lm && lm.ok !== false && Array.isArray(lm.rows) && lm.rows.length ? { ...o, ledger: { file: "MIS 비교수불부(월) 자동", at: lm.at, src: "mis", rows: lm.rows.map((r) => ({ name: r.name, usage: r.usage, code: r.code || "", group: "", unit: r.unit || "", spec: r.spec || "" })) } } : o; };
+  //  KM이 올린 파일(month.YYYY-MM.ledger)이 있으면 그것이 먼저. 마감 확인(ok)을 통과하고, 다음 달 5일부터만 씀:
+  //   12/1 11월 것을 바로 넣어 보니 발주 필요량 79품목이 바뀌고 11품목이 30% 넘게(백명란버터스프레드 실사 2 · 레시피 38.5 → 4.9EA가 0.3EA 등) 바뀜.
+  //   10월 것도 11/1 파일과 지금 MIS가 5품목 달랐음(그 뒤 고침) → 마감 뒤 고칠 시간을 두고, 매달 5일 월간 점검이 같은 날 아침에 살펴봄(KM이 올리던 때와 같은 주기)
+  const ledUseFrom = (m) => { const [y, mo] = m.split("-").map(Number); return new Date(Date.UTC(y, mo, 5)).toISOString().slice(0, 10); };
+  const mget = (m) => { const o = db["month." + m] || {}, lm = db["ledgerMis." + m]; return !o.ledger && lm && lm.ok !== false && TODAY >= ledUseFrom(m) && Array.isArray(lm.rows) && lm.rows.length ? { ...o, ledger: { file: "MIS 비교수불부(월) 자동", at: lm.at, src: "mis", rows: lm.rows.map((r) => ({ name: r.name, usage: r.usage, code: r.code || "", group: "", unit: r.unit || "", spec: r.spec || "" })) } } : o; };
   // 날짜별 메뉴 판매의 소계 줄 빼기 (11/13): MIS 메뉴별 매출현황에는 중분류마다 "[스테이크] 스테이크"처럼 이름이 중분류와 같은 소계 줄이 섞여 옴.
   //  이 줄이 엉뚱한 레시피에 붙어(Soup → 머시룸 수프, 파스타 → 포 갈릭 스테이크 파스타 …) 10월만 9,800개를 더 셌음. 같은 중분류에 다른 메뉴가 있을 때만 소계로 봄(메뉴가 하나뿐인 중분류는 그대로)
   // 11/18 새 POS: 메뉴명 칸이 있는데 소분류(Soup·Salad 같은 분류)를 메뉴로 읽은 날(11/16~17)은 없는 날로 봄(11/16은 머리글 기록 전에 받아 머리글 없음 = 새 POS 첫날) — 분류 이름이 비슷한 레시피에 붙어 사용량을 흔듦. 시트 값은 지우지 않음(PC가 다시 받아 덮어씀)
@@ -5213,9 +5216,10 @@
     const late = (at, d) => !(at > 0) || Date.now() - at > d * 864e5;
     rows.push({ k: "plan", t: "학사일정·프로모션", sub: [sAt > 0 ? `학교 ${ago(sAt)}` : "학교 자동 수집 전", pAt > 0 ? `프로모션 ${ago(pAt)}` : "프로모션 자동 수집 전"].join(" · "), v: schTo ? `${dd(schTo)}까지` : "없음", s: !se.days && !pe.items ? "none" : late(sAt, 8) || late(pAt, 2) ? "warn" : "ok" });
     //  월 수불현황 (A 비율·월 채점): 매장 PC가 MIS 5.비교수불부(월)에서 읽음(ledgerMis) · KM이 올린 파일도 셈. 지난달 것이 4일부터 없으면 노랑
-    const ledM = months().filter((m) => (mget(m).ledger || {}).rows).pop() || null, ledSrc = ledM && mget(ledM).ledger.src === "mis" ? "MIS 자동" : "올린 파일";
-    const prevM = addDays(TODAY.slice(0, 8) + "01", -1).slice(0, 7);
-    rows.push({ k: "ledger", t: "월 수불현황", sub: ledM ? (ledM < prevM ? `${+prevM.slice(5)}월 것 받는 중 · ${ledSrc}` : ledSrc) : "", v: ledM ? `${+ledM.slice(5)}월까지` : "없음", s: !ledM ? "none" : ledM >= prevM || +TODAY.slice(8) <= 3 ? "ok" : "warn" });
+    const ledM = months().filter((m) => (mget(m).ledger || {}).rows || ((db["ledgerMis." + m] || {}).rows || []).length).pop() || null;
+    const prevM = addDays(TODAY.slice(0, 8) + "01", -1).slice(0, 7), lmP = db["ledgerMis." + prevM] || {};
+    const ledSub = mget(prevM).ledger ? (mget(prevM).ledger.src === "mis" ? "MIS 자동" : "올린 파일") : (lmP.rows || []).length ? (lmP.ok === false ? `${+prevM.slice(5)}월 MIS 아직 마감 전` : `${+prevM.slice(5)}월 MIS 받음 · ${+ledUseFrom(prevM).slice(5, 7)}/${+ledUseFrom(prevM).slice(8)}부터 계산에`) : `${+prevM.slice(5)}월 것 받는 중`;
+    rows.push({ k: "ledger", t: "월 수불현황", sub: ledSub, v: ledM ? `${+ledM.slice(5)}월까지` : "없음", s: !ledM ? "none" : ledM >= prevM || +TODAY.slice(8) <= 3 ? "ok" : "warn" });
     //  이동현황 (매장 간 이동 = 입고·사용에 들어감)
     const xs = db.misXferScan || {};
     rows.push({ k: "xfer", t: "이동현황", sub: "", v: xs.to ? `${dd(xs.to)}까지` : "없음", s: !xs.to ? "none" : gap(want, xs.to) <= 2 ? "ok" : "warn" });
