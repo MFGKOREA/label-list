@@ -1437,3 +1437,22 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
   .rc-i { margin-top: 7px; margin-bottom: 12px; align-self: start; }
   .rec-g + .rec-g { margin-top: 14px; } /* 카드 아래 여백 10px + 14px = 묶음 사이 24px */
 }
+/* 조리 시간 (12/1 KM "라인 메뉴 시간 관련도"): 카드엔 기구별 시간 칩, 자세히 보기엔 스테이크 두께표 + 시간 든 조리 줄 */
+.rc-tags i.tm { background: var(--fill); color: var(--fg); }
+.rc-tags i.tm::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 4px; vertical-align: -1px; border: 1.5px solid currentColor; border-radius: 50%; box-sizing: border-box; opacity: .7; background: linear-gradient(currentColor, currentColor) 50% 25% / 1.5px 40% no-repeat; }
+.rd-tm { border-top: 1px solid var(--line); padding: 10px 20px 12px; }
+.rd-tm-h { font-size: 12px; font-weight: 800; color: var(--muted); margin-bottom: 8px; }
+.rd-tm-r { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 10px; align-items: baseline; padding: 6px 0; font-size: 13px; line-height: 1.45; }
+.rd-tm-r + .rd-tm-r { border-top: 1px dashed var(--line); }
+.rd-tm-r i { font-style: normal; font-size: 11px; font-weight: 800; color: var(--accent-text); background: var(--accent-soft); border-radius: 6px; padding: 2px 0; text-align: center; white-space: nowrap; }
+.rd-tm-r i.none { background: none; }
+.rd-tm-r b { font-weight: 800; color: var(--fg); font-variant-numeric: tabular-nums; }
+.rd-tm-r em { font-style: normal; font-weight: 700; color: var(--rose-ink); font-variant-numeric: tabular-nums; }
+.rd-th { margin-bottom: 6px; border-radius: 10px; background: var(--fill); padding: 4px 10px; }
+.rd-th-r { display: grid; grid-template-columns: minmax(0, 1fr) 44px 64px 64px; column-gap: 8px; align-items: baseline; padding: 7px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rd-th-r small { grid-column: 1 / -1; margin-top: 3px; font-size: 11px; color: var(--muted); line-height: 1.4; }
+.rd-th-r + .rd-th-r { border-top: 1px solid var(--line); }
+.rd-th-r > :nth-child(n+2):not(small) { text-align: right; white-space: nowrap; }
+.rd-th-r b { font-weight: 800; }
+.rd-th-hd { font-size: 11px; font-weight: 800; color: var(--muted); padding-top: 4px; }
+.rc-tags { align-items: flex-start; align-content: flex-start; } /* 칩이 줄 높이만큼 늘어나지 않게 */

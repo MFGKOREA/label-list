@@ -485,6 +485,7 @@
   }
 
   // ---------- 레시피 PDF 읽기 (pdf.js) ----------
+  const REC_TIME_RE = /\d\s*(분|초)(?![가-힣]*량)|\d+\s*sec\b/;
   async function parseRecipePdf(file) {
     const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
     const recipes = [], index = new Map();
@@ -530,6 +531,8 @@
           cur.seenHdr = true;
           continue;
         }
+        // 12/1 KM "라인 메뉴 시간 관련도": 재료표 밖(조리 순서·스테이크 두께표·주의)에서 '분·초'가 든 줄을 모아 둠 → 레시피 탭 '조리 시간'
+        if (REC_TIME_RE.test(l.text) && (!hdr || /^\d+\s*\./.test(l.text))) { (cur.time = cur.time || []).push(l.text.trim()); if (!hdr) continue; }
         if (!hdr) continue;
         // 조리 순서 "1." 이 나오면 재료 끝 ("0.5 oz"는 재료라 첫 글자가 "숫자."만인 경우만)
         if (/^(Plate|Yield|Shelf|Critical|Container|Method)/i.test(l.text) || /^\d+\s*\.$/.test(l.items[0].str)) { hdr = null; continue; }
@@ -2179,6 +2182,44 @@
   const recPic = (kind, r) => (recImg && recImg[kind + ":" + recKey(r.name)]) || "";
   const recTitle = (r) => String(r.short || "").trim() || r.name;
   const recCode = (r) => String(r.code || "").replace(/^시즌-/, "S");
+  // 조리 시간 (12/1 KM "라인 메뉴 시간 관련도 써줘"): 레시피 PDF 조리 순서에서 '분·초'가 든 줄. 새로 올린 PDF는 parseRecipePdf가 r.time에 넣고,
+  //  11월 PDF는 시트 recipeTime.line(레시피 이름 열쇠 → 줄 목록)에 넣어 둠. 카드엔 기구별 첫 시간(오븐 2분 30초 ×2 · 프라이어 45초), 스테이크는 두께표의 총 시간
+  const REC_EQ = [[/오븐/, "오븐"], [/프라이어|기름에/, "프라이어"], [/그리들/, "그리들"], [/차\s*그릴|그릴드|그릴에서|그릴하/, "그릴"], [/전자레인지/, "전자레인지"], [/파니니\s*기계/, "파니니"], [/찬물|차가운 물/, "해동"]];
+  const REC_T = /(\d+\s*[~∼]\s*\d+\s*(?:분|초)|\d+\s*분\s*\d+\s*초|\d+(?:\.\d+)?\s*분|\d+\s*초)(?:\s*[~∼]\s*\d+\s*(?:분|초))?/g;
+  const recTimeLines = (r) => { const own = Array.isArray(r.time) && r.time.length ? r.time : (((db.recipeTime || {}).line || {})[recKey(r.name)]) || []; return own.map((t) => String(t).replace(/\(\s*\d+\s*[˚°]?\s*[F℉]\s*\)\s*˚?/g, "").replace(/˚/g, "").replace(/^\[?\s*\d+\s*\.(?!\d)\s*/, "").replace(/^\[(.*)\]$/, "$1").replace(/\s+/g, " ").trim()).filter((t, i, a) => t && a.indexOf(t) === i); };
+  const recThick = (t) => { const m = /^(\d[\d.]*\s*~\s*\d[\d.]*\s*cm)\s+(.+?)\s+(\d+초)\s+(\S+)\s+(\d+분\s*±\s*α)$/.exec(t); return m ? { cm: m[1].replace(/\s/g, ""), cook: m[2], side: m[3], rest: m[4], total: m[5].replace(/\s/g, "") } : null; };
+  const recEqOf = (t) => (REC_EQ.find(([re]) => re.test(t)) || [])[1] || "";
+  function recTimeSum(r) {
+    const lines = recTimeLines(r); if (!lines.length) return [];
+    const th = lines.map(recThick).filter(Boolean);
+    if (th.length) { const n = th.map((x) => parseInt(x.total, 10)).sort((a, b) => a - b); return [`총 ${n[0] === n[n.length - 1] ? n[0] : n[0] + "~" + n[n.length - 1]}분±α`]; }
+    // 시간마다 바로 앞에 나온 기구(없으면 뒤의 기구)에 붙임. 레스팅·'~후'·'~이상 옆면'은 조리 시간이 아니라 뺌. '다시 같은 시간'이면 ×2 (피자 반 바퀴)
+    const out = new Map(); let lastEq = "";
+    lines.forEach((t) => {
+      const eqs = []; REC_EQ.forEach(([re, n]) => { const g = new RegExp(re.source, "g"); let m; while ((m = g.exec(t))) eqs.push({ i: m.index, n }); });
+      eqs.sort((x, y) => x.i - y.i);
+      let m; const g = new RegExp(REC_T.source, "g");
+      while ((m = g.exec(t))) {
+        const after = t.slice(m.index + m[0].length, m.index + m[0].length + 8), a = m[0].replace(/\s+/g, " ");
+        if (/^\s*(간|씩)?\s*(레스팅|후|이상)/.test(after)) continue;
+        const eq = (eqs.filter((e) => e.i < m.index).pop() || eqs[0] || {}).n || (/다시/.test(t) ? lastEq : "");
+        if (!eq) continue;
+        const cur = out.get(eq);
+        if (!cur) out.set(eq, { a, x: 1 }); else if (cur.a === a && /다시/.test(t.slice(0, m.index))) cur.x = 2;
+      }
+      if (eqs.length) lastEq = eqs[eqs.length - 1].n;
+    });
+    return [...out].map(([eq, v]) => `${eq} ${v.a}${v.x > 1 ? " ×2" : ""}`).slice(0, 3);
+  }
+  const recTimeHtml = (t) => esc(t).replace(/(\d+\s*[~∼]\s*\d+\s*(?:분|초)|\d+\s*분\s*\d+\s*초|\d+(?:\.\d+)?\s*분|\d+\s*초)((?:\s*[~∼]\s*\d+\s*(?:분|초))?)/g, "<b>$1$2</b>").replace(/(\d+\s*℃)/g, "<em>$1</em>");
+  function recTimeBlock(r) {
+    const lines = recTimeLines(r); if (!lines.length) return "";
+    const th = lines.map(recThick).filter(Boolean), rest = lines.filter((t) => !recThick(t));
+    return `<div class="rd-tm"><div class="rd-tm-h">조리 시간</div>
+      ${th.length ? `<div class="rd-th"><div class="rd-th-r rd-th-hd"><span>두께</span><span>옆면</span><span>레스팅</span><span>총</span></div>${th.map((x) => `<div class="rd-th-r"><span>${esc(x.cm)}</span><span>${esc(x.side)}</span><span>${esc(x.rest)}</span><b>${esc(x.total)}</b><small>굽기 ${esc(x.cook.replace(/\+/g, " + "))}</small></div>`).join("")}</div>` : ""}
+      ${rest.map((t) => { const eq = recEqOf(t); return `<div class="rd-tm-r">${eq ? `<i>${esc(eq)}</i>` : "<i class=\"none\"></i>"}<span>${recTimeHtml(t)}</span></div>`; }).join("")}
+    </div>`;
+  }
   function renderRec() {
     document.querySelectorAll("#recSeg [data-rk]").forEach((b) => b.setAttribute("aria-selected", b.dataset.rk === recKind));
     const kind = recKind, all = recList(kind).sort((a, b) => recOrd(a) - recOrd(b) || a.name.localeCompare(b.name));
@@ -2186,8 +2227,7 @@
     const hit = (r) => !q || [r.name, r.short, r.code, ...(r.ing || []).map((x) => x && x.n)].some((s) => recKey(s).includes(q));
     const cats = []; all.forEach((r) => { const c = recCatOf(kind, r); if (!cats.includes(c)) cats.push(c); });
     if (recCatSel && !cats.includes(recCatSel)) recCatSel = "";
-    const cnt = (c) => all.filter((r) => hit(r) && (!c || recCatOf(kind, r) === c)).length;
-    $("recCat").innerHTML = ["", ...cats].map((c) => `<button type="button" data-rc="${esc(c)}" aria-pressed="${c === recCatSel}">${c || "전체"}<span class="cnt">${cnt(c)}</span></button>`).join("");
+    /* 12/1 KM "상단 카테고리 카드 삭제": 분류 칩 없앰 → 목록은 분류 제목으로만 나눔 */
     recShown = all.filter((r) => hit(r) && (!recCatSel || recCatOf(kind, r) === recCatSel));
     const pics = recShown.filter((r) => recPic(kind, r)).length;
     $("recN").textContent = all.length ? `${kind === "line" ? "Line" : "Prep"} ${all.length}개` : "";
@@ -2195,11 +2235,11 @@
     if (!recShown.length) { $("recBody").innerHTML = `<div class="empty">'${esc($("recQ").value.trim())}'에 맞는 레시피가 없어요</div>`; return; }
     const card = (r) => {
       const i = recShown.indexOf(r), pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
-      const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : []; /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
+      const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : [], tms = recTimeSum(r); /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
       return `<button type="button" class="rc" data-ri="${i}">
         <span class="rc-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="" loading="lazy" decoding="async">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}${r.code ? `<span class="rc-code">${esc(recCode(r))}</span>` : ""}</span>
         <span class="rc-tx"><span class="rc-c2">${esc(recCode(r) || "·")}</span><span class="rc-t">${esc(t)}</span><span class="rc-e">${t !== r.name ? esc(r.name) : ""}</span>
-        <span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}</span>
+        <span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}${tms.map((m) => `<i class="tm">${esc(m)}</i>`).join("")}</span>
         <span class="rc-i">${ing.length ? esc(ing.slice(0, 4).map((x) => x.n).join(" · ")) + (ing.length > 4 ? ` <b>+${ing.length - 4}</b>` : "") : "재료 정보 없음"}</span></span>
       </button>`;
     };
@@ -2219,6 +2259,7 @@
       <div class="rd-ph ${kind}${pic ? "" : " none"}${Object.keys(recImg).length ? "" : " nopic"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="${esc(t)} 사진">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}
         <button type="submit" class="rd-x" value="x" aria-label="닫기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="rd-hd"><h3>${esc(t)}</h3>${t !== r.name ? `<p class="rd-e">${esc(r.name)}</p>` : ""}<div class="rd-tags">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</div></div>
+      ${recTimeBlock(r)}
       <div class="rd-list">${ing.length ? `<div class="rd-row rd-h"><span>재료 ${ing.length}</span>${hasW ? "<span>무게</span>" : ""}${hasV ? "<span>양</span>" : ""}</div>` + ing.map((x) => `<div class="rd-row"><span class="rd-n">${esc(x.n)}</span>${hasW ? `<span class="rd-w">${esc(String(x.w || "").trim() || "–")}</span>` : ""}${hasV ? `<span class="rd-v">${esc(String(x.v || "").trim() || "–")}</span>` : ""}</div>`).join("") : `<div class="empty">재료 정보가 없어요</div>`}</div>
     </form>`;
     dlg.querySelector(".rd-list").style.setProperty("--rd-cols", hasW && hasV ? "minmax(0,1fr) auto auto" : hasW || hasV ? "minmax(0,1fr) auto" : "1fr");
@@ -2229,7 +2270,6 @@
     recKind = b.dataset.rk; recCatSel = ""; try { localStorage.setItem("recKind", recKind); } catch (err) {}
     renderRec(); window.scrollTo(0, 0);
   });
-  $("recCat").addEventListener("click", (e) => { const b = e.target.closest("[data-rc]"); if (!b) return; recCatSel = b.dataset.rc === recCatSel ? "" : b.dataset.rc; renderRec(); });
   $("recQ").addEventListener("input", () => renderRec());
   $("recBody").addEventListener("click", (e) => { const b = e.target.closest(".rc[data-ri]"); if (b) recOpen(recShown[+b.dataset.ri]); });
   $("recBody").addEventListener("error", (e) => { const im = e.target; if (im && im.tagName === "IMG") { const ph = im.closest(".rc-ph"); if (ph) ph.classList.add("none"); im.remove(); } }, true);
@@ -5476,5 +5516,5 @@
       health: { bad: hl.filter((x) => x.s === "bad").map((x) => x.k), warn: hl.filter((x) => x.s === "warn").map((x) => x.k) },
     };
   }
-  window.__orderCalc = { lostRecipes, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
+  window.__orderCalc = { lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
 })();
