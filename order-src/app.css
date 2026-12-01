@@ -1471,3 +1471,12 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .rd-ph.nopic + .rd-hd { padding-top: 22px; padding-right: 64px; }
 .rd-h .rd-w, .rd-h .rd-v { color: var(--muted); font-weight: 800; } /* 머리글도 아래 값과 같은 쪽 맞춤 (무게 오른쪽 · 양 왼쪽) */
 .rd-h span.rd-v { text-align: left; }
+/* 포인트 (12/1 KM "레시피별로 포인트 · 두께나 길이든"): 카드엔 첫 치수 칩(자 모양), 자세히 보기엔 크기 줄(치수 굵게) + 주의 줄 */
+.rc-tags i.dm { background: var(--chick); color: var(--chick-ink); }
+.rc-tags i.dm::before { content: ""; display: inline-block; width: 10px; height: 6px; margin-right: 4px; vertical-align: 0; border: 1.5px solid currentColor; border-radius: 1.5px; box-sizing: border-box; opacity: .75; background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 3px) 0 0 / 100% 45% no-repeat; }
+.rd-pt { border-top: 1px solid var(--line); padding: 10px 20px 12px; }
+.rd-pt-r { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 10px; align-items: baseline; padding: 6px 0; font-size: 13px; line-height: 1.45; }
+.rd-pt-r + .rd-pt-r { border-top: 1px dashed var(--line); }
+.rd-pt-r i { font-style: normal; font-size: 11px; font-weight: 800; border-radius: 6px; padding: 2px 0; text-align: center; white-space: nowrap; background: var(--rose); color: var(--rose-ink); }
+.rd-pt-r.sz i { background: var(--chick); color: var(--chick-ink); }
+.rd-pt-r b { font-weight: 800; font-variant-numeric: tabular-nums; }

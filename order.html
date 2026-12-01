@@ -1491,6 +1491,15 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .rd-ph.nopic + .rd-hd { padding-top: 22px; padding-right: 64px; }
 .rd-h .rd-w, .rd-h .rd-v { color: var(--muted); font-weight: 800; } /* 머리글도 아래 값과 같은 쪽 맞춤 (무게 오른쪽 · 양 왼쪽) */
 .rd-h span.rd-v { text-align: left; }
+/* 포인트 (12/1 KM "레시피별로 포인트 · 두께나 길이든"): 카드엔 첫 치수 칩(자 모양), 자세히 보기엔 크기 줄(치수 굵게) + 주의 줄 */
+.rc-tags i.dm { background: var(--chick); color: var(--chick-ink); }
+.rc-tags i.dm::before { content: ""; display: inline-block; width: 10px; height: 6px; margin-right: 4px; vertical-align: 0; border: 1.5px solid currentColor; border-radius: 1.5px; box-sizing: border-box; opacity: .75; background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 3px) 0 0 / 100% 45% no-repeat; }
+.rd-pt { border-top: 1px solid var(--line); padding: 10px 20px 12px; }
+.rd-pt-r { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 10px; align-items: baseline; padding: 6px 0; font-size: 13px; line-height: 1.45; }
+.rd-pt-r + .rd-pt-r { border-top: 1px dashed var(--line); }
+.rd-pt-r i { font-style: normal; font-size: 11px; font-weight: 800; border-radius: 6px; padding: 2px 0; text-align: center; white-space: nowrap; background: var(--rose); color: var(--rose-ink); }
+.rd-pt-r.sz i { background: var(--chick); color: var(--chick-ink); }
+.rd-pt-r b { font-weight: 800; font-variant-numeric: tabular-nums; }
 
 </style>
 </head>
@@ -2498,6 +2507,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
 
   // ---------- 레시피 PDF 읽기 (pdf.js) ----------
+  const REC_SIZE_RE = /\d(?:\.\d+)?\s*(?:cm|mm|㎝|㎜)|두께|지름|길이|등분/i;
   const REC_TIME_RE = /\d\s*(분|초)(?![가-힣]*량)|\d+\s*sec\b/;
   async function parseRecipePdf(file) {
     const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
@@ -2545,6 +2555,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
           continue;
         }
         // 12/1 KM "라인 메뉴 시간 관련도": 재료표 밖(조리 순서·스테이크 두께표·주의)에서 '분·초'가 든 줄을 모아 둠 → 레시피 탭 '조리 시간'
+        // 12/1 KM "레시피별로 포인트 되는 부분 · 두께나 길이든": Critical Control Points 아래 줄(cur.ccp)과 조리 순서에서 두께·길이·크기가 든 줄(cur.size). 쪽 아래 법률 안내 글은 뺌
+        if (/Critical\s*Control\s*Points?/i.test(l.text)) { cur.ccpOn = true; continue; }
+        if (cur.ccpOn) { if (l.y > 80 && /[가-힣]/.test(l.text) && !/법률|무단|복제|배포|공개/.test(l.text)) (cur.ccp = cur.ccp || []).push(l.text.trim()); continue; }
+        if (!hdr && REC_SIZE_RE.test(l.text) && /[가-힣]/.test(l.text) && !/^\d[\d.]*\s*~\s*\d[\d.]*\s*cm\s/.test(l.text)) (cur.size = cur.size || []).push(l.text.trim());
         if (REC_TIME_RE.test(l.text) && (!hdr || /^\d+\s*\./.test(l.text))) { (cur.time = cur.time || []).push(l.text.trim()); if (!hdr) continue; }
         if (!hdr) continue;
         // 조리 순서 "1." 이 나오면 재료 끝 ("0.5 oz"는 재료라 첫 글자가 "숫자."만인 경우만)
@@ -2561,7 +2575,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       if (footCode) recipes.slice(before).forEach((r) => { r.code = footCode[1].replace(/\s/g, ""); });
     }
     recipes.forEach((r) => { const c = index.get(clean(r.name)); if (c) r.code = c; });
-    return recipes.filter((r) => r.name).map(({ seenHdr, ...r }) => r);
+    return recipes.filter((r) => r.name).map(({ seenHdr, ccpOn, ...r }) => r);
   }
 
   // ---------- 데이터 모음 ----------
@@ -4233,6 +4247,36 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       ${rest.map((t) => { const eq = recEqOf(t); return `<div class="rd-tm-r">${eq ? `<i>${esc(eq)}</i>` : "<i class=\"none\"></i>"}<span>${recTimeHtml(t)}</span></div>`; }).join("")}
     </div>`;
   }
+  // 포인트 (12/1 KM "레시피별로 포인트 되는 부분 · 두께나 길이든"): 크기 = 조리 순서에서 숫자 치수(0.5cm 두께 · 1cm*1cm 다이스 · 8등분)가 든 줄,
+  //  주의 = PDF Critical Control Points 줄(모든 메뉴에 붙는 '모든 재료가 잘 보이게 플레이팅'은 뺌). 새 PDF는 parseRecipePdf의 r.size·r.ccp, 11월 것은 시트 recipePoint
+  const REC_DIM = /(\d+(?:\.\d+)?\s*(?:cm|mm|㎝|㎜)(?:\s*[*x×]\s*\d+(?:\.\d+)?\s*(?:cm|mm|㎝|㎜))?|\d+\s*등분)/i;
+  const REC_PT_SKIP = /^모든 재료가 잘 보일 수 있도록 플레이팅\s*한다\.?$/;
+  const recPtClean = (t) => String(t).replace(/\(\s*\d+\s*[˚°]?\s*[F℉]\s*\)\s*˚?/g, "").replace(/˚/g, "").replace(/^\[?\s*\d+\s*\.(?!\d)\s*/, "").replace(/^\[(.*)\]$/, "$1").replace(/\s+/g, " ").trim();
+  function recPoints(r, kind) {
+    const st = (((db.recipePoint || {})[kind] || {})[recKey(r.name)]) || {};
+    const uniq = (a) => a.map(recPtClean).filter((t, i, x) => t && x.indexOf(t) === i);
+    const size = uniq(Array.isArray(r.size) ? r.size : st.s || []).filter((t) => REC_DIM.test(t));
+    const ccp = uniq(Array.isArray(r.ccp) ? r.ccp : st.c || []).filter((t) => !REC_PT_SKIP.test(t) && !size.includes(t));
+    return { size, ccp };
+  }
+  function recDimChip(r, kind) { /* 카드 칩: 두께·다이스·간격·크기·길이가 붙은 치수, 가로×세로, N등분 중 첫 것 ('밑동 0.3cm 제거'·'지름 5cm 이상' 같은 조건 치수는 안 씀) */
+    for (const t of recPoints(r, kind).size) {
+      const g = new RegExp(REC_DIM.source, "gi"); let m;
+      while ((m = g.exec(t))) {
+        const after = t.slice(m.index + m[0].length).trim(), w = (/^(?:의\s*)?(두께|다이스|간격|크기|길이|사이즈)/.exec(after) || [])[1] || "";
+        if (w || /[*x×]|등분/.test(m[0])) return (m[0].replace(/\s*[*x×]\s*/g, "×").replace(/\s+/g, "") + (w ? " " + w : "")).trim();
+      }
+    }
+    return "";
+  }
+  const recDimHtml = (t) => esc(t).replace(new RegExp(REC_DIM.source, "gi"), (x) => `<b>${x.replace(/\s*[*x×]\s*/g, "×")}</b>`);
+  function recPointBlock(r, kind) {
+    const { size, ccp } = recPoints(r, kind); if (!size.length && !ccp.length) return "";
+    return `<div class="rd-pt"><div class="rd-tm-h">포인트</div>
+      ${size.map((t) => `<div class="rd-pt-r sz"><i>크기</i><span>${recDimHtml(t)}</span></div>`).join("")}
+      ${ccp.map((t) => `<div class="rd-pt-r"><i>주의</i><span>${recDimHtml(t)}</span></div>`).join("")}
+    </div>`;
+  }
   function renderRec() {
     document.querySelectorAll("#recSeg [data-rk]").forEach((b) => b.setAttribute("aria-selected", b.dataset.rk === recKind));
     const kind = recKind, all = recList(kind).sort((a, b) => recOrd(a) - recOrd(b) || a.name.localeCompare(b.name));
@@ -4248,11 +4292,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (!recShown.length) { $("recBody").innerHTML = `<div class="empty">'${esc($("recQ").value.trim())}'에 맞는 레시피가 없어요</div>`; return; }
     const card = (r) => {
       const i = recShown.indexOf(r), pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
-      const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : [], tms = recTimeSum(r); /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
+      const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : [], tms = recTimeSum(r), dim = recDimChip(r, kind); /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
       return `<button type="button" class="rc" data-ri="${i}">
         <span class="rc-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="" loading="lazy" decoding="async">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}${r.code ? `<span class="rc-code">${esc(recCode(r))}</span>` : ""}</span>
         <span class="rc-tx"><span class="rc-c2">${esc(recCode(r) || "·")}</span><span class="rc-t">${esc(t)}</span><span class="rc-e">${t !== r.name ? esc(r.name) : ""}</span>
-        <span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}${tms.map((m) => `<i class="tm">${esc(m)}</i>`).join("")}</span>
+        <span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}${tms.map((m) => `<i class="tm">${esc(m)}</i>`).join("")}${dim ? `<i class="dm">${esc(dim)}</i>` : ""}</span>
         <span class="rc-i">${ing.length ? esc(ing.slice(0, 4).map((x) => x.n).join(" · ")) + (ing.length > 4 ? ` <b>+${ing.length - 4}</b>` : "") : "재료 정보 없음"}</span></span>
       </button>`;
     };
@@ -4272,6 +4316,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       <div class="rd-ph ${kind}${pic ? "" : " none"}${Object.keys(recImg).length ? "" : " nopic"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="${esc(t)} 사진">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}
         <button type="submit" class="rd-x" value="x" aria-label="닫기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="rd-hd"><h3>${esc(t)}</h3>${t !== r.name ? `<p class="rd-e">${esc(r.name)}</p>` : ""}<div class="rd-tags">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</div></div>
+      ${recPointBlock(r, kind)}
       ${recTimeBlock(r)}
       <div class="rd-list">${ing.length ? `<div class="rd-row rd-h"><span>재료 ${ing.length}</span>${hasW ? "<span class=\"rd-w\">무게</span>" : ""}${hasV ? "<span class=\"rd-v\">양</span>" : ""}</div>` + ing.map((x) => `<div class="rd-row"><span class="rd-n">${esc(x.n)}</span>${hasW ? `<span class="rd-w">${esc(String(x.w || "").trim())}</span>` : ""}${hasV ? `<span class="rd-v">${esc(String(x.v || "").trim())}</span>` : ""}</div>`).join("") : `<div class="empty">재료 정보가 없어요</div>`}</div>
     </form>`;
