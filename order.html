@@ -2442,7 +2442,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const months = () => [...new Set(Object.keys(db).filter((k) => /^(month|ledgerMis)\.\d{4}-\d\d$/.test(k)).map((k) => k.slice(k.indexOf(".") + 1)))].sort();
   // 12/1 KM "GW 상황판은 너 스스로 계속 데이터를 수집해야 해": 수불현황을 KM이 올리지 않아도 매장 PC가 MIS 5.비교수불부(월)에서 읽은 것(ledgerMis.YYYY-MM, 재고실사출고수량)을 씀.
   //  KM이 올린 파일(month.YYYY-MM.ledger)이 있으면 그것이 먼저
-  const mget = (m) => { const o = db["month." + m] || {}, lm = db["ledgerMis." + m]; return !o.ledger && lm && Array.isArray(lm.rows) && lm.rows.length ? { ...o, ledger: { file: "MIS 비교수불부(월) 자동", at: lm.at, src: "mis", rows: lm.rows.map((r) => ({ name: r.name, usage: r.usage, code: r.code || "", group: "", unit: r.unit || "", spec: r.spec || "" })) } } : o; };
+  const mget = (m) => { const o = db["month." + m] || {}, lm = db["ledgerMis." + m]; return !o.ledger && lm && lm.ok !== false && Array.isArray(lm.rows) && lm.rows.length ? { ...o, ledger: { file: "MIS 비교수불부(월) 자동", at: lm.at, src: "mis", rows: lm.rows.map((r) => ({ name: r.name, usage: r.usage, code: r.code || "", group: "", unit: r.unit || "", spec: r.spec || "" })) } } : o; };
   // 날짜별 메뉴 판매의 소계 줄 빼기 (11/13): MIS 메뉴별 매출현황에는 중분류마다 "[스테이크] 스테이크"처럼 이름이 중분류와 같은 소계 줄이 섞여 옴.
   //  이 줄이 엉뚱한 레시피에 붙어(Soup → 머시룸 수프, 파스타 → 포 갈릭 스테이크 파스타 …) 10월만 9,800개를 더 셌음. 같은 중분류에 다른 메뉴가 있을 때만 소계로 봄(메뉴가 하나뿐인 중분류는 그대로)
   // 11/18 새 POS: 메뉴명 칸이 있는데 소분류(Soup·Salad 같은 분류)를 메뉴로 읽은 날(11/16~17)은 없는 날로 봄(11/16은 머리글 기록 전에 받아 머리글 없음 = 새 POS 첫날) — 분류 이름이 비슷한 레시피에 붙어 사용량을 흔듦. 시트 값은 지우지 않음(PC가 다시 받아 덮어씀)

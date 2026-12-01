@@ -1042,7 +1042,11 @@
           else {
             const rows = (L.raw(g) || []).map((r) => ({ name: txt(r[cName.field]), code: cCode ? txt(r[cCode.field]) : "", spec: cSpec ? txt(r[cSpec.field]) : "", unit: cUnit ? txt(r[cUnit.field]) : "", usage: num(r[cUse.field]), theo: cTheo ? num(r[cTheo.field]) : null })).filter((r) => r.name && r.usage != null);
             S.read = { n: rows.length, cols: [cCode, cName, cSpec, cUnit, cUse, cTheo].map((c) => (c ? `${c.field}=${title(c)}` : "")) };
-            if (rows.length) { saved = { at: Date.now(), ym, src: "MIS " + label + " (자동)", url: S.url, cols: S.read.cols, rows }; }
+            // 마감 확인: 매장 요약 줄의 재고실사 출고금액 ÷ 이론기준 출고금액 (10월 1.01). 실사를 아직 안 넣은 달은 크게 벗어남 → ok:false 면 앱이 안 씀
+            const mrow = gM ? (L.raw(gM) || []).find((r) => /수원/.test(String(r.NM_STORE || ""))) || (L.raw(gM) || [])[0] : null;
+            const amtS = mrow ? num(mrow.OUT_AMT_S) : null, amtT = mrow ? num(mrow.OUT_AMT_T) : null, ratio = amtS != null && amtT ? Math.round((amtS / amtT) * 1000) / 1000 : null;
+            const conf = cCode ? (L.raw(g) || []).filter((r) => /확인|완료|Y/.test(String(r.NM_CONFIRM || ""))).length : 0;
+            if (rows.length) { saved = { at: Date.now(), ym, src: "MIS " + label + " (자동)", url: S.url, cols: S.read.cols, ratio, confirmed: conf, ok: ratio != null && ratio >= 0.6 && ratio <= 1.6, rows }; }
             else S.err = S.err || "읽은 줄 0";
           }
         }
