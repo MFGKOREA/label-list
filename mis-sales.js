@@ -1009,7 +1009,17 @@
             S.checks = [...d.querySelectorAll("input[type=checkbox], input[type=radio]")].slice(0, 12).map((i) => `${i.id || i.name}=${i.checked ? "on" : "off"}:${((i.closest("label") || {}).textContent || (i.nextSibling && i.nextSibling.textContent) || (i.parentElement && i.parentElement.textContent) || "").replace(/\s+/g, " ").trim().slice(0, 30)}`);
             S.links = tr ? [...tr.querySelectorAll("a, [onclick], span[class]")].slice(0, 8).map((x) => `${x.tagName}.${x.className || ""}${x.getAttribute("onclick") ? " onclick=" + x.getAttribute("onclick").replace(/\d{4,}/g, "#").slice(0, 120) : ""}${x.getAttribute("href") ? " href=" + String(x.getAttribute("href")).replace(/\d{4,}/g, "#").slice(0, 120) : ""}`) : [];
           } catch (e) { S.code = ["읽기 실패: " + String(e && e.message || e).slice(0, 80)]; }
-          const link = tr && tr.querySelector("a, [onclick]");
+          // 12/1 네 번째: 화면 코드에 $('#tt').tabs({ onSelect }) — 품목 표는 아래 탭에 있고, 그 탭을 고르면 품목을 불러옴(ajax → dataGrid2 loadData) → 품목 표가 든 탭을 고름
+          try {
+            const tt = [...d.querySelectorAll(".easyui-tabs, .tabs-container, #tt")].find((x) => $(x).data("tabs"));
+            if (tt) {
+              const tabs = $(tt).tabs("tabs") || [], titles = tabs.map((t) => { try { return String($(t).panel("options").title || "").replace(/<[^>]+>/g, "").trim(); } catch (e) { return ""; } });
+              S.tabs = titles; let ti = tabs.findIndex((t) => { try { return !!t[0].querySelector("#" + (gD.id || "dataGrid2")); } catch (e) { return false; } });
+              if (ti < 0) ti = titles.findIndex((x) => /품목|상세|Item/i.test(x));
+              if (ti >= 0) { const prev4 = L.refs(); try { $(tt).tabs("select", ti); } catch (e) {} if ($(tt).tabs("getSelected") && !(L.raw(gD) || []).length) { const o4 = $(tt).tabs("options"); try { if (typeof o4.onSelect === "function") o4.onSelect.call(tt, titles[ti], ti); } catch (e) {} } got2 = await L.awaitLoad(prev4, T.q); await L.idle(T.q); S.tabPick = `${titles[ti] || ti}번 탭 → ${(L.raw(gD) || []).length ? "품목 " + (L.raw(gD) || []).length + "줄" : "안 채워짐"}`; }
+            } else S.tabs = "탭 없음";
+          } catch (e) { S.tabPick = "탭 고르기 실패: " + String(e && e.message || e).slice(0, 80); }
+          const link = !(L.raw(gD) || []).length && tr && tr.querySelector("a, [onclick]");
           if (link) { press(R, link); got2 = await L.awaitLoad(prev2, 8000); await L.idle(T.q); S.linkClick = (L.raw(gD) || []).length ? "링크로 채워짐" : "링크 눌러도 안 채워짐"; }
           if (cell && !(L.raw(gD) || []).length) {
             press(R, cell); got2 = await L.awaitLoad(prev2, 8000); await L.idle(T.q);
