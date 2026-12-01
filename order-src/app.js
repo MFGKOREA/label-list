@@ -658,6 +658,16 @@
   const isRain = (x) => !!x && (num(x.pop) >= 60 || num(x.rain) >= 1); // 강수확률 60% 이상이거나 그날 비·눈
   const isCold = (x) => !!x && isFinite(num(x.hi)) && num(x.hi) <= 12; // 최고기온 12도 이하
   const evDay = (d) => ((db.events || {}).days || {})[d] || null;
+  // ---------- 가족 행사 · 웰컴 만다린 샐러드 (12/1 KM "가족단위로 오는 행사가 있으면 웰컴 만다린샐러드 쿠폰을 많이 써서 같은 매출에서도 만다린샐러드가 많이 나가더라") ----------
+  //  자료(메뉴 판매 10/17~11/30): 노부영 페스타(11/14·15) 웰컴 만다린 샐러드 36개 = Gross 100만원당 1.46개 ↔ 행사 없는 주말 12일 93개 = 0.55개 (2.7배). 일반 만다린 샐러드는 3·2개로 그대로
+  //  가족 행사 = 행사 이름에 아래 낱말이 있으면. KM이 Forecast 화면의 행사 줄을 눌러 켜고 끔 (settings.famEv[행사 이름] = 1 / 0)
+  const FAM_RE = /키즈|아동|어린이|유아|베이비|육아|맘|가족|패밀리|노부영|그림책|동화책|장난감|완구|출산|임신|태교/;
+  const WELCOME_RE = /웰컴/;
+  const famName = (n) => String(n || "").replace(/&#0*(\d+);/g, (m, c) => String.fromCharCode(+c)).replace(/&amp;/g, "&"); /* 행사 이름의 &#038;·&#8216; 등을 글자로 */
+  const famOn = (n) => { const o = ((db.settings || {}).famEv || {})[famName(n)]; return o === 1 || o === 0 ? o === 1 : FAM_RE.test(famName(n)); };
+  const famDay = (d) => { const e = evDay(d); return !!(e && num(e.n) > 0 && (e.names || []).some(famOn)); };
+  /* 기간 [from, to)의 가족 행사일 Gross 합. left = 첫날 남은 몫 */
+  const famSum = (from, to, act, left) => { let s = 0; for (let d = from; d < to; d = addDays(d, 1)) if (famDay(d)) s += (d === from && left != null ? left : 1) * dayGross(d, act).v; return s; };
   function wxK() {
     const s = (db.settings || {}).wxK || {}, k = (v, d, lo, hi) => (isFinite(num(v)) ? Math.min(hi == null ? 1.3 : hi, Math.max(lo == null ? 0.6 : lo, num(v))) : d);
     return { rain: k(s.rain, 0.9), cold: k(s.cold, 0.95), evDef: k(s.evDef, 1.02, 1, 1.08), evAtt: k(s.evAtt, 0.10, 0, 0.2), evMax: k(s.evMax, 1.12, 1, 1.2) };
@@ -1264,6 +1274,41 @@
       });
     })();
 
+    // 가족 행사 웰컴 샐러드 (위 FAM_RE): 메뉴 판매가 있는 날 전부로 (행사가 드물어 28일로는 모자람)
+    //  평소 = 가족 행사가 아닌 날의 웰컴 쿠폰 메뉴 수 ÷ Gross (주말·평일 따로). 넘침 = 가족 행사일 (실제 − 평소 × 그날 Gross) 합 ÷ 그날들 Gross
+    //  앞으로의 가족 행사일에 더할 양 delta = 넘침 × n/(n+1) (n = 가족 행사일 수, 한 번 본 것은 덜 믿음). 1개 = 지금 레시피(웰컴 쿠폰 메뉴 최근 28일 판매로 가중)
+    //  지난 가족 행사일의 넘침은 평소 비율(rollOf·주말 배수)에서 뺌 (keep). 실제 사용량(menuUseOn)은 그대로
+    const famX = (() => {
+      const fc = db.forecast || {}, out = { delta: 0, raw: 0, n: 0, base: {}, per: new Map(), prep: new Map(), keep: new Map(), days: [] };
+      const acc = { we: [0, 0, 0], wd: [0, 0, 0] }, fam = [], from28 = addDays(TODAY, -28); let nq = 0; /* acc: [웰컴 수, Gross, 날 수] */
+      Object.keys(db).filter((k) => /^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(8) < TODAY && Array.isArray((db[k] || {}).rows)).sort().forEach((k) => {
+        const d = k.slice(8), G = num((fc[d] || {}).act); if (!(G > 0)) return;
+        let W = 0;
+        dayRowsOf(k).forEach((r) => {
+          if (!WELCOME_RE.test(r.m || "")) return;
+          if (COUPON.test(r.c || "") && !(mapCfg.menu || {})[r.m]) return;
+          const z = resolveMenu(r.m, r.c); if (!z || z.skip || !z.recipe) return;
+          const q = num(r.q) * (z.mult || 1); W += q;
+          if (d >= from28) { const pm = perMenu(z.recipe); nq += q; pm.acc.forEach((v, kk) => { if (v) out.per.set(kk, (out.per.get(kk) || 0) + q * v); }); pm.prepAcc.forEach((v, kk) => { if (v) out.prep.set(kk, (out.prep.get(kk) || 0) + q * v); }); }
+        });
+        const t = isWE(d) ? "we" : "wd";
+        if (famDay(d)) fam.push({ d, G, W, t }); else { acc[t][0] += W; acc[t][1] += G; acc[t][2]++; }
+      });
+      if (nq > 0) { out.per.forEach((v, k) => out.per.set(k, v / nq)); out.prep.forEach((v, k) => out.prep.set(k, v / nq)); } else { out.per.clear(); out.prep.clear(); }
+      ["we", "wd"].forEach((t) => { out.base[t] = acc[t][2] >= 4 && acc[t][1] > 0 ? acc[t][0] / acc[t][1] : null; });
+      let ex = 0, gf = 0;
+      fam.forEach((f) => {
+        const b = out.base[f.t]; if (b == null) return;
+        const e = f.G * b; ex += f.W - e; gf += f.G; out.n++;
+        if (f.W > e && f.W > 0) out.keep.set(f.d, e / f.W);
+        out.days.push({ d: f.d, W: f.W, exp: Math.round(e * 10) / 10 });
+      });
+      out.raw = gf > 0 ? ex / (gf / 1e6) : 0;
+      out.delta = out.per.size && out.raw > 0 ? out.raw * out.n / (out.n + 1) : 0;
+      return out;
+    })();
+    const famKeep = (d, r) => (WELCOME_RE.test(r.m || "") && famX.keep.get(d)) || 1;
+
     // 주말 배수 (날짜별 메뉴 판매로): MIS에서 불러온 menuDay.날짜(최근 4주) → 레시피마다 주말·평일 Gross 100만원당 판매
     //  → 품목마다 (주말 100만원당 사용) ÷ (평일 100만원당 사용). 플래터·브런치처럼 주말에 몰리는 메뉴의 재료가 다 같이 올라감
     //  주말 2일·평일 3일 이상 있을 때만. 날이 적으면 1 쪽으로 당김 (주말 일수 n ÷ (n+2)), 0.8~2.0
@@ -1278,7 +1323,7 @@
       ds.forEach((d) => dayRowsOf("menuDay." + d).forEach((r) => {
         if (COUPON.test(r.c) && !mapCfg.menu[r.m]) return;
         const x = resolveMenu(r.m, r.c); if (!x || x.skip || !x.recipe) return;
-        const e = q.get(x.recipe.name) || { recipe: x.recipe, w: 0, d: 0 }; e[isWE(d) ? "w" : "d"] += num(r.q) * (x.mult || 1); q.set(x.recipe.name, e);
+        const e = q.get(x.recipe.name) || { recipe: x.recipe, w: 0, d: 0 }; e[isWE(d) ? "w" : "d"] += num(r.q) * (x.mult || 1) * famKeep(d, r); q.set(x.recipe.name, e);
       }));
       const uW = new Map(), uD = new Map(), add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
       // 커팅비프(부채살 반쪽)처럼 프랩 부족분을 품목으로 채우는 경우: 그 프랩 사용량을 그 품목 몫으로 (prepCfg.shortOf)
@@ -1314,7 +1359,7 @@
         dayRowsOf("menuDay." + d).forEach((r) => {
           if (COUPON.test(r.c || "") && !(mapCfg.menu || {})[r.m]) return;
           const z = resolveMenu(r.m, r.c); if (!z || z.skip || !z.recipe) return;
-          const q = num(r.q) * (z.mult || 1) * (late ? lateMul(z.recipe.name) : 1), gone = skipGone && goneRec.has(z.recipe.name), c = r.c || "";
+          const q = num(r.q) * (z.mult || 1) * (late ? lateMul(z.recipe.name) : 1) * famKeep(d, r), gone = skipGone && goneRec.has(z.recipe.name), c = r.c || "";
           cAll.set(c, (cAll.get(c) || 0) + q); if (gone) return; /* 11/28: 삭제 메뉴가 팔리던 날의 판매는 앞으로의 사용량이 아님 */
           cRem.set(c, (cRem.get(c) || 0) + q); rows.push({ z, q, c });
         });
@@ -1396,6 +1441,7 @@
       // 11/29: 메뉴가 바뀌었으면 '메뉴 변화 몫' = 수불(A)이 쓴 달들의 레시피 사용 ↔ 바뀐 뒤 판매의 레시피 사용 차이. 크면 A 비중 상한이 낮아지고(reconcileAB) A와 3배 달라도 B를 씀
       if (rollPost && it.theoA > 0) { const pv = rollPost.get(it.key) || 0; it.newShare = Math.max(it.newShare, Math.min(1, Math.abs(pv - it.theoA) / Math.max(pv, it.theoA))); }
       it.loss = it.noLoss ? 1 : lossOf(it.key);
+      it.famU = famX.delta > 0 ? famX.delta * (famX.per.get(it.key) || 0) * it.loss : 0; /* 가족 행사일 Gross 100만원당 더 쓰는 양 (웰컴 샐러드 넘침 × 1개 레시피 × 로스) */
       it.weKm = weMenu.has(it.key) ? weMenu.get(it.key) : null; // { we, wd }
       const aLast = lastB && lastB.actual && lastB.actual.get(it.key);
       // B 한 줄기(roll = 최근 28영업일 날짜별 판매, A = 견줄 A. A를 안 주면 A와 견주는 검사는 건너뜀). 순서·기준은 예전 그대로:
@@ -1492,7 +1538,7 @@
     const liveLine = line.filter((r) => !goneRec.has(r.name)), livePrepNames = new Set(), gonePrepNames = new Set();
     line.forEach((r) => { let pm; try { pm = perMenu(r); } catch (e) { return; } pm.prepAcc.forEach((v, k) => { if (v > 0) (goneRec.has(r.name) ? gonePrepNames : livePrepNames).add(k.replace(/\|ea$/, "")); }); });
     const goneNames = [...goneRec.keys()], livePrep = prep.filter((r) => livePrepNames.has(r.name) || !(gonePrepNames.has(r.name) || goneNames.some((g) => r.name.startsWith(g + "_")))); /* 이름이 '삭제 메뉴_…'인 프랩(재료 연결이 끊겨 prepAcc에 안 잡히는 것)도 뺌 */
-    cache = { rollPost, items, line, prep, liveLine, livePrep, prepSheet, monthRows, withA, withB, blend, goneRec, resolveMenu, resolveIng, ingCands, perMenu, directRaw, mapCfg, shares, pairTbG, yieldOf, salesOf, prepToRaw };
+    cache = { famX, rollPost, items, line, prep, liveLine, livePrep, prepSheet, monthRows, withA, withB, blend, goneRec, resolveMenu, resolveIng, ingCands, perMenu, directRaw, mapCfg, shares, pairTbG, yieldOf, salesOf, prepToRaw };
     applyScores(cache);
     return cache;
   }
@@ -1527,7 +1573,7 @@
     const g = sumGross(today, end, false), nEff = effDays(today, end);
     const covered = [];
     for (let d = deliv; d < nextDeliv; d = addDays(d, 1)) covered.push(DOW[dow(d)]);
-    return { today, deliv, nextDeliv, end, days, nEff, gross: g.s, est: g.est, covered, wkGross: wkGross(deliv, end), weGross: weSum(today, end, false), fcVar: fcVar(today, end, false) };
+    return { today, deliv, nextDeliv, end, days, nEff, gross: g.s, est: g.est, covered, wkGross: wkGross(deliv, end), weGross: weSum(today, end, false), famGross: famSum(today, end, false), fcVar: fcVar(today, end, false) };
   }
   // 주말 여유분: 입고 뒤 토·일 매출(이 발주가 맡는 주말)에 KM이 정한 비율만큼 사용량을 더 잡음 (settings.weekendPlus, 기본 25%)
   const wkGross = (from, toExcl) => { let s = 0; for (let d = from; d < toExcl; d = addDays(d, 1)) if (dow(d) === 0 || dow(d) === 6) s += dayGross(d, false).v; return s; };
@@ -1587,13 +1633,13 @@
     if (t) {
       const end = addDays(w.end, t), g = sumGross(today, end, false);
       // 주말 여유분은 이 발주분을 쓸 수 있는 날(입고 다음 날)부터: 목요일 발주 해동 품목은 토요일을 수요일 발주가 맡으니 토요일 이중 계산 방지
-      w = { ...w, end, days: w.days + t, gross: g.s, est: g.est, nEff: effDays(today, end), wkGross: wkGross(addDays(w.deliv, t), end), weGross: weSum(today, end, false), fcVar: fcVar(today, end, false) }; // weGross: 늘어난 기간(토요일 등)의 주말 몫도 다시 셈 (11/11, 예전엔 해동 품목의 토요일을 평일 비율로 봄)
+      w = { ...w, end, days: w.days + t, gross: g.s, est: g.est, nEff: effDays(today, end), wkGross: wkGross(addDays(w.deliv, t), end), weGross: weSum(today, end, false), famGross: famSum(today, end, false), fcVar: fcVar(today, end, false) }; // weGross: 늘어난 기간(토요일 등)의 주말 몫도 다시 셈 (11/11, 예전엔 해동 품목의 토요일을 평일 비율로 봄)
     }
     // 입고 뒤 구간(11/11): 이번 발주분을 쓸 수 있는 첫날(입고일, 해동 품목은 그 다음 날)부터 기간 끝까지. calc가 "입고 전 부족분은 이번 발주로 못 메움"을 셈할 때 씀
     const from = addDays(w.deliv, t);
     if (from > today && from < w.end) {
       const g = sumGross(from, w.end, false);
-      w = { ...w, post: { today: from, end: w.end, days: Math.round((parseISO(w.end) - parseISO(from)) / 864e5), gross: g.s, est: g.est, nEff: effDays(from, w.end), wkGross: w.wkGross, weGross: weSum(from, w.end, false), fcVar: fcVar(from, w.end, false) } };
+      w = { ...w, post: { today: from, end: w.end, days: Math.round((parseISO(w.end) - parseISO(from)) / 864e5), gross: g.s, est: g.est, nEff: effDays(from, w.end), wkGross: w.wkGross, weGross: weSum(from, w.end, false), famGross: famSum(from, w.end, false), fcVar: fcVar(from, w.end, false) } };
     }
     return w;
   }
@@ -1605,7 +1651,7 @@
     const deliv = deliveryOf(it, o1), nextDeliv = deliveryOf(it, o2);
     const days = Math.round((parseISO(nextDeliv) - parseISO(today)) / 864e5);
     const g = sumGross(today, nextDeliv, false);
-    return { today, deliv, nextDeliv, end: nextDeliv, days, nEff: effDays(today, nextDeliv), gross: g.s, est: g.est, covered: [], orderDay: o1, canOrder: o1 === today, wkGross: wkGross(deliv, nextDeliv), weGross: weSum(today, nextDeliv, false), fcVar: fcVar(today, nextDeliv, false) };
+    return { today, deliv, nextDeliv, end: nextDeliv, days, nEff: effDays(today, nextDeliv), gross: g.s, est: g.est, covered: [], orderDay: o1, canOrder: o1 === today, wkGross: wkGross(deliv, nextDeliv), weGross: weSum(today, nextDeliv, false), famGross: famSum(today, nextDeliv, false), fcVar: fcVar(today, nextDeliv, false) };
   }
 
   // ---------- C: 최종 발주량 ----------
@@ -1648,6 +1694,8 @@
     const rr = RR_W > 0 && !it.recipeOnly ? recentRate(it) : null;
     if (rr != null && g100 > 0) use = (1 - RR_W) * use + RR_W * rr * g100;
     use *= it.useK * weMix(it, win);
+    const famAdd = it.famU > 0 && win.famGross > 0 ? it.famU * it.useK * win.famGross / 1e6 : 0; /* 12/1 가족 행사일 웰컴 만다린 샐러드 넘침 */
+    use += famAdd;
     const spread = useA != null && useB != null && !it.recipeOnly ? Math.abs(useA - useB) / Math.max(useA, useB) : null;
     // F: 안전재고 = 1.65 × 상대오차 × 사용량 ÷ √일수 (하루 오차 표준편차 × √일수와 같음)
     //  상대오차 = 사용량 계산 오차와 Forecast 오차를 같이 (86 위험 범위와 같은 기준). 일수는 매출이 몰린 만큼 줄여 셈
@@ -1699,7 +1747,7 @@
     const flags = [];
     if (blended.conflict) flags.push("불일치");
     if (!rounded.covered) flags.push("단위");
-    return { use, useAvg, useA, useB, wA, spread, ss, sd, need, short, packs, orderQty, batch: ba, wkPlus, fcRel, sigma, short0, usePre, usePost, ssPost, needPost, preShort, cut, flags, balance: windowBal };
+    return { use, useAvg, useA, useB, wA, spread, ss, sd, need, short, packs, orderQty, batch: ba, wkPlus, fcRel, sigma, short0, usePre, usePost, ssPost, needPost, preShort, cut, flags, balance: windowBal, famAdd };
   }
 
   // ---------- 프랩 배치 계획 ----------
@@ -2583,7 +2631,7 @@
     const left = leftOf(hh, x);
     const gross = left * dayGross(x, true).v + sumGross(addDays(x, 1), d, true).s;
     const weGross = (isWE(x) ? left * dayGross(x, true).v : 0) + weSum(addDays(x, 1), d, true);
-    const c = calc(it, { ...orderWindow(x), days: Math.max(1, k - 1 + left), gross, weGross, fcVar: fcVar(x, d, true, left) }, 0, 0);
+    const c = calc(it, { ...orderWindow(x), days: Math.max(1, k - 1 + left), gross, weGross, famGross: famSum(x, d, true, left), fcVar: fcVar(x, d, true, left) }, 0, 0);
     if (c.none) return null;
     // 날짜순 계산용(seqStock): 날마다 매출 비중(센 날은 남은 영업 몫만)과 입고 목록
     const days = [{ d: x, w: left * dayGross(x, true).v }]; for (let y = addDays(x, 1); y < d; y = addDays(y, 1)) days.push({ d: y, w: dayGross(y, true).v });
@@ -2753,7 +2801,7 @@
       const lx = logOn(it, x), lt = logOn(it, TODAY), left = leftOf(lx ? hourOf(lx.t) : 10, x), doneT = 1 - leftOf(lt ? hourOf(lt.t) : 10, TODAY);
       const gross = left * dayGross(x, true).v + sumGross(addDays(x, 1), TODAY, true).s + doneT * dayGross(TODAY, true).v;
       const weGross = (isWE(x) ? left * dayGross(x, true).v : 0) + weSum(addDays(x, 1), TODAY, true) + (isWE(TODAY) ? doneT * dayGross(TODAY, true).v : 0);
-      const c = calc(it, { ...orderWindow(x), days: Math.max(0.5, k - 1 + left + doneT), gross, weGross, fcVar: fcVar(x, TODAY, true, left) }, 0, 0);
+      const c = calc(it, { ...orderWindow(x), days: Math.max(0.5, k - 1 + left + doneT), gross, weGross, famGross: famSum(x, TODAY, true, left) + (famDay(TODAY) ? doneT * dayGross(TODAY, true).v : 0), fcVar: fcVar(x, TODAY, true, left) }, 0, 0);
       if (c.none) break;
       const ex = stockOf(it, r) + arr - c.use - stockOf(it, v);
       if (c.use < 0.5 * step && ex >= 0.6 * step) {
@@ -2916,7 +2964,7 @@
     const lastLine = (() => { if (!it.foh) return ""; const h = (it.codes || [it.code]).flatMap((c) => fohHist(c)).sort((a, b) => (a.d < b.d ? 1 : -1)); if (!h.length) return ""; const n4 = h.filter((x) => x.d >= addDays(TODAY, -28)).length;
       return `<div class="c-last"><span>지난번</span><b>${mmdd(h[0].d)}(${DOW[dow(h[0].d)]})</b><b>${r1(h[0].q)}${esc(ou)}</b><span>4주 ${n4}번</span></div>`; })();
     d.innerHTML = top + lastLine +
-      `<div class="c-bot"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${estGap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${balGap ? `<span class="boxnote" title="시작재고+입고−사용−로스가 기말−미충족과 맞지 않습니다">수지</span>` : ""}${unitGap ? `<span class="boxnote" title="묶음 올림이 리드타임 사용량과 안전재고를 못 덮습니다">단위</span>` : ""}${it.packN ? `<span class="boxnote">재고는 ${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}으로<br>1${it.boxLabel === "PK" ? "박스" : esc(it.pk.order || unit)} = ${it.packN}${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}</span>` : it.box ? `<span class="boxnote">재고는 박스로<br>1박스 = ${it.box}${esc(unit === "PK" ? "팩" : unit)}</span>` : `<span>${esc(it.unit || unit)}</span>`}${incHtml(it, TODAY, unit)}<span class="incnote wipnote"${wipTxt() ? "" : " hidden"}>${wipTxt()}</span><span class="boxnote cutnote"${cutTxt() ? "" : " hidden"}>${esc(cutTxt())}</span>${vc.days && vc.note ? `<span class="boxnote">${esc(vc.note)}</span>` : ""}${it.thaw ? `<span class="boxnote">해동 ${it.thaw}일</span>` : ""}${it.useK !== 1 ? `<span class="boxnote">반영 ${it.useK > 1 ? "+" : ""}${Math.round((it.useK - 1) * 100)}%</span>` : ""}${showSold ? '<button type="button" class="soldbtn" aria-pressed="false">품절 기록</button>' : ""}</span>` +
+      `<div class="c-bot"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${estGap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${balGap ? `<span class="boxnote" title="시작재고+입고−사용−로스가 기말−미충족과 맞지 않습니다">수지</span>` : ""}${unitGap ? `<span class="boxnote" title="묶음 올림이 리드타임 사용량과 안전재고를 못 덮습니다">단위</span>` : ""}${it.packN ? `<span class="boxnote">재고는 ${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}으로<br>1${it.boxLabel === "PK" ? "박스" : esc(it.pk.order || unit)} = ${it.packN}${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}</span>` : it.box ? `<span class="boxnote">재고는 박스로<br>1박스 = ${it.box}${esc(unit === "PK" ? "팩" : unit)}</span>` : `<span>${esc(it.unit || unit)}</span>`}${incHtml(it, TODAY, unit)}${c0 && !c0.none && c0.famAdd >= 0.05 ? `<span class="famnote" title="가족 행사일 웰컴 만다린 샐러드 몫">가족 행사 +${r1(c0.famAdd)}${esc(unit)}</span>` : ""}<span class="incnote wipnote"${wipTxt() ? "" : " hidden"}>${wipTxt()}</span><span class="boxnote cutnote"${cutTxt() ? "" : " hidden"}>${esc(cutTxt())}</span>${vc.days && vc.note ? `<span class="boxnote">${esc(vc.note)}</span>` : ""}${it.thaw ? `<span class="boxnote">해동 ${it.thaw}일</span>` : ""}${it.useK !== 1 ? `<span class="boxnote">반영 ${it.useK > 1 ? "+" : ""}${Math.round((it.useK - 1) * 100)}%</span>` : ""}${showSold ? '<button type="button" class="soldbtn" aria-pressed="false">품절 기록</button>' : ""}</span>` +
       // 재고칸 + 그 위 예상 재고 상자 (11/15 KM "예상 재고는 원래 위치에서 진하게") + 그 아래 작은 [어제와 같음 N] (11/19 KM "카드 재고칸 아래로 작게": 오늘 안 셌고 어제 센 값이 있을 때만, 누르면 그 값이 들어가 저장)
       (() => `<div class="stk">${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(`${mmdd(pe.from)} 센 ${r1(pe.s0)} + 입고 ${r1(pe.rc)} − 사용 ${r1(pe.use)} (수불 사용량 × 매출)`) : ""}">${estTxt}</span>` : ""}<label class="fld"><span>재고</span><input type="number" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.s)}" aria-label="${esc(it.name)} 재고(${it.box ? it.boxLabel : esc(unit)})"></label>${sameBtn}</div>`)() +
       `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})"></label>` +
@@ -3003,7 +3051,7 @@
       const x = addDays(TODAY, -k), r = (db["input." + x] || {})[it.key]; if (!counted(r)) continue;
       const b = num(r.s), f = it.box || 1; if (!(b > 0)) return null;
       const arr = arrBetween(it, x, meatOn(it, x), TODAY, meatOn(it, TODAY) || (it.thaw > 0 && new Date().getHours() < MEAT_H)) / f;
-      const c = calc(it, { ...orderWindow(x), days: k, gross: sumGross(x, TODAY, true).s, weGross: weSum(x, TODAY, true), fcVar: fcVar(x, TODAY, true) }, 0, 0), use = c.none ? 0 : c.use / f;
+      const c = calc(it, { ...orderWindow(x), days: k, gross: sumGross(x, TODAY, true).s, weGross: weSum(x, TODAY, true), famGross: famSum(x, TODAY, true), fcVar: fcVar(x, TODAY, true) }, 0, 0), use = c.none ? 0 : c.use / f;
       const up = (m) => a >= m * (b + arr) && a - (b + arr) >= 2, down = (m) => a <= b / m && b - a >= 2 && b - a > 3 * use + arr;
       if (!up(3) && !down(3)) return null;
       const when = k === 1 ? "어제" : mmdd(x);
@@ -3028,7 +3076,7 @@
     const left = leftOf(hh, d0);
     const gross = left * dayGross(d0, false).v + sumGross(addDays(d0, 1), until, false).s;
     const weGross = (isWE(d0) ? left * dayGross(d0, false).v : 0) + weSum(addDays(d0, 1), until, false);
-    const r = calc(it, { ...w, end: until, days: Math.max(1, days - 1 + left), gross, weGross, fcVar: fcVar(d0, until, false, left) }, 0, 0); if (r.none || !(r.use > 0)) return null;
+    const r = calc(it, { ...w, end: until, days: Math.max(1, days - 1 + left), gross, weGross, famGross: famSum(d0, until, false, left), fcVar: fcVar(d0, until, false, left) }, 0, 0); if (r.none || !(r.use > 0)) return null;
     const have = availOf(it, v) + arr;
     // 86 확률은 입고마다 따로 봄 (11/15 KM: 버터라이스 토 14시 40개 → 일요일 점심에 바닥. 앱은 월 입고 40을 미리 더해 80 vs 쓸 양 50으로 보고 안 띄웠음 — 바닥 시각은 "일 디너 18:00"으로 알고 있었는데)
     //  창 끝까지 한 번(가진 것+모든 입고 vs 전체 사용) + 중간 입고가 들어오는 날 아침마다(가진 것+그 전 입고 vs 그날 아침까지 사용, 오차는 사용 비율만큼) → 가장 높은 것
@@ -3140,7 +3188,7 @@
     const r = calc(it, orderWindowFor(it, TODAY), sv, incNow(it));
     if (!r.none && r.packs > 0) return true;
     const until = orderWindowFor(it, w.next).deliv, days = Math.max(1, Math.round((parseISO(until) - parseISO(TODAY)) / 864e5));
-    const span = { ...orderWindowFor(it, TODAY), end: until, days, nEff: effDays(TODAY, until), gross: sumGross(TODAY, until, false).s, wkGross: wkGross(TODAY, until), weGross: weSum(TODAY, until, false), fcVar: fcVar(TODAY, until, false), post: undefined };
+    const span = { ...orderWindowFor(it, TODAY), end: until, days, nEff: effDays(TODAY, until), gross: sumGross(TODAY, until, false).s, wkGross: wkGross(TODAY, until), weGross: weSum(TODAY, until, false), famGross: famSum(TODAY, until, false), fcVar: fcVar(TODAY, until, false), post: undefined };
     const rs = calc(it, span, sv, incNow(it));
     if (!rs.none && rs.short0 > 0) return true;
     return !!riskOf(it, { s: String((raw ?? sv) / (it.box || 1)), est: 1 }, OPEN_H); // riskOf는 재고칸 단위(박스 품목은 BOX)로 받음
@@ -4191,9 +4239,9 @@
     if (sc > 0.75) return top;
     return (x.code && M.prep.find((p) => p.code === x.code)) || (sc > 0.6 ? top : null);
   }
-  function prepExpect(M, name, code, gToday, pdf) {
+  function prepExpect(M, name, code, gToday, pdf, bump) {
     const p = pdf || M.prep.find((x) => (code && x.code === code) || x.name === name || dice(toKo(x.name), name) > 0.7 || dice(x.name, name) > 0.9);
-    const r = p && prepExpectFor(M, p, gToday);
+    const r = p && prepExpectFor(M, p, gToday, bump);
     if (r && r.shelf == null) r.shelf = p.shelf;
     // cfg.label: 단위 이름만 바꿔 보여줌 (냉동마늘쫑 1EA = 1팩 → PK)
     const cf = (p && (db.prepCfg || {})[p.name]) || {};
@@ -4203,7 +4251,7 @@
     if (r && cf.hot) r.hot = cf.hot;
     return r || null;
   }
-  function prepExpectFor(M, p, gToday) {
+  function prepExpectFor(M, p, gToday, bump) { /* bump(키) = Gross 100만원당 더할 양 (가족 행사일 웰컴 샐러드 넘침) */
     const lastB = M.withB[M.withB.length - 1];
     if (!lastB || !lastB.prepUse) return null;
     // 프랩 사용량은 최근 3개월 메뉴 판매 기준 (Gross 100만원당), 커팅비프 나누기만 최근 달 판매 그대로
@@ -4215,6 +4263,7 @@
     // 최근 3개월 평균과 최근 달 중 큰 쪽 (라자냐처럼 요즘 더 나가는 건 최근 달, 반짝 줄어든 건 평균으로 모자라지 않게)
     const lastR = (k) => (lastB.prepUse.get(k) || 0) / (lastB.gross / 1e6);
     let g = Math.max(M.blend.prep.get(p.name) || 0, lastR(p.name)), ea = Math.max(M.blend.prep.get(p.name + "|ea") || 0, lastR(p.name + "|ea"));
+    if (bump) { g += bump(p.name) || 0; ea += bump(p.name + "|ea") || 0; }
     const cfg = (db.prepCfg || {})[p.name] || {};
     const shelf = p.shelf;
     // cfg.rate: 매장 기준 "Gross 100만원당 몇 단위" (로즈마리 400만원당 1팩 = 0.25)
@@ -4341,6 +4390,12 @@
       // prepMap: 프랩 시트 이름 → Prep 레시피 이름 (자동으로 못 맞춘 것)
       const pdf = prepPdfOf(M, x);
       const ex = prepExpect(M, x.name, x.code, g.v, pdf);
+      // 12/1 가족 행사일엔 웰컴 만다린 샐러드가 쓰는 프랩(치킨 다이스 등)을 더: 그날 배수 famK = (평소 + 넘침) ÷ 평소
+      let famK = 1;
+      const fx = M.famX, fb = fx && fx.delta > 0 && pdf ? (k) => fx.delta * (fx.prep.get(k) || 0) : null;
+      if (ex && fb && (fb(pdf.name) || fb(pdf.name + "|ea"))) { const ex2 = prepExpect(M, x.name, x.code, g.v, pdf, fb); if (ex2 && ex.e > 0 && ex2.e > ex.e) famK = ex2.e / ex.e; }
+      const famOnD = (d) => famK > 1 && famDay(d), gEff = (d) => dayGross(d, false).v * (famOnD(d) ? famK : 1);
+      if (ex && famOnD(TODAY)) ex.e *= famK;
       const shelf = x.shelf || (pdf && pdf.shelf) || (ex && ex.shelf) || null;
       // 한 번에 만드는 소스·오더류는 쉘프라이프 동안 쓸 양으로
       // 한 번에 만드는 프랩은 쉘프라이프의 절반 기간 Forecast 합으로 (3days → 1.5days, 1day는 그대로)
@@ -4352,11 +4407,14 @@
         if (L.k !== 1) { ex.e *= L.k; if (Math.abs(L.k - 1) >= 0.05) ex.note = [ex.note, `재고 학습 ×${L.k.toFixed(2)}`].filter(Boolean).join(" · "); }
       }
       // 하루 예상(학습 반영)과 내일 예상: 오늘은 충분해도 내일 아침에 바로 만들어야 하는지(ASAP) 판단용
-      if (ex) { ex.eDay = ex.e; ex.eTomorrow = g.v > 0 ? ex.e * dayGross(addDays(TODAY, 1), false).v / g.v : ex.e; }
+      const eB = ex ? ex.e / (famOnD(TODAY) ? famK : 1) : 0; /* 오늘 하루 평소 몫 (가족 행사 배수 빼고) */
+      if (ex) { ex.eDay = ex.e; ex.eTomorrow = g.v > 0 ? eB * gEff(addDays(TODAY, 1)) / g.v : ex.e; }
       if (ex && ex.batch && days > 1 && g.v > 0) {
         const full = Math.floor(days), part = days - full;
-        ex.e *= (sumGross(TODAY, addDays(TODAY, full), false).s + part * dayGross(addDays(TODAY, full), false).v) / g.v;
+        let sG = part * gEff(addDays(TODAY, full)); for (let y = TODAY; y < addDays(TODAY, full); y = addDays(y, 1)) sG += gEff(y);
+        ex.e = eB * sG / g.v;
       }
+      if (ex && famK > 1) { const fd = [0, 1, 2].map((i) => addDays(TODAY, i)).filter(famDay); if (fd.length) ex.note = [ex.note, `가족 행사 ${fd.map((y) => (y === TODAY ? "오늘" : mmdd(y))).join("·")} ×${famK.toFixed(2)}`].filter(Boolean).join(" · "); }
       // 이름 아래: Prep 레시피의 Yield (있으면 "1X = 650g"은 겹치니 뺌)
       const yl = pdf && pdf.yield && !/as needed/i.test(pdf.yield) ? `Yield : ${pdf.yield}` : "";
       if (ex) ex.note = [yl, ex.memo, ...String(ex.note || "").split(" · ").filter((t) => t && !(yl && /^1X = [\d,.]+\s*(g|ml)$/i.test(t)))].filter(Boolean).join(" · ");
@@ -4611,8 +4669,17 @@
       const ev = ((db.events || {}).days || {})[d];
       if (ev && ev.n) {
         const kind = ev.exh ? "전시회" : ev.conv ? "컨벤션" : "행사", ppl = (v) => Math.round(num(v)).toLocaleString("ko-KR") + "명";
+        // 12/1 가족 행사: '가족' 표시 + 웰컴 만다린 샐러드 (지난 날 = 실제 / 평소, 앞으로 = 더 잡는 개수). 행사 줄을 누르면 가족 행사로 볼지 켜고 끔
+        const fam = famDay(d), fx = model().famX, past = fx && fx.days.find((x) => x.d === d);
+        const famTxt = !fam ? "" : past ? `웰컴 샐러드 ${Math.round(past.W)}개 (평소 ${Math.round(past.exp)})` : fx && fx.delta > 0 && d >= TODAY ? `웰컴 샐러드 +${Math.max(1, Math.round(fx.delta * dayGross(d, false).v / 1e6))}개 더 잡음` : "";
         const meta = [num(ev.cap) > 0 ? "수용 " + ppl(ev.cap) : "", num(ev.exp) > 0 ? "예상 관람 " + ppl(ev.exp) : ""].filter(Boolean).join(" · ");
-        row.insertAdjacentHTML("beforeend", `<div class="f-ev"><b class="f-ev-k${ev.exh ? " exh" : ""}">${kind}</b><span class="f-ev-n">${esc((ev.names || []).join(" · "))}</span>${meta ? `<span class="f-ev-m">${meta}</span>` : ""}</div>`);
+        row.insertAdjacentHTML("beforeend", `<div class="f-ev${famTxt ? " has-fam" : ""}" role="button" tabindex="0" data-famd="${d}" title="눌러서 가족 행사로 보기 · 안 보기"><b class="f-ev-k${ev.exh ? " exh" : ""}">${kind}</b>${fam ? '<b class="f-ev-k fam">가족</b>' : ""}<span class="f-ev-n">${esc((ev.names || []).map(famName).join(" · "))}</span>${meta ? `<span class="f-ev-m">${meta}</span>` : ""}${famTxt ? `<span class="f-ev-f">${famTxt}</span>` : ""}</div>`);
+        row.querySelector(".f-ev").addEventListener("click", () => {
+          const on = famDay(d), st = { ...(db.settings || {}) }, fe = { ...(st.famEv || {}) };
+          (ev.names || []).forEach((n) => { fe[famName(n)] = on ? 0 : 1; });
+          st.famEv = fe; setKey("settings", st); invalidate(); renderForecast();
+          toast(on ? "가족 행사 표시를 껐어요" : "가족 행사로 봐요 · 웰컴 만다린 샐러드 재료를 더 잡아요");
+        });
       }
       const [fi, ai] = row.querySelectorAll("input");
       const upd = () => {

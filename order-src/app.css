@@ -252,6 +252,8 @@ html, body { overflow-x: hidden; }
 .f-row .f-ev { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; margin-top: -1px; padding: 0 2px 2px 35px; font-size: 12px; line-height: 1.4; color: var(--muted); }
 .f-row .f-ev-k { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 700; background: var(--fill-2); color: var(--fg); }
 .f-row .f-ev-k.exh { background: var(--rose); color: var(--rose-ink); }
+.f-row .f-ev-k.fam { background: var(--chick); color: var(--chick-ink); } /* 12/1 가족 행사 */
+.f-row .f-ev[data-famd] { cursor: pointer; touch-action: manipulation; }
 .f-row .f-ev-n { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .f-row .f-ev-m { flex: 0 0 100%; font-variant-numeric: tabular-nums; }
 .diff { font-size: 12px; font-weight: 700; text-align: right; }
@@ -1357,3 +1359,8 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .inv-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
 .inv-addbtn { min-width: 64px; height: 40px; padding: 0 14px; border: 1px solid var(--accent); border-radius: 10px; background: none; color: var(--accent-text); font: inherit; font-size: 14px; font-weight: 700; touch-action: manipulation; }
 .inv-addbtn:active { background: var(--fill); }
+
+/* 12/1 가족 행사일 웰컴 만다린 샐러드 몫 (카드 왼쪽 글자) */
+.c-meta .famnote { color: var(--chick-ink); font-size: 12px; font-weight: 700; line-height: 1.25; white-space: normal; }
+.f-row .f-ev.has-fam { flex-wrap: wrap; }
+.f-row .f-ev-f { flex: 0 0 100%; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; }
