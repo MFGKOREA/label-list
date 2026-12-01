@@ -527,9 +527,68 @@ li.expired .name { text-decoration: none; }
   .sum b { font-size: 26px; }
   .listhead input { max-width: 130px; }
 }
+/* ---- 12/01 색 줄이기: 초록(누르는 것) · 빨강(지남·7일 이내) · 회색(나머지) 세 가지만 ---- */
+:root { --brand: #2f7d5f; } /* 흰 글씨 대비 5:1 (예전 연두 #76ac95 는 2.6:1) */
+.dday.soon { background: #f1f1f1; color: #333; }
+.dday.ok { background: #f6f6f6; color: #8a8a8a; }
+.tier.soon, .tier.ok { color: var(--muted); } .tier.soon i, .tier.ok i { background: #c4c4c4; }
+.sum.soon b, .sum.ok b { color: var(--fg); }
+.grp.soon { color: var(--muted); }
+.store-change { color: #444; background: #f0f0f0; }
+.peer-get { background: var(--brand); }
+.newb { display: none; }
+.online { color: var(--muted); } /* 접속 중: 글씨는 회색, 점만 초록 */
+.dock { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 150px); justify-content: center; }
+.dock button:disabled { display: none; }
+/* 오늘 할 일: 지났거나 3일 안 남은 품목, 줄마다 [교체][폐기] */
+.todo { list-style: none; margin: 0; padding: 0; }
+.todo li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.todo li:first-child { border-top: 0; padding-top: 2px; }
+.todo .dday { flex: none; width: 50px; font-size: 13.5px; padding: 7px 0; }
+.todo .dday.over { background: var(--rose-t); color: #fff; }
+.todo .nm { flex: 1; min-width: 0; text-align: left; font: inherit; background: none; border: 0; padding: 0; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.todo .nm b { display: block; font-size: 15.5px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo .nm span { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo .nm em { font-style: normal; font-weight: 800; color: var(--rose-t); }
+.todo .go { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 11px; font: inherit; font-size: 14px; font-weight: 800; border: 0; border-radius: 11px; background: var(--brand); color: #fff; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.todo .go svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.todo .go.drop { background: var(--fill); color: var(--fg); }
+.todo-more { font: inherit; font-size: 13.5px; font-weight: 700; color: var(--muted); background: none; border: 0; padding: 8px 0 0; cursor: pointer; }
+.todo-sub { font-size: 12.5px; font-weight: 600; color: var(--muted); margin-left: auto; }
+/* 줄을 누르면 아래에서 올라오는 창 */
+.sheet-dim { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0); transition: background .22s ease; }
+.sheet-dim.on { background: rgb(0 0 0 / .42); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto; background: var(--surface); border-radius: 22px 22px 0 0; padding: 10px 18px calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateY(100%); transition: transform .3s cubic-bezier(0.23, 1, 0.32, 1); }
+.sheet-dim.on .sheet { transform: none; }
+.sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: #dcdcdc; margin: 0 auto 14px; }
+.sh-head { display: flex; gap: 13px; align-items: center; }
+.sh-img { flex: none; width: 68px; height: 68px; border-radius: 14px; border: 0; padding: 0; overflow: hidden; background: var(--fill); cursor: pointer; }
+.sh-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sh-head b { display: block; font-size: 19px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.3; word-break: keep-all; }
+.sh-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 14px; color: var(--muted); }
+.sh-meta .dday { padding: 3px 8px; }
+.sh-big { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 56px; margin-top: 16px; font: inherit; font-size: 17px; font-weight: 800; border: 0; border-radius: 16px; background: var(--brand); color: #fff; cursor: pointer; }
+.sh-big svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sh-hint { font-size: 12.5px; color: var(--muted); text-align: center; margin-top: 7px; }
+.sh-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.sh-two button { height: 50px; font: inherit; font-size: 15px; font-weight: 700; border: 0; border-radius: 14px; background: var(--fill); color: var(--fg); cursor: pointer; }
+.sh-del { display: block; width: 100%; height: 48px; margin-top: 6px; font: inherit; font-size: 15px; font-weight: 800; border: 0; background: none; color: var(--rose-t); cursor: pointer; }
+/* 뺀 품목 되돌리기 */
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 30; max-width: 528px; margin: 0 auto; display: flex; align-items: center; gap: 10px; background: #222; color: #fff; border-radius: 14px; padding: 6px 6px 6px 16px; font-size: 14.5px; font-weight: 700; box-shadow: 0 8px 22px rgb(0 0 0 / .25); }
+.toast span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast button { flex: none; font: inherit; font-size: 14.5px; font-weight: 800; color: #8fe0bd; background: none; border: 0; padding: 10px 12px; cursor: pointer; }
 </style>
 </head>
 <body>
+<div class="sheet-dim" id="rowSheet" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shName">
+  <div class="grab"></div>
+  <div class="sh-head"><button type="button" class="sh-img" id="shImg" aria-label="사진 크게 보기"></button><div><b id="shName"></b><div class="sh-meta" id="shMeta"></div></div></div>
+  <button type="button" class="sh-big" id="shSwap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.2"/></svg>새 라벨 찍어서 날짜 바꾸기</button>
+  <div class="sh-hint">새 제품이 들어왔을 때 · 찍으면 날짜를 읽어 채워요</div>
+  <div class="sh-two"><button type="button" id="shDate">날짜 직접 고치기</button><button type="button" id="shEdit">전체 수정</button></div>
+  <button type="button" class="sh-del" id="shDel">다 썼어요 · 목록에서 빼기</button>
+</div></div>
+<div class="toast" id="toast" role="status" hidden><span id="toastT"></span><button type="button" id="toastB">되돌리기</button></div>
 <div class="wrap">
   <div class="top">
     <span class="store-wrap"><span class="store" id="storeName">MG수원컨벤션점</span><button type="button" class="store-change" id="storeChange">매장 변경</button></span>
@@ -860,6 +919,7 @@ li.expired .name { text-decoration: none; }
   let mode = "date";
   let editId = null;
   let pendingDelete = null;
+  let sheetId = null, sheetBack = null; // 줄을 눌러 올라온 창의 품목
   let needOpen = false; // 교체 필요 칸 전부 펼침
 
   // ---- date helpers (local dates as YYYY-MM-DD) ----
@@ -1829,7 +1889,7 @@ li.expired .name { text-decoration: none; }
   // ---- 플로팅 [품목 추가]: 위의 큰 버튼이 화면 위로 지나가면 오른쪽 아래에 ----
   let addSeen = true;
   function paintFab() {
-    const on = !addSeen && !openRow && $("form").hidden && !$("pLabel").hidden && $("picker").hidden; // 줄을 펼친 동안엔 숨김 ([삭제]를 가리지 않게)
+    const on = !addSeen && !openRow && !sheetId && $("form").hidden && !$("pLabel").hidden && $("picker").hidden; // 줄을 펼친 동안엔 숨김 ([삭제]를 가리지 않게)
     $("addFab").classList.toggle("show", on); $("addFab").setAttribute("aria-hidden", !on);
   }
   if ("IntersectionObserver" in window) new IntersectionObserver(([e]) => { addSeen = e.isIntersecting || e.boundingClientRect.top > 0 || !e.boundingClientRect.height; paintFab(); }).observe($("addOpen"));
@@ -1896,15 +1956,16 @@ li.expired .name { text-decoration: none; }
     render.done = true;
     $("total").textContent = rows.length ? `· ${rows.length}개` : "";
 
-    // 교체 필요: 유통기한 30일 미만 (지난 품목 포함), 급한 순
-    const need = rows.filter((r) => r.n < 30);
-    // 많으면 8칸까지만 보이고 마지막 칸은 [외 N개 더 보기] (눌러서 전부 펼침)
-    const NEED_MAX = 8, needAll = needOpen || need.length <= NEED_MAX, needVis = needAll ? need : need.slice(0, NEED_MAX - 1);
-    $("needBox").innerHTML = `<div class="tb-head"><span class="t">교체 필요</span><span class="cnt">${need.length}개</span></div>` + (need.length
-      ? `<div class="tb-list">${needVis.map((r) => `<button type="button" class="c ${r.n <= 7 ? "hot" : "warm"}" data-jump="${r.it.id}"><span class="nm">${esc(r.it.name)}</span><b>${ddayText(r.n)}</b></button>`).join("")}${
-        !needAll ? `<button type="button" class="c more-c" data-need="1" aria-expanded="false"><span class="nm">외 ${need.length - needVis.length}개</span><b>더 보기</b></button>`
-        : need.length > NEED_MAX ? `<button type="button" class="c more-c" data-need="1" aria-expanded="true"><span class="nm">접기</span><b>↑</b></button>` : ""}</div>`
-      : `<span class="none">교체가 필요한 품목이 없습니다</span>`);
+    // 오늘 할 일: 지났거나 3일 안 남은 품목, 급한 순. 줄마다 [교체](사진 찍어 날짜 바꾸기) [폐기](목록에서 빼기)
+    const todo = rows.filter((r) => r.n <= 3), week = rows.filter((r) => r.n > 3 && r.n <= 7).length;
+    const TODO_MAX = 5, todoVis = needOpen || todo.length <= TODO_MAX ? todo : todo.slice(0, TODO_MAX);
+    $("needBox").innerHTML = `<div class="tb-head"><span class="t">오늘 할 일</span>${todo.length ? `<span class="cnt">${todo.length}개</span>` : ""}<span class="todo-sub">지남 · 3일 이내</span></div>` + (todo.length
+      ? `<ul class="todo">${todoVis.map(({ it, exp, n }) => `<li data-todo="${it.id}"><span class="dday ${n < 0 ? "exp over" : "exp"}">${ddayText(n)}</span>
+          <button type="button" class="nm" data-tact="open" data-id="${it.id}"><b>${esc(it.name)}</b><span>${n < 0 ? `<em>${-n}일 지남</em>` : fmt(exp).slice(5) + "까지"}${it.memo ? " · " + esc(it.memo) : ""}</span></button>
+          <button type="button" class="go" data-tact="swap" data-id="${it.id}" aria-label="${esc(it.name)} 새 라벨 찍기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.2"/></svg>교체</button>
+          <button type="button" class="go drop" data-tact="drop" data-id="${it.id}" aria-label="${esc(it.name)} 폐기">폐기</button></li>`).join("")}</ul>${
+        todo.length > TODO_MAX ? `<button type="button" class="todo-more" data-need="1">${needOpen ? "접기" : `외 ${todo.length - TODO_MAX}개 더 보기`}</button>` : ""}`
+      : `<span class="none">오늘 바꿀 품목이 없어요${week ? ` · 7일 이내 ${week}개는 아래 목록에서` : ""}</span>`);
     fillNameList(); // 이 매장 이름 + 다른 매장에서 쓰던 이름
 
     const q = $("q").value.trim().toLowerCase();
@@ -2025,14 +2086,14 @@ li.expired .name { text-decoration: none; }
   }
   const onListClick = async (e) => {
     const b = e.target.closest("button");
-    if (!b) { const li = e.target.closest("li[data-row]"); if (li) toggleRow(li.dataset.row); return; }
+    if (!b) { const li = e.target.closest("li[data-row]"); if (li) openSheet(li.dataset.row); return; }
     const id = b.dataset.id, act = b.dataset.act;
-    if (act === "more") toggleRow(id);
+    if (act === "more") openSheet(id);
     else if (act === "photo") openViewer(id);
     else if (act === "edit") { openRow = null; pendingDelete = null; paintRow(id); paintFab(); startEdit(items.find((x) => x.id === id)); }
     else if (act === "ask") { pendingDelete = id; paintRow(id); }
     else if (act === "keep") { pendingDelete = null; paintRow(openRow); }
-    else if (act === "del") { pendingDelete = null; openRow = null; paintFab(); if (editId === id) resetForm(); try { await remove(id); } catch { refresh(); } }
+    else if (act === "del") { pendingDelete = null; openRow = null; paintFab(); discard(id); }
   };
   $("list").addEventListener("click", onListClick);
   // 요약 카드 → 그 구간 머리줄로, 교체 필요 칩 → 그 품목 줄로 이동해서 펼침
@@ -2051,16 +2112,80 @@ li.expired .name { text-decoration: none; }
   });
   $("needBox").addEventListener("click", (e) => {
     if (e.target.closest("[data-need]")) { needOpen = !needOpen; render(); return; }
-    const b = e.target.closest("[data-jump]"); if (!b) return;
-    const id = b.dataset.jump;
-    if ($("q").value) { $("q").value = ""; render(); }
-    if (openRow !== id) toggleRow(id, true);
-    const li = rowEl(id); if (!li) return;
-    seenRows.add("r:" + id); li.classList.remove("pre");
-    // 펼친 줄 전체([수정][삭제]까지)가 화면 가운데 오게
-    const r = li.getBoundingClientRect(), dockH = (document.querySelector(".dock") || {}).offsetHeight || 70;
-    scrollTo({ top: r.top + scrollY - Math.max(70, (innerHeight - dockH - r.height) / 2), behavior: reduceMotion() ? "auto" : "smooth" });
+    const b = e.target.closest("[data-tact]"); if (!b) return;
+    const id = b.dataset.id, act = b.dataset.tact;
+    if (act === "swap") swapLabel(id);
+    else if (act === "drop") discard(id);
+    else openSheet(id);
   });
+
+  // ---- 줄을 누르면 아래에서 올라오는 창: [새 라벨 찍어서 날짜 바꾸기] [날짜 직접 고치기] [전체 수정] [다 썼어요] ----
+  function openSheet(id) {
+    const it = items.find((x) => x.id === id); if (!it) return;
+    sheetId = id; sheetBack = document.activeElement;
+    const pack = isPack(it), exp = pack ? "" : expiryOf(it), n = pack ? 0 : daysLeft(exp);
+    $("shName").textContent = it.name;
+    $("shMeta").innerHTML = pack ? `<span class="dday pack">포장</span><span>포장일자 ${fmt(it.mfg)}</span>`
+      : `<span class="dday ${status(n)}">${ddayText(n)}</span><span>${fmt(exp)}까지</span>${it.memo ? `<span>${esc(it.memo)}</span>` : ""}`;
+    const has = photos[id] || localPhoto[id];
+    $("shImg").hidden = !has; $("shImg").innerHTML = has ? `<img alt="" src="${photoSrc(id, 200)}">` : "";
+    $("shDate").textContent = pack ? "포장일 직접 고치기" : "날짜 직접 고치기";
+    $("rowSheet").hidden = false; paintFab();
+    requestAnimationFrame(() => requestAnimationFrame(() => $("rowSheet").classList.add("on")));
+    $("shSwap").focus({ preventScroll: true });
+  }
+  function closeSheet(keepFocus) {
+    if (!sheetId) return;
+    sheetId = null; $("rowSheet").classList.remove("on");
+    setTimeout(() => { if (!sheetId) $("rowSheet").hidden = true; }, reduceMotion() ? 0 : 260);
+    paintFab();
+    if (!keepFocus && sheetBack && sheetBack.focus) sheetBack.focus({ preventScroll: true });
+  }
+  // 새 라벨 찍기: 그 품목 수정칸을 열고 바로 카메라 (읽은 날짜를 보고 [수정 저장])
+  function swapLabel(id) {
+    const it = items.find((x) => x.id === id); if (!it) return;
+    closeSheet(true); startEdit(it);
+    $("formTitle").textContent = "날짜 바꾸기";
+    if (document.activeElement) document.activeElement.blur();
+    $("ocrFile").click();
+  }
+  $("rowSheet").addEventListener("click", (e) => { if (e.target === $("rowSheet")) closeSheet(); });
+  $("shSwap").onclick = () => swapLabel(sheetId);
+  $("shImg").onclick = () => { const id = sheetId; closeSheet(true); openViewer(id); };
+  $("shEdit").onclick = () => { const it = items.find((x) => x.id === sheetId); closeSheet(true); if (it) startEdit(it); };
+  $("shDate").onclick = () => {
+    const it = items.find((x) => x.id === sheetId); closeSheet(true); if (!it) return;
+    startEdit(it);
+    const f = isPack(it) ? $("fPack") : it.mode === "period" ? $("fMfg") : $("fExpiry");
+    setTimeout(() => { f.focus({ preventScroll: true }); try { f.showPicker && f.showPicker(); } catch (e) {} }, 60);
+  };
+  $("shDel").onclick = () => { const id = sheetId; closeSheet(true); discard(id); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheetId) closeSheet(); });
+
+  // ---- 목록에서 빼기 + 5초 되돌리기 (삭제 확인을 두 번 누르지 않게) ----
+  let undoIt = null, undoT = null, undoDel = null;
+  const eul = (w) => { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xac00 && c <= 0xd7a3 ? ((c - 0xac00) % 28 ? "을" : "를") : "을(를)"; };
+  function hideToast() { $("toast").hidden = true; }
+  function flushUndo() { if (!undoIt) return; clearTimeout(undoT); const id = undoIt.id; undoIt = null; hideToast(); dropPhoto(id); } // 되돌리기 시간이 지나면 사진도 지움
+  async function discard(id) {
+    const it = items.find((x) => x.id === id); if (!it) return;
+    flushUndo();
+    if (editId === id) resetForm();
+    await animateOut(id);
+    items = items.filter((x) => x.id !== id); render();
+    undoIt = it;
+    $("toastT").textContent = `${it.name}${eul(it.name)} 뺐어요`;
+    $("toast").hidden = false;
+    undoT = setTimeout(flushUndo, 5000);
+    undoDel = send("deleteItem", id).catch(() => { refresh(); });
+  }
+  $("toastB").onclick = async () => {
+    if (!undoIt) return;
+    clearTimeout(undoT); const it = undoIt; undoIt = null; hideToast();
+    await undoDel; // 지우기가 서버에 먼저 닿은 뒤 다시 넣음 (순서가 바뀌면 되살린 줄이 지워짐)
+    try { await save(it); } catch { refresh(); }
+  };
+  addEventListener("pagehide", flushUndo);
   $("packList").addEventListener("click", onListClick);
 
   // ---- boot ----
