@@ -673,3 +673,5 @@ KM에게 먼저 묻는다:
   `recipe-img/map.json` = "line:이름열쇠" → 파일. 열쇠 = 이름 소문자에서 영숫자·한글·/만(`recKey`). PDF와 시트의 코드 번호가 달라(시트 1-4 = 하우스, PDF 1-4 = 스테이크 럭스) **이름으로** 맞춤.
   build.py가 map.json을 앱 안에 넣음(`/*RECIPE_IMG_MAP*/`). 사진이 붙은 것: Line 76개 중 51 · Prep 68개 중 56 (12/1 시트). 키즈·박스·매장 메뉴 등은 PDF에 사진이 없어 글자 칸.
 - 새 레시피 PDF가 오면: 페이지 아래 코드("1-3", "시즌-1")와 "Standard" 글자 위치(pdftotext -bbox)로 사진 칸을 찾아 자르고 map.json을 다시 만든 뒤 build.py.
+- 12/1 KM "3"(사진 없이 배포): 본사 PDF에 공개 금지 문구가 있어 사진 파일은 공개 저장소에 안 올림. 저장소에는 recipe-img/map.json(이름 → 파일 이름)만.
+  build.py는 recipe-img/에 실제로 있는 webp만 앱에 넣음 → 지금은 0장, 카드는 사진 칸 없는 글자 카드(.rec-body.nopic). 사진을 쓰기로 하면 webp를 넣고 build.py만 다시.

@@ -1415,3 +1415,9 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .rd-v { color: var(--muted); }
 .rd-h span:not(:first-child) { min-width: 48px; }
 .rc-tags i { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rc-c2 { display: none; }
+.rec-body.nopic .rc-ph { display: none; }
+.rec-body.nopic .rc-c2 { display: inline-block; align-self: flex-start; margin-bottom: 4px; padding: 1px 7px; border-radius: 999px; background: var(--fill); color: var(--muted); font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rec-body.nopic .rc-tx { padding-top: 11px; }
+.rd-ph.nopic { height: 52px; background: none; }
+.rd-ph.nopic .rc-ini { display: none; }

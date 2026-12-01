@@ -2198,7 +2198,7 @@
       const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : []; /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
       return `<button type="button" class="rc" data-ri="${i}">
         <span class="rc-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="" loading="lazy" decoding="async">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}${r.code ? `<span class="rc-code">${esc(recCode(r))}</span>` : ""}</span>
-        <span class="rc-tx"><span class="rc-t">${esc(t)}</span>${t !== r.name ? `<span class="rc-e">${esc(r.name)}</span>` : ""}
+        <span class="rc-tx">${r.code ? `<span class="rc-c2">${esc(recCode(r))}</span>` : ""}<span class="rc-t">${esc(t)}</span>${t !== r.name ? `<span class="rc-e">${esc(r.name)}</span>` : ""}
         ${meta.length ? `<span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}</span>` : ""}
         <span class="rc-i">${ing.length ? esc(ing.slice(0, 4).map((x) => x.n).join(" · ")) + (ing.length > 4 ? ` <b>+${ing.length - 4}</b>` : "") : "재료 정보 없음"}</span></span>
       </button>`;
@@ -2208,6 +2208,7 @@
       ? cats.map((c) => { const list = recShown.filter((r) => recCatOf(kind, r) === c); return `<div class="rec-g"><div class="sect"><span>${esc(c)}</span><span class="rec-gn">${list.length}</span></div><div class="rec-grid">${list.map(card).join("")}</div></div>`; }).join("")
       : `<div class="rec-grid">${recShown.map(card).join("")}</div>`;
     $("recBody").dataset.pics = String(pics);
+    $("recBody").classList.toggle("nopic", !Object.keys(recImg).length); /* 사진 파일이 하나도 없으면(12/1 사진 없이 배포) 사진 칸 없이 글자 카드 */
   }
   function recOpen(r) {
     const dlg = $("recDlg"); if (!dlg || !r) return;
@@ -2215,7 +2216,7 @@
     const tags = [recCatOf(kind, r), r.code ? recCode(r) : "", kind === "prep" && r.yield ? `수율 ${r.yield}` : "", kind === "prep" && num(r.shelf) > 0 ? `보관 ${num(r.shelf)}일` : "", r.store ? "매장 레시피" : ""].filter(Boolean);
     const hasW = ing.some((x) => String(x.w || "").trim()), hasV = ing.some((x) => String(x.v || "").trim());
     dlg.innerHTML = `<form method="dialog">
-      <div class="rd-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="${esc(t)} 사진">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}
+      <div class="rd-ph ${kind}${pic ? "" : " none"}${Object.keys(recImg).length ? "" : " nopic"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="${esc(t)} 사진">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}
         <button type="submit" class="rd-x" value="x" aria-label="닫기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div class="rd-hd"><h3>${esc(t)}</h3>${t !== r.name ? `<p class="rd-e">${esc(r.name)}</p>` : ""}<div class="rd-tags">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</div></div>
       <div class="rd-list">${ing.length ? `<div class="rd-row rd-h"><span>재료 ${ing.length}</span>${hasW ? "<span>무게</span>" : ""}${hasV ? "<span>양</span>" : ""}</div>` + ing.map((x) => `<div class="rd-row"><span class="rd-n">${esc(x.n)}</span>${hasW ? `<span class="rd-w">${esc(String(x.w || "").trim() || "–")}</span>` : ""}${hasV ? `<span class="rd-v">${esc(String(x.v || "").trim() || "–")}</span>` : ""}</div>`).join("") : `<div class="empty">재료 정보가 없어요</div>`}</div>
