@@ -2296,41 +2296,54 @@
     $("recBody").dataset.pics = String(pics);
     $("recBody").classList.toggle("nopic", !Object.keys(recImg).length); /* 사진 파일이 하나도 없으면(12/1 사진 없이 배포) 사진 칸 없이 글자 카드 */
   }
-  // 12/1 KM "주의가 아래로 · 폰 화면 하나에 다 보일 수 있도록 레시피가, 스크롤 하지 않는 선": 자세히 보기를 한 화면용으로 촘촘하게.
-  //  순서 = 이름·칩(분류·코드·수율·보관·조리 시간 요약) → 크기 → (스테이크) 두께별 시간표 → 재료(2열) → 조리 과정(번호) → 주의(맨 아래).
-  //  조리 시간 줄은 조리 과정과 겹쳐서 따로 안 씀(칩 요약 + 두께표만). 두 번째 방법(테이크아웃 등)은 접어 둠.
-  //  그린 뒤 화면을 넘으면 글자 비율(--rf)을 1 → 0.8까지 줄여 맞춤. 그래도 넘으면(조리 순서가 아주 긴 메뉴) 그 안에서만 스크롤
+  // 12/1 KM "주의가 아래로 · 폰 화면 하나에" → 이어서 "글이 많으면 가독성 너무 떨어져 · 전체 시각적 글 정렬":
+  //  글자를 0.8배까지 줄이던 것을 그만두고(최소 0.92배), 글 양 자체를 덜 무겁게 보이게 함:
+  //   ① 글 시작선은 두 곳뿐 — 왼쪽 끝(제목·칩·소제목·재료·두께표)과 번호 오른쪽(그릇·크기·조리 순서·주의 글)
+  //   ② 조리 순서의 긴 괄호·[ ] ·※ 설명은 본문에서 떼어 아래 작은 회색 줄로 (본문이 짧아져 한눈에)
+  //   ③ 위생 처리·손 세척·라벨 부착 같은 마무리 순서는 흐리게
+  //   ④ 재료는 1열, 이름의 (엑스포)·(홀) 같은 괄호는 작게, 무게(굵게)가 오른쪽 끝에 오도록
+  //   ⑤ 닫기 버튼은 스크롤해도 제자리, 아래에 더 있으면 아래쪽이 흐려짐
+  const recSplit = (t) => {
+    const notes = [];
+    let main = String(t).replace(/\s*[\[(（]([^\[\]()（）]{8,})[\])）]\s*/g, (m, x) => { notes.push(x.trim()); return " "; })
+      .replace(/\s*※\s*(.+)$/, (m, x) => { notes.push(x.trim()); return ""; }).replace(/\s+/g, " ").trim();
+    if (!main || /^[.,]$/.test(main)) main = notes.shift() || String(t);
+    return { main, notes };
+  };
+  const REC_GEN = /위생\s*처리|손을\s*세척|라벨을?\s*부착/; /* 위생·라벨 같은 마무리 순서만 흐리게 (스테이크 시즈닝처럼 여러 메뉴 공통이어도 실제 조리 순서는 그대로) */
+  const recIngName = (n) => esc(n).replace(/\s*(\([^)]*\))\s*$/, (m, x) => ` <small>${x}</small>`);
   function recOpen(r) {
     const dlg = $("recDlg"); if (!dlg || !r) return;
     const kind = recKind, pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
-    const tms = recTimeSum(r, kind), { ccp } = recPoints(r, kind), dims = recDims(r, kind), { steps, plate } = recSteps(r, kind); /* 크기는 칩 한 줄로(같은 글이 조리 과정에 굵게 다시 나오므로) */
+    const tms = recTimeSum(r, kind), { ccp } = recPoints(r, kind), dims = recDims(r, kind), { steps, plate } = recSteps(r, kind);
     const th = recTimeLines(r, kind).map(recThick).filter(Boolean);
-    const tags = [recCatOf(kind, r), r.code ? recCode(r) : "", kind === "prep" && r.yield ? `수율 ${r.yield}` : "", kind === "prep" && num(r.shelf) > 0 ? `보관 ${num(r.shelf)}일` : "", r.store ? "매장 레시피" : ""].filter(Boolean);
-    const amt = (x) => { const w = String(x.w || "").trim(), v = String(x.v || "").trim(); return w ? `<b>${esc(w)}</b>${v ? `<small>${esc(v)}</small>` : ""}` : `<b class="v">${esc(v)}</b>`; };
-    // 조리 과정: 첫 소제목('< … >') 앞까지가 기본 방법, 그 뒤는 접어 둠
+    const tags = [recCatOf(kind, r), r.code ? recCode(r) : "", kind === "prep" && /\d/.test(r.yield || "") ? `수율 ${r.yield}` : "", kind === "prep" && num(r.shelf) > 0 ? `보관 ${num(r.shelf)}일` : "", r.store ? "매장 레시피" : ""].filter(Boolean);
+    // 재료는 1열: 2열은 긴 이름이 좁은 칸에서 끊겨 읽기 어려웠음(12/1) — 이름 왼쪽 · 무게(굵게) 오른쪽 끝 · 양은 그 앞에 작게
+    const amt = (x) => { const w = String(x.w || "").trim(), v = String(x.v || "").trim(); return w ? `${v ? `<small>${esc(v)}</small>` : ""}<b>${esc(w)}</b>` : `<b class="v">${esc(v)}</b>`; };
     const secAt = steps.findIndex((x) => /^<.*>$/.test(x)), main = secAt > 0 ? steps.slice(0, secAt) : steps, rest = secAt > 0 ? steps.slice(secAt) : [];
-    const li = (x) => { const m = /^(\d+)\.\s*(.*)$/.exec(x); return m ? `<li><span class="no">${m[1]}</span><span>${recHl(m[2])}</span></li>` : `<li><span class="no"></span><span>${recHl(x)}</span></li>`; };
-    const restHtml = []; let grp = null;
-    rest.forEach((x) => { const sec = /^<\s*(.*?)\s*>$/.exec(x); if (sec) { grp = { h: sec[1].replace(/_\s*/g, " · "), l: [] }; restHtml.push(grp); } else if (grp) grp.l.push(x); });
-    dlg.innerHTML = `<form method="dialog" class="rs">
+    const li = (x) => { const m = /^(\d+)\.\s*(.*)$/.exec(x), body = m ? m[2] : x, sp = recSplit(body), g = REC_GEN.test(body);
+      return `<li${g ? ' class="gen"' : ""}><span class="no">${m ? m[1] : ""}</span><div><p>${recHl(sp.main)}</p>${sp.notes.map((n) => `<p class="nt">${recHl(n)}</p>`).join("")}</div></li>`; };
+    const groups = []; let grp = null;
+    rest.forEach((x) => { const sec = /^<\s*(.*?)\s*>$/.exec(x); if (sec) { grp = { h: sec[1].replace(/_\s*/g, " · "), l: [] }; groups.push(grp); } else if (grp) grp.l.push(x); });
+    dlg.innerHTML = `<button type="button" class="rs-x" aria-label="닫기"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <form method="dialog" class="rs">
       ${pic ? `<div class="rs-ph ${kind}"><img src="recipe-img/${esc(pic)}.webp" alt="${esc(t)} 사진"></div>` : ""}
-      <button type="submit" class="rs-x" value="x" aria-label="닫기"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      <div class="rs-hd"><h3>${esc(t)}${t !== r.name ? ` <small>${esc(r.name)}</small>` : ""}</h3>
+      <div class="rs-hd"><h3>${esc(t)}</h3>${t !== r.name ? `<p>${esc(r.name)}</p>` : ""}
         <div class="rs-tags">${tags.map((x, i) => `<i${i ? "" : ' class="k"'}>${esc(x)}</i>`).join("")}${tms.map((x) => `<i class="tm">${esc(x)}</i>`).join("")}</div></div>
-      ${plate ? `<div class="rs-row rs-pl"><i>그릇</i><span>${esc(plate)}</span></div>` : ""}
-      ${dims.length ? `<div class="rs-row rs-sz"><i>크기</i><span class="rs-dims">${dims.slice(0, 6).map((x) => `<b>${esc(x)}</b>`).join("")}</span></div>` : ""}
-      ${th.length ? `<div class="rs-th"><div class="rs-th-r hd"><span>두께</span><span>옆면</span><span>레스팅</span><span>총</span></div>${th.map((x) => `<div class="rs-th-r"><span>${esc(x.cm)}</span><span>${esc(x.side)}</span><span>${esc(x.rest)}</span><b>${esc(x.total)}</b><small>굽기 ${esc(x.cook.replace(/\+/g, " + "))}</small></div>`).join("")}</div>` : ""}
-      ${ing.length ? `<div class="rs-h">재료 ${ing.length}</div><div class="rs-ing">${ing.map((x) => `<div><span>${esc(x.n)}</span><span class="a">${amt(x)}</span></div>`).join("")}</div>` : ""}
-      ${main.length ? `<div class="rs-h">조리 과정</div><ol class="rs-ol">${main.map(li).join("")}</ol>` : ""}
-      ${restHtml.map((g) => `<details class="rs-more"><summary>${esc(g.h)}</summary><ol class="rs-ol">${g.l.map(li).join("")}</ol></details>`).join("")}
-      ${ccp.length ? `<div class="rs-cc">${ccp.map((x) => `<div class="rs-row"><i>주의</i><span>${recHl(x)}</span></div>`).join("")}</div>` : ""}
+      ${plate || dims.length ? `<div class="rs-info">${plate ? `<div class="rs-row"><span class="g">그릇</span><span>${esc(plate)}</span></div>` : ""}${dims.length ? `<div class="rs-row"><span class="g">크기</span><span class="rs-dims">${dims.slice(0, 6).map((x) => `<b>${esc(x)}</b>`).join("")}</span></div>` : ""}</div>` : ""}
+      ${th.length ? `<div class="rs-h">두께별 굽기</div><div class="rs-th"><div class="rs-th-r hd"><span>두께</span><span>옆면</span><span>레스팅</span><span>총</span></div>${th.map((x) => `<div class="rs-th-r"><span>${esc(x.cm)}</span><span>${esc(x.side)}</span><span>${esc(x.rest)}</span><b>${esc(x.total)}</b><small>굽기 ${esc(x.cook.replace(/\+/g, " + "))}</small></div>`).join("")}</div>` : ""}
+      ${ing.length ? `<div class="rs-h">재료 <span>${ing.length}</span></div><div class="rs-ing">${ing.map((x) => `<div><span class="n">${recIngName(x.n)}</span><span class="a">${amt(x)}</span></div>`).join("")}</div>` : ""}
+      ${main.length ? `<div class="rs-h">조리 과정 <span>${main.filter((x) => /^\d+\./.test(x)).length}</span></div><ol class="rs-ol">${main.map(li).join("")}</ol>` : ""}
+      ${groups.map((g) => `<details class="rs-more"><summary>${esc(g.h)}</summary><ol class="rs-ol">${g.l.map(li).join("")}</ol></details>`).join("")}
+      ${ccp.length ? `<div class="rs-h cc">주의 <span>${ccp.length}</span></div><ul class="rs-cc">${ccp.map((x) => `<li><span class="g"></span><p>${recHl(x)}</p></li>`).join("")}</ul>` : ""}
     </form>`;
     dlg.showModal(); const f = dlg.querySelector("form"); f.tabIndex = -1; f.focus();
-    // 한 화면에 맞추기: 글자 비율을 줄여 가며 넘치지 않을 때까지 (0.8 아래로는 안 줄임 — 읽기 어려움)
+    // 한 화면 맞춤은 조금만(1 → 0.92): 더 줄이면 읽기 어려움(12/1 KM). 넘치면 안에서 스크롤, 아래가 흐려져 더 있음을 알림
     let rf = 1; f.style.setProperty("--rf", rf);
-    while (f.scrollHeight > f.clientHeight + 1 && rf > 0.8) { rf = Math.round((rf - 0.04) * 100) / 100; f.style.setProperty("--rf", rf); }
+    while (f.scrollHeight > f.clientHeight + 1 && rf > 0.92) { rf = Math.round((rf - 0.04) * 100) / 100; f.style.setProperty("--rf", rf); }
     f.dataset.rf = String(rf); f.dataset.fit = f.scrollHeight > f.clientHeight + 1 ? "0" : "1";
-    f.scrollTop = 0;
+    const more = () => dlg.classList.toggle("more", f.scrollTop + f.clientHeight < f.scrollHeight - 4);
+    f.scrollTop = 0; more(); f.addEventListener("scroll", more, { passive: true }); f.addEventListener("toggle", more, true);
   }
   $("recSeg").addEventListener("click", (e) => {
     const b = e.target.closest("[data-rk]"); if (!b || b.dataset.rk === recKind) return;
@@ -2340,7 +2353,7 @@
   $("recQ").addEventListener("input", () => renderRec());
   $("recBody").addEventListener("click", (e) => { const b = e.target.closest(".rc[data-ri]"); if (b) recOpen(recShown[+b.dataset.ri]); });
   $("recBody").addEventListener("error", (e) => { const im = e.target; if (im && im.tagName === "IMG") { const ph = im.closest(".rc-ph"); if (ph) ph.classList.add("none"); im.remove(); } }, true);
-  $("recDlg").addEventListener("click", (e) => { if (e.target === $("recDlg")) $("recDlg").close(); }); /* 바깥(어두운 곳)을 누르면 닫힘 */
+  $("recDlg").addEventListener("click", (e) => { if (e.target === $("recDlg") || e.target.closest(".rs-x")) $("recDlg").close(); }); /* 바깥(어두운 곳)이나 닫기 버튼 */
   const tabs = [["tabOrder", "pOrder", "발주량 계산"], ["tabPrep", "pPrep", "프랩량 계산"]];
   tabs.forEach(([t]) => $(t).addEventListener("click", () => {
     tabs.forEach(([t2, p2, title]) => { const on = t2 === t; $(t2).setAttribute("aria-selected", on); $(p2).hidden = !on; if (on) $("mainTitle").textContent = title; });
