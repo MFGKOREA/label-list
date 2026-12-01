@@ -9,6 +9,8 @@ const SCREENS = [
   ["order", async (p) => { await p.click('#dock [data-dock="order"]'); }],
   ["foh", async (p) => { await p.click('#dock [data-dock="foh"]'); }],
   ["prep", async (p) => { await p.click('#dock [data-dock="prep"]'); }],
+  ["rec-line", async (p) => { await p.click('#dock [data-dock="rec"]'); await p.waitForTimeout(200); await p.click('#recSeg [data-rk="line"]'); }],
+  ["rec-prep", async (p) => { await p.click('#dock [data-dock="rec"]'); await p.waitForTimeout(200); await p.click('#recSeg [data-rk="prep"]'); }],
   ["set", async (p) => { await p.click('#dock [data-dock="set"]'); }],
   ["forecast", async (p) => { await p.evaluate(() => window.__go("forecast")); }],
   ["report", async (p) => { await p.evaluate(() => window.__go("report:acc")); }],

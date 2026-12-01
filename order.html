@@ -686,7 +686,7 @@ button:not(:disabled):active { transform: scale(0.97); filter: brightness(0.96);
 /* ---------- 하단 독 (11/3): 발주 · 프랩 · Forecast · 리포트 · 데이터 파일 ---------- */
 .dock {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); /* 12/1: 레시피 추가로 6칸 */
   max-width: 480px; margin: 0 auto;
   padding: 6px max(8px, env(safe-area-inset-left, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-right, 0px));
   background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -1155,7 +1155,7 @@ body:has(.dock.kb) .totop, body:has(.dock.kb) .totop-pos { display: none; }
 .inv-t td small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 500; }
 #invSeg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 독 7칸 (11/26 인벤토리 추가): 390px 폭에 한 줄로 — 글자·아이콘 여백을 조금 줄임 */
-.dock button { font-size: 12px; } /* 11/28: 메뉴 7개 → 5개라 글씨를 다시 12px로 */
+.dock button { font-size: 12px; } /* 11/28: 메뉴 7개 → 5개라 글씨를 다시 12px로 (12/1 6개, 360px 폭에서도 한 줄) */
 .dock button svg { padding: 3px 9px; }
 .inv-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px; background: var(--fill); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .inv-sub input { width: 64px; font-size: 16px; padding: 6px 8px; text-align: right; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: inherit; }
@@ -1386,6 +1386,56 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .f-row .f-ev-f { flex: 0 0 100%; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; }
 .f-row .f-ev-k.promo { background: var(--accent-soft); color: var(--accent-text); } /* 12/1 브랜드 프로모션 */
 
+/* ---------- 레시피 탭 (12/1): Line/Prep · 분류 칩 · 사진 카드 2열 · 누르면 재료표 ---------- */
+.rec-cat { margin: 2px -16px 14px; padding: 0 16px; }
+.rec-g + .rec-g { margin-top: 22px; }
+.rec-g .sect { margin-bottom: 9px; }
+.rec-gn { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 560px) { .rec-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.rc { display: flex; flex-direction: column; text-align: left; border: 0; padding: 0; margin: 0; background: var(--surface); color: var(--fg); border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); font: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform .12s ease-out; }
+.rc:active { transform: scale(.97); }
+@media (prefers-reduced-motion: reduce) { .rc { transition: none; } .rc:active { transform: none; } }
+.rc-ph { position: relative; display: block; aspect-ratio: 4 / 3; background: #ffffff; overflow: hidden; }
+.rc-ph img { display: block; width: 100%; height: 100%; object-fit: contain; } /* 12/1 KM "사진 최대한 안 짤리게": 카드도 자르지 않고 칸 안에 통째로 */
+.rc-ph.line img { padding: 6px; box-sizing: border-box; }
+.rc-ph.prep { background: var(--fill-2); }
+.rc-ph::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .06); pointer-events: none; }
+.rc-ph.none { display: grid; place-items: center; background: var(--fill-2); }
+.rc-ini { font-size: 28px; font-weight: 800; color: var(--muted); opacity: .55; }
+.rc-code { position: absolute; left: 7px; top: 7px; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, .92); color: #333; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1px rgba(0, 0, 0, .06); }
+.rc-tx { display: flex; flex-direction: column; gap: 2px; padding: 9px 11px 11px; min-width: 0; }
+.rc-t { font-size: 14px; font-weight: 800; line-height: 1.3; letter-spacing: -0.02em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; }
+.rc-e { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.rc-tags i, .rd-tags i { font-style: normal; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rc-i { margin-top: 5px; font-size: 12px; line-height: 1.4; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rc-i b { font-weight: 700; color: var(--fg); opacity: .7; }
+.rec-dlg { max-height: min(88dvh, 760px); width: min(460px, calc(100vw - 24px)); overflow: hidden; }
+.rec-dlg form { display: flex; flex-direction: column; max-height: inherit; overflow-y: auto; overscroll-behavior: contain; outline: none; }
+.rd-ph { position: relative; flex: none; background: #ffffff; display: grid; place-items: center; }
+.rd-ph img { display: block; width: 100%; height: auto; max-height: 52dvh; object-fit: contain; } /* 자세히 보기는 사진 비율 그대로(자르지 않음) */
+.rd-ph.line img { padding: 10px; box-sizing: border-box; }
+.rd-ph.prep { background: var(--fill-2); }
+.rd-ph.none { aspect-ratio: auto; height: 64px; display: grid; place-items: center; background: var(--fill-2); }
+.rd-x { position: absolute; right: 10px; top: 10px; width: 36px; height: 36px; border: 0; border-radius: 999px; display: grid; place-items: center; background: rgba(0, 0, 0, .55); color: #fff; touch-action: manipulation; }
+.rd-x::before { content: ""; position: absolute; inset: -4px; }
+.rd-hd { padding: 16px 20px 12px; }
+.rd-hd h3 { margin: 0; padding: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.3; text-wrap: balance; }
+.rd-e { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+.rd-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+.rd-tags i:first-child { background: var(--fill); color: var(--fg); }
+.rd-list { border-top: 1px solid var(--line); padding: 4px 0 14px; }
+.rd-row { display: grid; grid-template-columns: var(--rd-cols, minmax(0, 1fr) auto auto); column-gap: 14px; align-items: baseline; padding: 9px 20px; border-top: 1px solid var(--line); font-size: 14px; }
+.rd-row:nth-child(2) { border-top: 0; }
+.rd-h { border-top: 0; padding-top: 10px; padding-bottom: 4px; font-size: 12px; font-weight: 800; color: var(--muted); }
+.rd-h span:not(:first-child), .rd-w, .rd-v { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rd-n { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.rd-w { font-weight: 800; }
+.rd-v { color: var(--muted); }
+.rd-h span:not(:first-child) { min-width: 48px; }
+.rc-tags i { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
 </style>
 </head>
 <body>
@@ -1528,6 +1578,23 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
       <input id="invQ" type="search" placeholder="품목 검색" aria-label="품목 검색" autocomplete="off">
     </label>
     <div id="invBody" class="inv-body"></div>
+  </section>
+  <!-- 레시피 (12/1 KM "프랩과 인벤토리 사이에 레시피 탭 · 라인/프랩 선택 · 사진이랑 간략하게 한눈에"): 시트의 이번 달 레시피 + 매장 레시피, 사진은 recipe-img/ (본사 레시피 PDF의 완성 사진) -->
+  <section class="view" id="v-rec" aria-label="레시피" hidden>
+    <div class="nav">
+      <h2>레시피</h2>
+      <span class="right" id="recN"></span>
+    </div>
+    <div class="seg" role="tablist" aria-label="레시피 종류" id="recSeg">
+      <button type="button" role="tab" data-rk="line" aria-selected="true">Line</button>
+      <button type="button" role="tab" data-rk="prep" aria-selected="false">Prep</button>
+    </div>
+    <label class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="recQ" type="search" placeholder="메뉴 · 재료 검색" aria-label="레시피 검색" autocomplete="off">
+    </label>
+    <div class="chips rec-cat" id="recCat" role="group" aria-label="분류"></div>
+    <div id="recBody" class="rec-body"></div>
   </section>
   <!-- 품목 설정 (11/28 KM 시안 3): 발주 품목 설정 목록에서 [설정] → 보이기·소분·레시피만 스위치, 여유분 슬라이더, 보관 위치, 고급 설정 -->
   <section class="view" id="v-item" aria-label="품목 설정" hidden>
@@ -1756,11 +1823,13 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
   <button type="button" data-dock="order" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.8 12 3.5l8.5 4.3v8.4L12 20.5l-8.5-4.3z"/><path d="M3.5 7.8 12 12l8.5-4.2M12 12v8.5"/><path d="m7.8 5.6 8.5 4.3"/></svg><span>발주</span></button>
   <button type="button" data-dock="foh"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h12l-1.5 17h-9z"/><path d="M6.6 9.5h10.8"/></svg><span>FOH 발주</span></button>
   <button type="button" data-dock="prep"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16v4.5a4.5 4.5 0 0 1-4.5 4.5h-7A4.5 4.5 0 0 1 4 15.5z"/><path d="M2.5 11h19"/><path d="M9 3.5c-.8.9-.8 2 0 3M12 3c-.8.9-.8 2.4 0 3.5M15 3.5c-.8.9-.8 2 0 3"/></svg><span>프랩</span></button>
+  <button type="button" data-dock="rec"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9.5 7v4M11.5 7v4M10.5 11v4.5M15 7c-.9.8-1.2 2.2-.6 3.6l.6.4v4.5"/></svg><span>레시피</span></button>
   <button type="button" data-dock="inv"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 3.5v2h6v-2"/><path d="M8.5 10.5l1.5 1.5 3-3M8.5 16h7"/></svg><span>인벤토리</span></button>
   <button type="button" data-dock="set"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>설정</span></button>
 </nav>
 <dialog id="misDlg" class="mdlg" aria-label="GW 전송 확인"></dialog>
 <dialog id="a2hsDlg" class="mdlg a2" aria-label="홈 화면에 추가"></dialog>
+<dialog id="recDlg" class="mdlg rec-dlg" aria-label="레시피"></dialog>
 <span class="totop-pos" id="toTopPos" aria-hidden="true"></span><button type="button" class="totop" id="toTop" aria-label="맨 위로"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg>맨 위로</button>
 <div class="toast" id="toast" hidden></div>
 
@@ -3939,7 +4008,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   // =========================================================
   // 화면
   // =========================================================
-  const views = { main: "v-main", forecast: "v-forecast", files: "v-files", report: "v-report", help: "v-help", loc: "v-loc", log: "v-log", veg: "v-veg", inv: "v-inv", item: "v-item", alerts: "v-alerts", set: "v-set" };
+  const views = { main: "v-main", forecast: "v-forecast", files: "v-files", report: "v-report", help: "v-help", loc: "v-loc", log: "v-log", veg: "v-veg", inv: "v-inv", rec: "v-rec", item: "v-item", alerts: "v-alerts", set: "v-set" };
   // ---------- 모션 (폰 설정에서 "동작 줄이기"면 전부 끔) ----------
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const CK = '<svg class="ck" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.4 4.9 9 9.8 3.4"/></svg>';
@@ -3960,13 +4029,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
   // 데이터 리포트를 열 때만 학습량 숫자가 0부터 올라가며 게이지가 참
   let xpAnim = false, xpTok = 0;
-  // 11/28 KM "Forecast·리포트·데이터 파일을 하나로 합치고 설정": 하단 메뉴는 발주·FOH 발주·프랩·인벤토리·설정 5개.
+  // 11/28 KM "Forecast·리포트·데이터 파일을 하나로 합치고 설정": 하단 메뉴는 발주·FOH 발주·프랩·인벤토리·설정 5개 (12/1 프랩과 인벤토리 사이에 레시피 → 6개).
   //  나머지 화면은 모두 설정에서 들어가는 하위 화면. 데이터 파일·리포트의 2×2 분류 카드는 없애고 묶음(.catpane) 하나가 화면 하나 — go("files:month")처럼 "화면:묶음"으로 감
   //  뒤로가기(.back): 온 길로 돌아감(prevOf). 발주 화면의 Forecast 타일로 들어왔으면 발주로, 설정에서 들어왔으면 설정으로
   const PANE = { files: { month: "월별 자료", recipe: "레시피 · 품목 연결", conn: "구글 시트 연결 · 백업" }, report: { hlth: "GW 상황판", acc: "발주 정확도", learn: "학습 상태", req: "데이터 요청" } };
-  const paneCur = { files: "month", report: "hlth" }, TOP = new Set(["main", "inv", "set"]), prevOf = {};
+  const paneCur = { files: "month", report: "hlth" }, TOP = new Set(["main", "inv", "rec", "set"]), prevOf = {};
   let curView = "main";
-  const dockKeyOf = (v) => (v === "main" ? ($("pPrep").hidden ? (scope === "foh" ? "foh" : "order") : "prep") : v === "inv" ? "inv" : "set");
+  const dockKeyOf = (v) => (v === "main" ? ($("pPrep").hidden ? (scope === "foh" ? "foh" : "order") : "prep") : v === "inv" ? "inv" : v === "rec" ? "rec" : "set");
   function go(dest, back) {
     const [to, cat] = String(dest).split(":");
     if (!views[to]) return;
@@ -3988,6 +4057,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (to === "log") renderStockLog();
     if (to === "veg") renderVeg();
     if (to === "inv") renderInv();
+    if (to === "rec") renderRec();
     if (to === "item") renderItem();
     if (to === "alerts") renderAlerts();
     if (to === "set") renderSet();
@@ -4045,6 +4115,82 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     i.value = q > 0 ? String(q) : "";
     renderMis();
   });
+  // ---------- 레시피 (12/1 KM "프랩과 인벤토리 탭 사이에 레시피 탭 · 라인/프랩 선택 · 사진이랑 간략하게 정리해서 한눈에") ----------
+  //  목록 = 시트에 올린 가장 늦은 달의 레시피(line/prep) + 매장 레시피(customRecipes 중 months·until 없는 것, 같은 이름이면 매장 것). 계산에 쓰는 latestRecipes와 달리 지난 달에만 있던 메뉴는 안 보임
+  //  사진 = recipe-img/map.json ("line:이름 열쇠" → 파일, build.py가 앱 안에 넣음). 본사 레시피 PDF(261127)의 완성 사진(Standard Plating · Standard Quality)만 잘라 둠 — 글자(만드는 법)는 넣지 않음. 사진 없는 레시피는 글자 칸
+  //  분류 = 코드 앞 번호(4-2 → 파스타). 코드 '시즌-N' = 시즌, '매장' = 매장 레시피
+  const REC_CAT = { line: { 1: "샐러드", 2: "애피타이저", 3: "피자", 4: "파스타", 5: "라이스", 6: "스테이크", 7: "사이드", 8: "디저트", 9: "브런치", 10: "키즈" }, prep: { 1: "오일", 2: "농산물", 3: "해산물", 4: "육류", 5: "공산품", 6: "소스", 7: "시즌", 8: "브런치" } };
+  let recKind = "line", recCatSel = "", recShown = [];
+  const recImg = {"line:applecheesefries":"l2_1","line:baconcheesepotatobowl":"l9_2","line:blossomprosciuttogarlicpizzapan":"l3_5","line:broccolifritto":"l7_5","line:burratacheesesalad":"l1_1","line:calamarifritto":"l2_3","line:carrotrapee":"l7_8","line:creamygarliccarbonara":"l4_3","line:crispygarlicsteakribs":"l6_10","line:crispygarlicsteakribsgriddle":"l6_11","line:crispygarlicsteakribs그리들":"l6_11","line:deepgreensunrisejuice":"l9_11","line:edgedoughdocking":"l3_4","line:foreststripsteak":"l6_3","line:foreststripsteakgriddle":"l6_4","line:foreststrip그리들":"l6_4","line:foreststrip차그릴":"l6_3","line:fourgarlicsteakpasta":"l4_2","line:fourgarlicsteakpasta안맵게":"l4_2","line:frenchfries":"l7_3","line:freshricottachickensalad":"l9_3","line:gardenhousesalad":"l1_6","line:garlicblossomprosciuttopizza":"l3_5","line:garlicbutterrice":"l7_4","line:garlicbutterrice1팩":"l7_4","line:garlicchiliporkribrice":"l5_3","line:garlicchiliporkribricenospicy":"l5_4","line:garlicchiliporkribrice안맵게":"l5_4","line:garlicchilishrimppasta":"l4_8","line:garlicmyeongran":"l4_4","line:garlicmyeongranpasta":"l4_4","line:garlicpeno":"l4_1","line:garlicpenopasta":"l4_1","line:garlicsnowingpizzaroma":"l3_2","line:garlicsnowingsteak":"l6_1","line:garlicsnowingsteakgriddle":"l6_2","line:garlicsnowingsteak그리들":"l6_2","line:garlicsnowingsteak차그릴":"l6_1","line:glowacaibowl":"l9_10","line:glowdeepgreenjuice/glowsunrisejuice":"l9_11","line:glowuptteokbokkiplatter":"l9_5","line:goldenlayerssignaturelasagna":"l4_7","line:gorgonzolapizzaroma":"l3_1","line:grandgarlicbonesteak":"l6_9","line:grandgarlicbonesteaksmoky":"l6_12","line:grandgarlicbonesteakwithribssmokyshrimp":"l6_12","line:honeycombmilkparfait":"l8_3","line:honeygarlicfries":"l7_7","line:honeygarribstower":"l6_8","line:honeygorgonzolapanini":"l9_9","line:jamboneggsbenedict":"l9_7","line:madcreamfiletsteak":"l6_5","line:madcreamfiletsteakgriddle":"l6_6","line:madcreamfilet그리들":"l6_6","line:madcreamfilet차그릴":"l6_5","line:madsignatureglazedribs":"l6_7","line:madsteakchickenplatter":"l9_6","line:mandarinechickensalad":"l1_2","line:mashedpotato":"l7_6","line:milkparfait":"l8_3","line:mushroomsoup":"l7_1","line:overflowpastared":"l4_6","line:overflowpastawhite":"l4_5","line:potatosoup":"l7_2","line:ricottacheesedoubleberrybri":"l9_8","line:ricottacheesedoubleberrybrioche":"l9_8","line:rigatoniraguwithburrata":"l4_7","line:seasonalricottaluxesalad":"l1_3","line:smokychipotlegorgonzola":"l3_8","line:smokychipotlegorgonzolapizza":"l3_8","line:smokychipotlepizza":"l3_6","line:smokychipotlesnowingpizza":"l3_7","line:smokyrosepasta":"l4_10","line:smokyrosepasta안맵":"l4_11","line:smokyrosepasta안맵게":"l4_11","line:sousvidepeppersteak":"l9_12","line:steakluxesalad":"l1_4","line:steakluxesaladgriddle":"l1_5","line:steakluxesalad그리들":"l1_5","line:sweetgarlicicecream":"l8_2","line:tiramisuvanilla":"l8_1","line:toktokgarlicsizzlingrice":"l5_1","line:toktokgarlicsizzlingrice안":"l5_2","line:toktokgarlicsizzlingrice안맵게":"l5_2","line:trufflemushroombowl":"l9_1","line:trufflemushroomjambonpizza":"l3_3","line:trufflemushroomjambonpizzaroma":"l3_3","line:whitelayerssnowinglasagna":"l9_4","line:wildbroccolifritto":"l2_2","prep:1/2cherrytomato":"p2_6","prep:blackolive":"p5_3","prep:blackoliveslice":"p5_3","prep:boiledgarlic":"p2_8","prep:briocheslicethawing":"p8_2","prep:broccoli":"p2_3","prep:brusselssproutportion":"ps1","prep:calamarifrittojalapenofrozencalamarionion":"p5_8","prep:carrotrape":"ps8","prep:carrotrapee":"ps8","prep:chickendiceportionthawing":"p4_2","prep:clammeatchop":"p3_3","prep:clamportionthawing":"p3_2","prep:cookedbaconchop":"p4_3","prep:cookedrigatoni":"p5_12","prep:creamgbg":"p5_9","prep:creamgbggbg":"p5_9","prep:cuttingbeef":"p4_4","prep:deepgreenjuiceprep":"p8_5","prep:eggbatter":"p8_7","prep:fingerribsportionthawing":"p4_1","prep:fishcakericecakeportion":"p8_1","prep:friedeggplant":"p2_10","prep:friedgarlic":"p2_9","prep:friedoystermushroomsportion":"ps5","prep:frozenacaimix":"p8_4","prep:frozengorgonzolaportion":"p5_2","prep:garlicbouillon":"p1_3","prep:garliccreamcheese":"p6_4","prep:garliconioncrumble":"ps3","prep:garlicscapesportionthawing":"ps4","prep:granapadanoblock":"p5_1","prep:greenonionchop":"p2_7","prep:grilledleekportion":"ps6","prep:grilledshrimpprep":"p3_5","prep:herbpreprosemary":"p2_1","prep:honeymustardsauce":"ps7","prep:jalapenocalamarionion":"p5_8","prep:jalapenochop":"p5_6","prep:lasagnaready":"p5_11","prep:luxeportion":"p2_13","prep:madoil":"p1_1","prep:madstock":"p1_2","prep:madtomatosauce":"p6_2","prep:mandarine":"p5_4","prep:marinadegrilledshrimpprep":"p3_5","prep:mashedpotato":"p5_10","prep:mushroommixportion":"p2_12","prep:mushroomsauce":"p6_5","prep:paniniprep":"p8_9","prep:pineapplechunk":"p5_5","prep:pizzapancoating":"ps9","prep:potatoslicethawing":"p2_14","prep:redbellpepperdice":"p2_5","prep:redonionslice":"p2_4","prep:roastedmushroom":"p2_11","prep:rucola":"p2_2","prep:sauteshrimp":"p3_4","prep:seafoodmixportionthawing":"p3_1","prep:seasoningmix":"p5_7","prep:sizzlingsauce":"p6_1","prep:smokychipotlesauce":"p6_7","prep:smokyredonionprep":"p2_15","prep:sorbetrape":"ps2","prep:sweetcheesesauce":"p6_6","prep:tomatoragusauce":"p8_8","prep:tteokbokkisauce":"p8_6","prep:whitelasagnasauce":"p8_3","prep:wholegraincreamsauce":"p6_3"} || {}; /* build.py가 recipe-img/map.json을 넣음 */
+  try { if (localStorage.getItem("recKind") === "prep") recKind = "prep"; } catch (e) {}
+  const recKey = (s) => String(s || "").replace(/&amp;/g, "&").replace(/½/g, "1/2").toLowerCase().replace(/[^0-9a-z가-힣/]/g, "");
+  function recList(kind) {
+    let last = null;
+    months().forEach((m) => { const f = mget(m)[kind]; if (f && Array.isArray(f.recipes) && f.recipes.length) last = f.recipes; });
+    const map = new Map();
+    (last || []).forEach((r) => { if (r && r.name) map.set(r.name, r); });
+    ((db.customRecipes || {})[kind] || []).forEach((r) => { if (r && r.name && !r.months && !r.until) map.set(r.name, { ...r, store: true }); });
+    return [...map.values()];
+  }
+  const recCatOf = (kind, r) => { const c = String(r.code || ""), m = c.match(/^(\d+)-/); if (m) return REC_CAT[kind][m[1]] || "기타"; if (/^시즌/.test(c)) return "시즌"; return r.store || c === "매장" ? "매장" : "기타"; };
+  const recOrd = (r) => { const c = String(r.code || ""), m = c.match(/^(\d+)-(\d+)/), z = c.match(/^시즌-(\d+)/); return m ? +m[1] * 1000 + +m[2] : z ? 7000 + +z[1] : 99000; };
+  const recPic = (kind, r) => (recImg && recImg[kind + ":" + recKey(r.name)]) || "";
+  const recTitle = (r) => String(r.short || "").trim() || r.name;
+  const recCode = (r) => String(r.code || "").replace(/^시즌-/, "S");
+  function renderRec() {
+    document.querySelectorAll("#recSeg [data-rk]").forEach((b) => b.setAttribute("aria-selected", b.dataset.rk === recKind));
+    const kind = recKind, all = recList(kind).sort((a, b) => recOrd(a) - recOrd(b) || a.name.localeCompare(b.name));
+    const q = recKey($("recQ").value);
+    const hit = (r) => !q || [r.name, r.short, r.code, ...(r.ing || []).map((x) => x && x.n)].some((s) => recKey(s).includes(q));
+    const cats = []; all.forEach((r) => { const c = recCatOf(kind, r); if (!cats.includes(c)) cats.push(c); });
+    if (recCatSel && !cats.includes(recCatSel)) recCatSel = "";
+    const cnt = (c) => all.filter((r) => hit(r) && (!c || recCatOf(kind, r) === c)).length;
+    $("recCat").innerHTML = ["", ...cats].map((c) => `<button type="button" data-rc="${esc(c)}" aria-pressed="${c === recCatSel}">${c || "전체"}<span class="cnt">${cnt(c)}</span></button>`).join("");
+    recShown = all.filter((r) => hit(r) && (!recCatSel || recCatOf(kind, r) === recCatSel));
+    const pics = recShown.filter((r) => recPic(kind, r)).length;
+    $("recN").textContent = all.length ? `${kind === "line" ? "Line" : "Prep"} ${all.length}개` : "";
+    if (!all.length) { $("recBody").innerHTML = `<div class="empty">아직 ${kind === "line" ? "Line" : "Prep"} 레시피가 없어요<br>설정 › 월별 자료에서 레시피 PDF를 올리면 보여요</div>`; return; }
+    if (!recShown.length) { $("recBody").innerHTML = `<div class="empty">'${esc($("recQ").value.trim())}'에 맞는 레시피가 없어요</div>`; return; }
+    const card = (r) => {
+      const i = recShown.indexOf(r), pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
+      const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : []; /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
+      return `<button type="button" class="rc" data-ri="${i}">
+        <span class="rc-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="" loading="lazy" decoding="async">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}${r.code ? `<span class="rc-code">${esc(recCode(r))}</span>` : ""}</span>
+        <span class="rc-tx"><span class="rc-t">${esc(t)}</span>${t !== r.name ? `<span class="rc-e">${esc(r.name)}</span>` : ""}
+        ${meta.length ? `<span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}</span>` : ""}
+        <span class="rc-i">${ing.length ? esc(ing.slice(0, 4).map((x) => x.n).join(" · ")) + (ing.length > 4 ? ` <b>+${ing.length - 4}</b>` : "") : "재료 정보 없음"}</span></span>
+      </button>`;
+    };
+    const grouped = !q && !recCatSel;
+    $("recBody").innerHTML = grouped
+      ? cats.map((c) => { const list = recShown.filter((r) => recCatOf(kind, r) === c); return `<div class="rec-g"><div class="sect"><span>${esc(c)}</span><span class="rec-gn">${list.length}</span></div><div class="rec-grid">${list.map(card).join("")}</div></div>`; }).join("")
+      : `<div class="rec-grid">${recShown.map(card).join("")}</div>`;
+    $("recBody").dataset.pics = String(pics);
+  }
+  function recOpen(r) {
+    const dlg = $("recDlg"); if (!dlg || !r) return;
+    const kind = recKind, pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
+    const tags = [recCatOf(kind, r), r.code ? recCode(r) : "", kind === "prep" && r.yield ? `수율 ${r.yield}` : "", kind === "prep" && num(r.shelf) > 0 ? `보관 ${num(r.shelf)}일` : "", r.store ? "매장 레시피" : ""].filter(Boolean);
+    const hasW = ing.some((x) => String(x.w || "").trim()), hasV = ing.some((x) => String(x.v || "").trim());
+    dlg.innerHTML = `<form method="dialog">
+      <div class="rd-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="${esc(t)} 사진">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}
+        <button type="submit" class="rd-x" value="x" aria-label="닫기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="rd-hd"><h3>${esc(t)}</h3>${t !== r.name ? `<p class="rd-e">${esc(r.name)}</p>` : ""}<div class="rd-tags">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</div></div>
+      <div class="rd-list">${ing.length ? `<div class="rd-row rd-h"><span>재료 ${ing.length}</span>${hasW ? "<span>무게</span>" : ""}${hasV ? "<span>양</span>" : ""}</div>` + ing.map((x) => `<div class="rd-row"><span class="rd-n">${esc(x.n)}</span>${hasW ? `<span class="rd-w">${esc(String(x.w || "").trim() || "–")}</span>` : ""}${hasV ? `<span class="rd-v">${esc(String(x.v || "").trim() || "–")}</span>` : ""}</div>`).join("") : `<div class="empty">재료 정보가 없어요</div>`}</div>
+    </form>`;
+    dlg.querySelector(".rd-list").style.setProperty("--rd-cols", hasW && hasV ? "minmax(0,1fr) auto auto" : hasW || hasV ? "minmax(0,1fr) auto" : "1fr");
+    dlg.showModal(); const f = dlg.querySelector("form"); f.tabIndex = -1; f.focus();
+  }
+  $("recSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-rk]"); if (!b || b.dataset.rk === recKind) return;
+    recKind = b.dataset.rk; recCatSel = ""; try { localStorage.setItem("recKind", recKind); } catch (err) {}
+    renderRec(); window.scrollTo(0, 0);
+  });
+  $("recCat").addEventListener("click", (e) => { const b = e.target.closest("[data-rc]"); if (!b) return; recCatSel = b.dataset.rc === recCatSel ? "" : b.dataset.rc; renderRec(); });
+  $("recQ").addEventListener("input", () => renderRec());
+  $("recBody").addEventListener("click", (e) => { const b = e.target.closest(".rc[data-ri]"); if (b) recOpen(recShown[+b.dataset.ri]); });
+  $("recBody").addEventListener("error", (e) => { const im = e.target; if (im && im.tagName === "IMG") { const ph = im.closest(".rc-ph"); if (ph) ph.classList.add("none"); im.remove(); } }, true);
+  $("recDlg").addEventListener("click", (e) => { if (e.target === $("recDlg")) $("recDlg").close(); }); /* 바깥(어두운 곳)을 누르면 닫힘 */
   const tabs = [["tabOrder", "pOrder", "발주량 계산"], ["tabPrep", "pPrep", "프랩량 계산"]];
   tabs.forEach(([t]) => $(t).addEventListener("click", () => {
     tabs.forEach(([t2, p2, title]) => { const on = t2 === t; $(t2).setAttribute("aria-selected", on); $(p2).hidden = !on; if (on) $("mainTitle").textContent = title; });

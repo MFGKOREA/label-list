@@ -2050,7 +2050,7 @@
   // =========================================================
   // 화면
   // =========================================================
-  const views = { main: "v-main", forecast: "v-forecast", files: "v-files", report: "v-report", help: "v-help", loc: "v-loc", log: "v-log", veg: "v-veg", inv: "v-inv", item: "v-item", alerts: "v-alerts", set: "v-set" };
+  const views = { main: "v-main", forecast: "v-forecast", files: "v-files", report: "v-report", help: "v-help", loc: "v-loc", log: "v-log", veg: "v-veg", inv: "v-inv", rec: "v-rec", item: "v-item", alerts: "v-alerts", set: "v-set" };
   // ---------- 모션 (폰 설정에서 "동작 줄이기"면 전부 끔) ----------
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const CK = '<svg class="ck" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.4 4.9 9 9.8 3.4"/></svg>';
@@ -2071,13 +2071,13 @@
   }
   // 데이터 리포트를 열 때만 학습량 숫자가 0부터 올라가며 게이지가 참
   let xpAnim = false, xpTok = 0;
-  // 11/28 KM "Forecast·리포트·데이터 파일을 하나로 합치고 설정": 하단 메뉴는 발주·FOH 발주·프랩·인벤토리·설정 5개.
+  // 11/28 KM "Forecast·리포트·데이터 파일을 하나로 합치고 설정": 하단 메뉴는 발주·FOH 발주·프랩·인벤토리·설정 5개 (12/1 프랩과 인벤토리 사이에 레시피 → 6개).
   //  나머지 화면은 모두 설정에서 들어가는 하위 화면. 데이터 파일·리포트의 2×2 분류 카드는 없애고 묶음(.catpane) 하나가 화면 하나 — go("files:month")처럼 "화면:묶음"으로 감
   //  뒤로가기(.back): 온 길로 돌아감(prevOf). 발주 화면의 Forecast 타일로 들어왔으면 발주로, 설정에서 들어왔으면 설정으로
   const PANE = { files: { month: "월별 자료", recipe: "레시피 · 품목 연결", conn: "구글 시트 연결 · 백업" }, report: { hlth: "GW 상황판", acc: "발주 정확도", learn: "학습 상태", req: "데이터 요청" } };
-  const paneCur = { files: "month", report: "hlth" }, TOP = new Set(["main", "inv", "set"]), prevOf = {};
+  const paneCur = { files: "month", report: "hlth" }, TOP = new Set(["main", "inv", "rec", "set"]), prevOf = {};
   let curView = "main";
-  const dockKeyOf = (v) => (v === "main" ? ($("pPrep").hidden ? (scope === "foh" ? "foh" : "order") : "prep") : v === "inv" ? "inv" : "set");
+  const dockKeyOf = (v) => (v === "main" ? ($("pPrep").hidden ? (scope === "foh" ? "foh" : "order") : "prep") : v === "inv" ? "inv" : v === "rec" ? "rec" : "set");
   function go(dest, back) {
     const [to, cat] = String(dest).split(":");
     if (!views[to]) return;
@@ -2099,6 +2099,7 @@
     if (to === "log") renderStockLog();
     if (to === "veg") renderVeg();
     if (to === "inv") renderInv();
+    if (to === "rec") renderRec();
     if (to === "item") renderItem();
     if (to === "alerts") renderAlerts();
     if (to === "set") renderSet();
@@ -2156,6 +2157,82 @@
     i.value = q > 0 ? String(q) : "";
     renderMis();
   });
+  // ---------- 레시피 (12/1 KM "프랩과 인벤토리 탭 사이에 레시피 탭 · 라인/프랩 선택 · 사진이랑 간략하게 정리해서 한눈에") ----------
+  //  목록 = 시트에 올린 가장 늦은 달의 레시피(line/prep) + 매장 레시피(customRecipes 중 months·until 없는 것, 같은 이름이면 매장 것). 계산에 쓰는 latestRecipes와 달리 지난 달에만 있던 메뉴는 안 보임
+  //  사진 = recipe-img/map.json ("line:이름 열쇠" → 파일, build.py가 앱 안에 넣음). 본사 레시피 PDF(261127)의 완성 사진(Standard Plating · Standard Quality)만 잘라 둠 — 글자(만드는 법)는 넣지 않음. 사진 없는 레시피는 글자 칸
+  //  분류 = 코드 앞 번호(4-2 → 파스타). 코드 '시즌-N' = 시즌, '매장' = 매장 레시피
+  const REC_CAT = { line: { 1: "샐러드", 2: "애피타이저", 3: "피자", 4: "파스타", 5: "라이스", 6: "스테이크", 7: "사이드", 8: "디저트", 9: "브런치", 10: "키즈" }, prep: { 1: "오일", 2: "농산물", 3: "해산물", 4: "육류", 5: "공산품", 6: "소스", 7: "시즌", 8: "브런치" } };
+  let recKind = "line", recCatSel = "", recShown = [];
+  const recImg = /*RECIPE_IMG_MAP*/null || {}; /* build.py가 recipe-img/map.json을 넣음 */
+  try { if (localStorage.getItem("recKind") === "prep") recKind = "prep"; } catch (e) {}
+  const recKey = (s) => String(s || "").replace(/&amp;/g, "&").replace(/½/g, "1/2").toLowerCase().replace(/[^0-9a-z가-힣/]/g, "");
+  function recList(kind) {
+    let last = null;
+    months().forEach((m) => { const f = mget(m)[kind]; if (f && Array.isArray(f.recipes) && f.recipes.length) last = f.recipes; });
+    const map = new Map();
+    (last || []).forEach((r) => { if (r && r.name) map.set(r.name, r); });
+    ((db.customRecipes || {})[kind] || []).forEach((r) => { if (r && r.name && !r.months && !r.until) map.set(r.name, { ...r, store: true }); });
+    return [...map.values()];
+  }
+  const recCatOf = (kind, r) => { const c = String(r.code || ""), m = c.match(/^(\d+)-/); if (m) return REC_CAT[kind][m[1]] || "기타"; if (/^시즌/.test(c)) return "시즌"; return r.store || c === "매장" ? "매장" : "기타"; };
+  const recOrd = (r) => { const c = String(r.code || ""), m = c.match(/^(\d+)-(\d+)/), z = c.match(/^시즌-(\d+)/); return m ? +m[1] * 1000 + +m[2] : z ? 7000 + +z[1] : 99000; };
+  const recPic = (kind, r) => (recImg && recImg[kind + ":" + recKey(r.name)]) || "";
+  const recTitle = (r) => String(r.short || "").trim() || r.name;
+  const recCode = (r) => String(r.code || "").replace(/^시즌-/, "S");
+  function renderRec() {
+    document.querySelectorAll("#recSeg [data-rk]").forEach((b) => b.setAttribute("aria-selected", b.dataset.rk === recKind));
+    const kind = recKind, all = recList(kind).sort((a, b) => recOrd(a) - recOrd(b) || a.name.localeCompare(b.name));
+    const q = recKey($("recQ").value);
+    const hit = (r) => !q || [r.name, r.short, r.code, ...(r.ing || []).map((x) => x && x.n)].some((s) => recKey(s).includes(q));
+    const cats = []; all.forEach((r) => { const c = recCatOf(kind, r); if (!cats.includes(c)) cats.push(c); });
+    if (recCatSel && !cats.includes(recCatSel)) recCatSel = "";
+    const cnt = (c) => all.filter((r) => hit(r) && (!c || recCatOf(kind, r) === c)).length;
+    $("recCat").innerHTML = ["", ...cats].map((c) => `<button type="button" data-rc="${esc(c)}" aria-pressed="${c === recCatSel}">${c || "전체"}<span class="cnt">${cnt(c)}</span></button>`).join("");
+    recShown = all.filter((r) => hit(r) && (!recCatSel || recCatOf(kind, r) === recCatSel));
+    const pics = recShown.filter((r) => recPic(kind, r)).length;
+    $("recN").textContent = all.length ? `${kind === "line" ? "Line" : "Prep"} ${all.length}개` : "";
+    if (!all.length) { $("recBody").innerHTML = `<div class="empty">아직 ${kind === "line" ? "Line" : "Prep"} 레시피가 없어요<br>설정 › 월별 자료에서 레시피 PDF를 올리면 보여요</div>`; return; }
+    if (!recShown.length) { $("recBody").innerHTML = `<div class="empty">'${esc($("recQ").value.trim())}'에 맞는 레시피가 없어요</div>`; return; }
+    const card = (r) => {
+      const i = recShown.indexOf(r), pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
+      const yl = String(r.yield || "").replace(/\s*\(.*$/, "").trim(), meta = kind === "prep" ? [/\d/.test(yl) ? `수율 ${yl}` : "", num(r.shelf) > 0 ? `${num(r.shelf)}일` : ""].filter(Boolean) : []; /* 카드는 짧게: "As needed" 수율은 빼고 괄호 설명은 자세히 보기에서만 */
+      return `<button type="button" class="rc" data-ri="${i}">
+        <span class="rc-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="" loading="lazy" decoding="async">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}${r.code ? `<span class="rc-code">${esc(recCode(r))}</span>` : ""}</span>
+        <span class="rc-tx"><span class="rc-t">${esc(t)}</span>${t !== r.name ? `<span class="rc-e">${esc(r.name)}</span>` : ""}
+        ${meta.length ? `<span class="rc-tags">${meta.map((m) => `<i>${esc(m)}</i>`).join("")}</span>` : ""}
+        <span class="rc-i">${ing.length ? esc(ing.slice(0, 4).map((x) => x.n).join(" · ")) + (ing.length > 4 ? ` <b>+${ing.length - 4}</b>` : "") : "재료 정보 없음"}</span></span>
+      </button>`;
+    };
+    const grouped = !q && !recCatSel;
+    $("recBody").innerHTML = grouped
+      ? cats.map((c) => { const list = recShown.filter((r) => recCatOf(kind, r) === c); return `<div class="rec-g"><div class="sect"><span>${esc(c)}</span><span class="rec-gn">${list.length}</span></div><div class="rec-grid">${list.map(card).join("")}</div></div>`; }).join("")
+      : `<div class="rec-grid">${recShown.map(card).join("")}</div>`;
+    $("recBody").dataset.pics = String(pics);
+  }
+  function recOpen(r) {
+    const dlg = $("recDlg"); if (!dlg || !r) return;
+    const kind = recKind, pic = recPic(kind, r), t = recTitle(r), ing = (r.ing || []).filter((x) => x && x.n);
+    const tags = [recCatOf(kind, r), r.code ? recCode(r) : "", kind === "prep" && r.yield ? `수율 ${r.yield}` : "", kind === "prep" && num(r.shelf) > 0 ? `보관 ${num(r.shelf)}일` : "", r.store ? "매장 레시피" : ""].filter(Boolean);
+    const hasW = ing.some((x) => String(x.w || "").trim()), hasV = ing.some((x) => String(x.v || "").trim());
+    dlg.innerHTML = `<form method="dialog">
+      <div class="rd-ph ${kind}${pic ? "" : " none"}">${pic ? `<img src="recipe-img/${esc(pic)}.webp" alt="${esc(t)} 사진">` : `<span class="rc-ini" aria-hidden="true">${esc(t.slice(0, 1))}</span>`}
+        <button type="submit" class="rd-x" value="x" aria-label="닫기"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="rd-hd"><h3>${esc(t)}</h3>${t !== r.name ? `<p class="rd-e">${esc(r.name)}</p>` : ""}<div class="rd-tags">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</div></div>
+      <div class="rd-list">${ing.length ? `<div class="rd-row rd-h"><span>재료 ${ing.length}</span>${hasW ? "<span>무게</span>" : ""}${hasV ? "<span>양</span>" : ""}</div>` + ing.map((x) => `<div class="rd-row"><span class="rd-n">${esc(x.n)}</span>${hasW ? `<span class="rd-w">${esc(String(x.w || "").trim() || "–")}</span>` : ""}${hasV ? `<span class="rd-v">${esc(String(x.v || "").trim() || "–")}</span>` : ""}</div>`).join("") : `<div class="empty">재료 정보가 없어요</div>`}</div>
+    </form>`;
+    dlg.querySelector(".rd-list").style.setProperty("--rd-cols", hasW && hasV ? "minmax(0,1fr) auto auto" : hasW || hasV ? "minmax(0,1fr) auto" : "1fr");
+    dlg.showModal(); const f = dlg.querySelector("form"); f.tabIndex = -1; f.focus();
+  }
+  $("recSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-rk]"); if (!b || b.dataset.rk === recKind) return;
+    recKind = b.dataset.rk; recCatSel = ""; try { localStorage.setItem("recKind", recKind); } catch (err) {}
+    renderRec(); window.scrollTo(0, 0);
+  });
+  $("recCat").addEventListener("click", (e) => { const b = e.target.closest("[data-rc]"); if (!b) return; recCatSel = b.dataset.rc === recCatSel ? "" : b.dataset.rc; renderRec(); });
+  $("recQ").addEventListener("input", () => renderRec());
+  $("recBody").addEventListener("click", (e) => { const b = e.target.closest(".rc[data-ri]"); if (b) recOpen(recShown[+b.dataset.ri]); });
+  $("recBody").addEventListener("error", (e) => { const im = e.target; if (im && im.tagName === "IMG") { const ph = im.closest(".rc-ph"); if (ph) ph.classList.add("none"); im.remove(); } }, true);
+  $("recDlg").addEventListener("click", (e) => { if (e.target === $("recDlg")) $("recDlg").close(); }); /* 바깥(어두운 곳)을 누르면 닫힘 */
   const tabs = [["tabOrder", "pOrder", "발주량 계산"], ["tabPrep", "pPrep", "프랩량 계산"]];
   tabs.forEach(([t]) => $(t).addEventListener("click", () => {
     tabs.forEach(([t2, p2, title]) => { const on = t2 === t; $(t2).setAttribute("aria-selected", on); $(p2).hidden = !on; if (on) $("mainTitle").textContent = title; });
