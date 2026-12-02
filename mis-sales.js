@@ -1036,13 +1036,23 @@
         if (!scout && gs.length && label === "수불현황") {
           // 열 머리글이 모두 '수량'·'금액'이라 열 이름(field)으로 읽음: I_CRYOVR 이월(=지난달 말 재고) · I_RCVD 입고 · I_TRSFR 이동입고 · O_TRSFR 이동출고 · O_CLAIM 반품 · O_USED 사용 · STOCK 재고(이 달 말)
           const g = gs.find((x) => colsOf(x).some((c) => c.field === "STOCK_QTY")), o = g && $(g).datagrid("options");
+          // 12/2 첫 실제 조회: 쪽 나누기(pagination)가 켜진 표지만 한 쪽에 234줄이 다 나옴 → 전체 줄 수(total)보다 적게 받았을 때만 쪽마다 넘겨 모음
+          let raw = g ? L.raw(g) || [] : [];
+          if (g && o.pagination) {
+            const total = +((($(g).datagrid("getData") || {}).total)) || raw.length;
+            S.pages = `${raw.length}/${total}`;
+            if (total > raw.length) {
+              const pg = $(g).datagrid("getPager"), size = +((pg.pagination("options") || {}).pageSize) || raw.length || 1, seen = new Map(raw.map((r) => [String(r.CD_ITEM), r]));
+              for (let pno = 2; pno <= Math.ceil(total / size) && pno <= 20; pno++) { const prevP = L.refs(); try { pg.pagination("select", pno); } catch (e) { break; } await L.awaitLoad(prevP, T.q); await L.idle(T.q); (L.raw(g) || []).forEach((r) => seen.set(String(r.CD_ITEM), r)); }
+              raw = [...seen.values()]; S.pages += ` → ${raw.length}`;
+            }
+          }
           if (!g) S.err = "재고(STOCK_QTY) 열 없음";
-          else if (o.pagination) S.err = "표가 여러 쪽(페이지)이라 아직 못 읽음";
           else {
             const F = { beg: "I_CRYOVR_QTY", rcv: "I_RCVD_QTY", tin: "I_TRSFR_QTY", tout: "O_TRSFR_QTY", claim: "O_CLAIM_QTY", used: "O_USED_QTY", end: "STOCK_QTY" };
-            const rows = (L.raw(g) || []).map((r) => { const x = { code: txt(r.CD_ITEM), name: txt(r.NM_ITEM), unit: txt(r.NM_LOGISTICS_UNIT) }; Object.entries(F).forEach(([k, f]) => { x[k] = num(r[f]); }); return x; }).filter((r) => r.name && r.end != null);
-            const st = [...new Set((L.raw(g) || []).map((r) => String(r.MAGAM_STATUS ?? "")))].slice(0, 4);
-            if (rows.length) stock = { at: Date.now(), ym, src: "MIS 수불현황 (자동)", url: S.url, magam: st, rows };
+            const rows = raw.map((r) => { const x = { code: txt(r.CD_ITEM), name: txt(r.NM_ITEM), unit: txt(r.NM_LOGISTICS_UNIT) }; Object.entries(F).forEach(([k, f]) => { x[k] = num(r[f]); }); return x; }).filter((r) => r.name && r.end != null);
+            const st = [...new Set(raw.map((r) => String(r.MAGAM_STATUS ?? "")))].slice(0, 4);
+            if (rows.length) stock = { at: Date.now(), ym, src: "MIS 수불현황 (자동)", url: S.url, magam: st, pages: S.pages || "", rows };
             else S.err = "읽은 줄 0";
             S.read = { n: rows.length, magam: st };
           }
