@@ -940,8 +940,9 @@
     const title = (c) => String(c.title || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
     const txt = (v) => String(v ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
     const num = (v) => { const x = Number(String(v ?? "").replace(/,/g, "").trim()); return isFinite(x) ? x : null; };
-    const screens = scout ? [["비교수불부(월)", /^5\.\s*비교수불부/], ["수불현황", /^3\.\s*수불현황/]] : [["비교수불부(월)", /^5\.\s*비교수불부/]];
-    let saved = null;
+    // 12/2 KM "수불현황도 참고 가능": 3.수불현황(STCL_Subul_S) 표에 이월·입고·이동·사용·재고(월말) 수량이 있음(12/2 살펴보기, 234줄) → 비교수불부 다음에 같이 읽어 ledgerStock.YYYY-MM
+    const screens = [["비교수불부(월)", /^5\.\s*비교수불부/], ["수불현황", /^3\.\s*수불현황/]];
+    let saved = null, stock = null;
     for (const [label, RE] of screens) {
       const S = { label };
       try {
@@ -1032,7 +1033,20 @@
           S.after = gs.map((g) => ({ id: g.id || "", n: (L.raw(g) || []).length }));
         }
         // 읽기: 품목코드·품목명·규격·단위·사용량 열을 이름으로 찾음 (품목명 열이 있는 표, 없으면 가장 줄이 많은 표)
-        if (!scout && gs.length) {
+        if (!scout && gs.length && label === "수불현황") {
+          // 열 머리글이 모두 '수량'·'금액'이라 열 이름(field)으로 읽음: I_CRYOVR 이월(=지난달 말 재고) · I_RCVD 입고 · I_TRSFR 이동입고 · O_TRSFR 이동출고 · O_CLAIM 반품 · O_USED 사용 · STOCK 재고(이 달 말)
+          const g = gs.find((x) => colsOf(x).some((c) => c.field === "STOCK_QTY")), o = g && $(g).datagrid("options");
+          if (!g) S.err = "재고(STOCK_QTY) 열 없음";
+          else if (o.pagination) S.err = "표가 여러 쪽(페이지)이라 아직 못 읽음";
+          else {
+            const F = { beg: "I_CRYOVR_QTY", rcv: "I_RCVD_QTY", tin: "I_TRSFR_QTY", tout: "O_TRSFR_QTY", claim: "O_CLAIM_QTY", used: "O_USED_QTY", end: "STOCK_QTY" };
+            const rows = (L.raw(g) || []).map((r) => { const x = { code: txt(r.CD_ITEM), name: txt(r.NM_ITEM), unit: txt(r.NM_LOGISTICS_UNIT) }; Object.entries(F).forEach(([k, f]) => { x[k] = num(r[f]); }); return x; }).filter((r) => r.name && r.end != null);
+            const st = [...new Set((L.raw(g) || []).map((r) => String(r.MAGAM_STATUS ?? "")))].slice(0, 4);
+            if (rows.length) stock = { at: Date.now(), ym, src: "MIS 수불현황 (자동)", url: S.url, magam: st, rows };
+            else S.err = "읽은 줄 0";
+            S.read = { n: rows.length, magam: st };
+          }
+        } else if (!scout && gs.length) {
           const g = gD || gs.slice().sort((a, b) => (L.raw(b) || []).length - (L.raw(a) || []).length)[0], o = $(g).datagrid("options");
           const cs = [].concat(...(o.frozenColumns || []), ...(o.columns || [])).filter((c) => c.field);
           const col = (re, not) => cs.find((c) => re.test(title(c) + " " + c.field) && !(not && not.test(title(c) + " " + c.field)));
@@ -1052,13 +1066,13 @@
         }
       } catch (e) { S.err = `${step}: ${String(e && e.message || e).slice(0, 120)}`; }
       out.screens.push(S);
-      if (saved) break;
     }
-    if (scout || !saved) await set("ledgerProbe", out).catch(() => {});
+    if (scout || !saved || !stock) await set("ledgerProbe", out).catch(() => {});
     if (scout) return finish(true, `수불 화면 살펴보기 ${ym} · ${out.screens.map((x) => `${x.label} ${x.err ? "✗ " + x.err : `표 ${(x.grids || []).length}개 · 줄 ${((x.grids || [])[0] || {}).n ?? 0}`}`).join(" / ")} (조회만)`);
-    if (!saved) return finish(false, `수불 ${ym} 못 읽음 · ${out.screens.map((x) => `${x.label} ${x.err || "?"}`).join(" / ")}`);
+    if (stock) await set("ledgerStock." + ym, stock);
+    if (!saved) return finish(false, `수불 ${ym} 못 읽음 · ${out.screens.map((x) => `${x.label} ${x.err || "?"}`).join(" / ")}${stock ? ` (수불현황 재고 ${stock.rows.length}품목은 저장)` : ""}`);
     await set("ledgerMis." + ym, saved);
-    return finish(true, `${ym} 비교수불부 ${saved.rows.length}품목 읽음 (조회만)`, { ledgerYm: ym, ledgerN: saved.rows.length });
+    return finish(true, `${ym} 비교수불부 ${saved.rows.length}품목${stock ? ` · 수불현황 재고 ${stock.rows.length}품목` : ""} 읽음 (조회만)`, { ledgerYm: ym, ledgerN: saved.rows.length, stockN: stock ? stock.rows.length : 0 });
   }
 
   // ---------- LineCheck현황 (11/26 KM: 경영정보 › 매장운영관리 › 관리메뉴 › LineCheck현황, 당일 조회 → FOH·BOH2 ○/△/X, X면 한글표시사항 앱 알림) ----------

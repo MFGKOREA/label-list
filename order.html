@@ -5123,15 +5123,29 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     days.forEach((x) => ((db["misOrder." + x] || {}).rows || []).forEach((m) => { if (!cs.includes(String(m.code))) return; const a = deliveryOf(it, x); if (a > lastRecv && rec[a] != null) { rec[a] += ordToStock(it, num(m.qty)); expd.push(`${mmdd(a)} ${pf1(num(m.qty))}`); } }));
     // 새로 들인 품목(첫 입고 전 달 수불부 사용 0·없음, 센 값 없음): 첫 입고 전엔 쓸 수 없으니 그 달 사용량을 첫 입고 뒤 날들에만 나눔 (11/24 처음 들어온 와인 6종)
     const r1st = days.find((x) => rec[x] > 0);
-    if (r1st && !cnt.length) { const [y, mo] = r1st.slice(0, 7).split("-").map(Number), pm = new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7), pu = ledUse(it, pm);
+    if (r1st && !cnt.length && !Object.keys(db).some((k) => /^ledgerStock\./.test(k) && ((db[k] || {}).rows || []).some((r) => r && cs.includes(String(r.code))))) { const [y, mo] = r1st.slice(0, 7).split("-").map(Number), pm = new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7), pu = ledUse(it, pm);
       if (!(pu > 0)) { const mDays = days.filter((x) => x.slice(0, 7) === r1st.slice(0, 7)), tot = mDays.reduce((t, x) => t + use[x], 0), aft = mDays.filter((x) => x >= r1st), g = aft.reduce((t, x) => t + use[x], 0);
         days.forEach((x) => { if (x < r1st) use[x] = 0; }); if (g > 0) aft.forEach((x) => { use[x] *= tot / g; }); } }
     let R = 0, U = 0; const F = {}, E = {};
     days.forEach((x) => { R += rec[x]; F[x] = R - U; U += use[x]; E[x] = R - U; }); // F = 아침(그날 입고 뒤), E = 저녁(다음 입고 전)
     const rcIn = (a, b) => days.filter((x) => x > a && x <= b).reduce((t, x) => t + rec[x], 0), useIn = (a, b) => days.filter((x) => x >= a && x < b).reduce((t, x) => t + use[x], 0);
+    // 12/2 KM "수불현황도 참고 가능": MIS 수불현황 월말 재고(ledgerStock.YYYY-MM STOCK_QTY = 그 달 말일 저녁, I_CRYOVR_QTY = 지난달 말일 저녁)도 기준점. 센 값과 함께 발주일에 가장 가까운 것을 씀
+    const mends = [];
+    Object.keys(db).filter((k) => /^ledgerStock\.\d{4}-\d\d$/.test(k)).forEach((k) => {
+      const v = db[k], m = k.slice(12); if (!v || !Array.isArray(v.rows)) return;
+      let e = null, bg = null; v.rows.forEach((r) => { if (r && cs.includes(String(r.code))) { if (r.end != null) e = (e || 0) + num(r.end); if (r.beg != null) bg = (bg || 0) + num(r.beg); } });
+      const [y, mo] = m.split("-").map(Number), last = new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10), prev = new Date(Date.UTC(y, mo - 1, 0)).toISOString().slice(0, 10);
+      if (e != null && last >= from && last <= end && last <= TODAY) mends.push({ x: last, s: ordToStock(it, e), ev: 1 });
+      if (bg != null && prev >= from && !mends.some((a) => a.x === prev)) mends.push({ x: prev, s: ordToStock(it, bg), ev: 1 });
+    });
+    const anchors = cnt.concat(mends).sort((a, b) => a.x.localeCompare(b.x) || (a.ev ? 1 : -1));
+    const dist = (a) => Math.abs(Date.parse(a.x) - Date.parse(d)) + (a.x <= d ? 0 : 0.5);
     let off, why;
-    const before = cnt.filter((c) => c.x <= d).pop(), after = cnt.find((c) => c.x > d), c = before || after;
-    if (c) { off = c.s - (F[c.x] - 0.5 * use[c.x]);
+    const c = anchors.length ? anchors.reduce((best, a) => (dist(a) < dist(best) || (dist(a) === dist(best) && a.ev && !best.ev) ? a : best)) : null;
+    if (c && c.ev) { off = c.s - E[c.x];
+      why = c.x < d ? `${mmdd(c.x)} 월말 재고(MIS 수불현황) ${pf1(c.s / (it.box || 1))} + 입고 ${pf1(rcIn(c.x, d) / (it.box || 1))} − 사용 ${pf1(useIn(addDays(c.x, 1), d) / (it.box || 1))}`
+        : `${mmdd(c.x)} 월말 재고(MIS 수불현황) ${pf1(c.s / (it.box || 1))}에서 거슬러: − 그 사이 입고 ${pf1(rcIn(d, c.x) / (it.box || 1))} + 사용 ${pf1(useIn(d, addDays(c.x, 1)) / (it.box || 1))}`; }
+    else if (c) { off = c.s - (F[c.x] - 0.5 * use[c.x]);
       why = c.x <= d ? `${mmdd(c.x)} 센 ${pf1(c.s / (it.box || 1))} + 입고 ${pf1(rcIn(c.x, d) / (it.box || 1))} − 사용 ${pf1((useIn(c.x, d) - 0.5 * use[c.x]) / (it.box || 1))}`
         : `${mmdd(c.x)} 센 ${pf1(c.s / (it.box || 1))}에서 거슬러: − 그 사이 입고 ${pf1(rcIn(d, c.x) / (it.box || 1))} + 사용 ${pf1((useIn(d, c.x) + 0.5 * use[c.x]) / (it.box || 1))}`; }
     else {
@@ -5141,8 +5155,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     }
     const raw = Math.max(0, off + F[d]), rt = plainRate(it, d);
     const expTxt = expd.length && days.some((x) => x > lastRecv && x <= d && rec[x] > 0) ? ` · 입고 자료 전이라 발주로 셈: ${expd.join(", ")}` : "";
-    return { v: raw / (it.box || 1), from: c ? c.x : null, s0: c ? c.s / (it.box || 1) : null, kind: c ? "count" : "min", why: why + (rt.m ? ` (사용량 = ${rt.m.slice(5)}월 수불부 비율)` : " (사용량 = 앱 수불 비율)") + expTxt,
-      rc: c && c.x <= d ? rcIn(c.x, d) : 0, use: c && c.x <= d ? useIn(c.x, d) - 0.5 * use[c.x] : 0 };
+    return { v: raw / (it.box || 1), from: c ? c.x : null, s0: c ? c.s / (it.box || 1) : null, kind: c ? (c.ev ? "mend" : "count") : "min", why: why + (rt.m ? ` (사용량 = ${rt.m.slice(5)}월 수불부 비율)` : " (사용량 = 앱 수불 비율)") + expTxt,
+      rc: c && c.x <= d ? rcIn(c.x, d) : 0, use: c && c.x <= d ? (c.ev ? useIn(addDays(c.x, 1), d) : useIn(c.x, d) - 0.5 * use[c.x]) : 0 };
   };
   // 재고 칸 상태: none 빈칸 · counted 센 값 · est 앱이 채운 예상 재고 (발주 계산엔 쓰되 채점·학습엔 안 씀)
   const cellState = (v) => (!v || v.s === "" || v.s == null || !isFinite(num(v.s)) ? "none" : v.est ? "est" : "counted");
