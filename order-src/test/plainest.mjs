@@ -16,7 +16,9 @@ const open = async (day, data) => { const p = await (await b.newContext({ timezo
   const body = JSON.stringify({ ok: true, data }); await p.route("https://script.google.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: r.request().method() === "GET" ? body : '{"ok":true,"data":{}}' }));
   await p.goto("file://" + html); await p.waitForFunction(() => window.__orderCalc && window.__orderCalc.model().items.length, null, { timeout: 60000 });
   await p.evaluate(() => { const d = document.querySelector("#a2hsDlg"); if (d && d.open) d.close(); }); await p.click("#dock [data-dock=foh]"); await p.waitForTimeout(600); p.errs = errs; return p; };
-const P = await open("2026-11-30", D); // 월요일 = 롯데칠성·주류 발주일
+// 예전 규칙(센 값·최소 추정) 시험은 수불현황 월말 재고(ledgerStock)를 뺀 사본으로 — 12/2부터 시트에 월말 재고가 들어옴
+const Dold = Object.fromEntries(Object.entries(D).filter(([k]) => !/^ledgerStock\./.test(k)));
+const P = await open("2026-11-30", Dold); // 월요일 = 롯데칠성·주류 발주일
 const est = await P.evaluate(() => { const C = window.__orderCalc, M = C.model(); return M.items.filter((i) => /롯데칠성|주류/.test(i.vendor || "")).map((i) => ({ n: i.name, k: i.key, e: C.plainEst(i.key), A: i.rateA })); });
 const withE = est.filter((x) => x.e && x.e.kind === "count"), minE = est.filter((x) => x.e && x.e.kind === "min");
 ok(withE.length > 0 && withE.every((x) => Math.abs(x.e.v - Math.max(0, x.e.s0 + x.e.rc - x.e.use)) < 1e-9 && x.e.use > 0), `센 값이 있으면: 예상 = 마지막 센 값 + 그 뒤 입고 − 수불부 사용량 (${withE.length}개)`);
@@ -45,6 +47,15 @@ const after = await P2.evaluate((n) => { const i = [...document.querySelectorAll
 await P2.evaluate(() => window.__go("log")); await P2.waitForTimeout(700);
 const cell30 = await P2.evaluate((n) => { const w = [...document.querySelectorAll("#logTable .logwk")].pop(), ds = [...w.querySelectorAll("th.dh")].map((h) => h.textContent.trim()), k = ds.findIndex((t) => /^11\/30/.test(t)), r = [...w.querySelectorAll("tr")].find((tr) => { const th = tr.querySelector("th.nm"); return th && th.getAttribute("title") === n; }); return r.querySelectorAll("td.s")[k].innerHTML; }, first.n);
 ok(after.v === "4" && cell30 === "<b>4</b>", `재고를 넣으면 검정: 카드 재고 칸 ${after.v}(위 예상 칩은 BOH처럼 그대로 "${after.chip}") · 발주시트 ${cell30}`);
+// 12/2 KM "수불현황도 참고 가능": 월말 재고(MIS 수불현황)가 있으면 기준점 — 11/30 값은 월말 재고와 하루 사용 안쪽, 센 값과 월말 재고 사이 날은 두 기준점을 날짜 비율로 이음
+if (Object.keys(D).some((k) => /^ledgerStock\.2026-11$/.test(k))) {
+  const P4 = await open("2026-12-02", D);
+  const ms = await P4.evaluate(() => { const C = window.__orderCalc, db = C.db(), st = db["ledgerStock.2026-11"].rows; return C.model().items.filter((i) => /롯데칠성|주류/.test(i.vendor || "")).map((i) => { const r = st.find((x) => String(x.code) === String(i.code)), e = C.plainEst(i.key, "2026-11-30"); return { n: i.name, end: r ? +r.end : null, v: e && e.v, why: e && e.why, k: e && e.kind }; }).filter((x) => x.end != null); });
+  ok(ms.length > 10 && ms.every((x) => x.v != null && /월말 재고/.test(x.why) && Math.abs(x.v - x.end) <= Math.max(0.6, x.end * 0.15)), `월말 재고가 기준점: ${ms.length}개 11/30 예상이 MIS 월말 재고와 하루 사용 안쪽 — ${ms.slice(5, 8).map((x) => `${x.n.slice(0, 10)} ${Math.round(x.v * 10) / 10}/${x.end}`).join(", ")}`);
+  const mid = await P4.evaluate(() => { const C = window.__orderCalc, it = C.model().items.find((i) => i.name === "칠성사이다시럽"); return it && C.plainEst(it.key, "2026-11-16"); });
+  ok(mid && /사이/.test(mid.why), `기준점 사이 날은 날짜 비율로 이음: 칠성사이다 11/16 ${mid && Math.round(mid.v * 10) / 10} — ${mid && mid.why.slice(0, 60)}`);
+  P4.errs.length && ok(false, "P4 화면 오류 " + P4.errs.join(" / "));
+}
 const P3 = await open("2026-12-01", D); // 화요일 = 발주일 아님
 ok((await P3.evaluate((ns) => ns.filter((n) => { const i = [...document.querySelectorAll("input[aria-label]")].find((x) => (x.getAttribute("aria-label") || "").startsWith(n + " 재고")); return i && i.closest(".stk").querySelector(".estchip"); }).length, withE.map((x) => x.n))) === 0, "발주일이 아닌 화요일에는 예상 칩 없음");
 ok(![P, P2, P3].some((p) => p.errs.length), "화면 오류 없음 " + [P, P2, P3].flatMap((p) => p.errs).join(" / "));
