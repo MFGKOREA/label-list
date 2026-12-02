@@ -997,6 +997,9 @@
       acc2.forEach((a, k) => m.set(k, a.reduce((x, y) => x + y, 0) / a.length));
       return (eaGMemo = m);
     };
+    // 12/2 BOM 점검에서 찾음: 프랩 '자기 자신' 판정이 지금 프랩 객체(prepByName)와만 같은지 봐서, 지난 날 계산에 쓰는 옛 레시피(customRecipes prep의 until·months 사본)는
+    //  자기 재료('라자냐 면' → Lasagna Ready)를 다시 프랩으로 풀었음 → 10·11월 라자냐 1개 = 라구 709g(맞는 값 142g, 5배). 옛 레시피 사본도 프랩이면 자기 자신으로 봄
+    const isPrepRec = (r) => prepByName.get(r.name) === r || ((db.customRecipes || {}).prep || []).includes(r);
     function expand(recipe, factor0, acc, depth, prepAcc, batchAcc, m) {
       recipe.ing.forEach((ing) => {
         // 옵션 비율(ing.share): 안맵게처럼 주문 중 일부만 다른 재료로 나가면 그 비율만큼 (inv면 나머지)
@@ -1004,7 +1007,7 @@
         let q = parseQty(ing.w, ing.v);
         let t = resolveIng(ing.n);
         // 프랩 레시피 재료가 자기 자신으로 적힌 경우(마늘쫑, 루꼴라 등) prepCfg.raw 품목으로
-        if (t && t.kind === "prep" && t.id === recipe.name && prepByName.get(t.id) === recipe) { const raw = ((db.prepCfg || {})[recipe.name] || {}).raw; /* 11/26: 프랩 자신일 때만 (라인 사이드 Mashed Potato·Carrot Rapee는 같은 이름 프랩을 씀 — 전엔 주재료가 0으로 빠졌음) */ t = raw ? { kind: "item", id: raw } : null; }
+        if (t && t.kind === "prep" && t.id === recipe.name && isPrepRec(recipe)) { const raw = ((db.prepCfg || {})[recipe.name] || {}).raw; /* 11/26: 프랩 자신일 때만 (라인 사이드 Mashed Potato·Carrot Rapee는 같은 이름 프랩을 씀 — 전엔 주재료가 0으로 빠졌음) */ t = raw ? { kind: "item", id: raw } : null; }
         if (!t || t.skip || !q) return;
         // 매장에서 잰 1TB 무게 (itemCfg / prepCfg의 tbG): 1 TB = 15ml 기준으로 tsp·cup·스쿱도 같이 환산
         const tbG = (t.kind === "item" ? itemCfg[t.id] : (db.prepCfg || {})[t.id] || {}) || {};
@@ -1072,7 +1075,7 @@
       const m = new Map();
       recipe.ing.forEach((ing) => {
         let q = parseQty(ing.w, ing.v), t = resolveIng(ing.n);
-        if (t && t.kind === "prep" && prepByName.get(t.id) === recipe) { const raw = ((db.prepCfg || {})[recipe.name] || {}).raw; t = raw ? { kind: "item", id: raw } : null; }
+        if (t && t.kind === "prep" && t.id === recipe.name && isPrepRec(recipe)) { const raw = ((db.prepCfg || {})[recipe.name] || {}).raw; t = raw ? { kind: "item", id: raw } : null; }
         if (!t || t.skip || !q || t.kind !== "item") return;
         const tbG = itemCfg[t.id] || {}; if (q.vol && tbG.tbG) q = { g: (q.ml / 15) * tbG.tbG };
         const it = items.find((i) => i.key === t.id); if (!it) return;
