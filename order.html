@@ -3463,6 +3463,26 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     // 주말 배수 (날짜별 메뉴 판매로): MIS에서 불러온 menuDay.날짜(최근 4주) → 레시피마다 주말·평일 Gross 100만원당 판매
     //  → 품목마다 (주말 100만원당 사용) ÷ (평일 100만원당 사용). 플래터·브런치처럼 주말에 몰리는 메뉴의 재료가 다 같이 올라감
     //  주말 2일·평일 3일 이상 있을 때만. 날이 적으면 1 쪽으로 당김 (주말 일수 n ÷ (n+2)), 0.8~2.0
+    // 12/2 KM 공지: "가성비 메뉴 13종은 12/5부터 평일 오후 4시까지만 · 주말/공휴일 런치 = 클래식 런치 12종 + 크리미 갈릭 까르보나라 + 스모키 로제 파스타 with 치킨&슈림프"
+    //  → 앞으로의 사용량을 배우는 곳(주말 배수 weMenu · 28영업일 B rollOf)에서만, 지난 주말·공휴일의 가성비 판매(분류 '가성비 매장')를 그날 런치 손님이 클래식 런치로 옮긴 것으로 봄.
+    //  옮길 곳 = 런치 분류(Lunch>Pasta·Steak·Rice&Risotto·Ribs·Salad) 메뉴의 최근 28일 주말 판매 비율 + 새로 넣은 파스타 2종(클래식 메뉴 평균만큼). 지난 날 실제 사용량(menuUseOn)은 그대로
+    const LUNCH_RULES = [{ from: "2026-12-05", off: /가성비/, to: /^Lunch>(Pasta|Steak|Rice&Risotto|Ribs|Salad)$/, add: [["Lunch>Pasta", "크리미 갈릭 까르보나라(스파게티)"], ["Lunch>Pasta", "스모키 로제 파스타 with 치킨&슈림프"]] }].filter((x) => TODAY >= addDays(x.from, -14));
+    const lunchW = LUNCH_RULES.map((rule) => {
+      const w = new Map(), from = addDays(TODAY, -28);
+      Object.keys(db).filter((k) => /^menuDay\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(8) >= from && k.slice(8) < TODAY && isWE(k.slice(8))).forEach((k) => dayRowsOf(k).forEach((r) => { if (rule.to.test(r.c || "") && num(r.q) > 0) { const kk = r.c + "\u0001" + r.m; w.set(kk, (w.get(kk) || 0) + num(r.q)); } }));
+      const avg = w.size ? [...w.values()].reduce((a, b) => a + b, 0) / w.size : 1;
+      rule.add.forEach(([c, m]) => { const kk = c + "\u0001" + m; w.set(kk, (w.get(kk) || 0) + avg); });
+      const tot = [...w.values()].reduce((a, b) => a + b, 0);
+      return { rule, w: [...w].map(([kk, v]) => { const [c, m] = kk.split("\u0001"); return { c, m, f: v / tot }; }) };
+    });
+    const fcRowsMemo = new Map();
+    const fcRows = (d) => { // 앞으로의 사용량용 그날 메뉴 판매 (위 규칙을 적용한 것)
+      const k = "menuDay." + d; if (!lunchW.length || !isWE(d)) return dayRowsOf(k);
+      if (fcRowsMemo.has(d)) return fcRowsMemo.get(d);
+      let rows = dayRowsOf(k);
+      lunchW.forEach(({ rule, w }) => { const off = rows.filter((r) => rule.off.test(r.c || "")), q = off.reduce((a, r) => a + num(r.q), 0); if (!(q > 0)) return; rows = rows.filter((r) => !rule.off.test(r.c || "")).concat(w.map((x) => ({ c: x.c, m: x.m, q: q * x.f, moved: 1 }))); });
+      fcRowsMemo.set(d, rows); return rows;
+    };
     const weMenu = new Map();
     (() => {
       const fc = db.forecast || {}, from = addDays(TODAY, -28);
@@ -3471,7 +3491,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       if (W.length < 2 || D.length < 3) return;
       const g = (xs) => xs.reduce((a, d) => a + num(fc[d].act), 0) / 1e6, gW = g(W), gD = g(D);
       const q = new Map(); // 레시피 이름 → { recipe, w, d }
-      ds.forEach((d) => dayRowsOf("menuDay." + d).forEach((r) => {
+      ds.forEach((d) => fcRows(d).forEach((r) => {
         if (COUPON.test(r.c) && !mapCfg.menu[r.m]) return;
         const x = resolveMenu(r.m, r.c); if (!x || x.skip || !x.recipe) return;
         const e = q.get(x.recipe.name) || { recipe: x.recipe, w: 0, d: 0 }; e[isWE(d) ? "w" : "d"] += num(r.q) * (x.mult || 1) * famKeep(d, r); q.set(x.recipe.name, e);
@@ -3507,7 +3527,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       ds.forEach((d) => {
         G += num(fc[d].act);
         const rows = [], cAll = new Map(), cRem = new Map();
-        dayRowsOf("menuDay." + d).forEach((r) => {
+        fcRows(d).forEach((r) => {
           if (COUPON.test(r.c || "") && !(mapCfg.menu || {})[r.m]) return;
           const z = resolveMenu(r.m, r.c); if (!z || z.skip || !z.recipe) return;
           const q = num(r.q) * (z.mult || 1) * (late ? lateMul(z.recipe.name) : 1) * famKeep(d, r), gone = skipGone && goneRec.has(z.recipe.name), c = r.c || "";
