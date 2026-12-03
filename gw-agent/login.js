@@ -1,6 +1,8 @@
 // 자동 탭 로그인 흐름: GW 로그인 → GW 경영정보 → MIS (MIS에 바로 로그인하면 주문등록이 안 보여서 꼭 GW를 거침)
 //  - MIS 로그인 화면이 뜨면(로그인 풀림) → GW로 보냄
 //  - GW 로그인 화면이면 저장해 둔 아이디·비밀번호로 로그인 (30분에 2번까지만 → 계정 잠김 방지)
+//    1.17.11 (12/2 KM: 수불현황 10월·11월을 2분 간격으로 요청 → 세 번째가 "로그인 2번 실패"): 예전엔 성공한 로그인도 세었음.
+//    이제 MIS 첫 화면까지 가면 배경(bg.js)이 횟수를 지움 → 여기 남는 것은 "로그인했는데 MIS까지 못 간 것"뿐
 //  - GW에 로그인된 화면이면 왼쪽 메뉴 "경영정보"를 눌러 MIS를 엶 (새 탭으로 열리면 배경이 그 탭을 자동 탭으로 넘겨받음)
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,7 +19,7 @@
   const cfg = await chrome.storage.local.get(["id", "pw", "tries"]);
   if (!cfg.pw) { say("비밀번호가 저장 안 돼 있어 로그인 못 함"); return; }
   const now = Date.now(), tries = (cfg.tries || []).filter((t) => now - t < 30 * 60e3);
-  if (tries.length >= 2) { say("GW 로그인 2번 실패 · 30분 쉬고 다시 (비밀번호 확인)"); return; }
+  if (tries.length >= 2) { const left = Math.max(1, Math.ceil((30 * 60e3 - (now - tries[0])) / 60e3)); say(`GW 로그인 2번 실패 · ${left}분 쉬고 다시 (아이디·비밀번호 확인 · 계정 잠김 방지)`); return; } // 남은 분 = 가장 오래된 시도가 30분을 넘길 때까지
   tries.push(now); await chrome.storage.local.set({ tries });
   const setV = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
   const ids = [...document.querySelectorAll("input")].filter((i) => visible(i) && /^(text|email|)$/i.test(i.getAttribute("type") || "") && (i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING));

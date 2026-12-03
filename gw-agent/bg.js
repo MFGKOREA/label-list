@@ -1,3 +1,6 @@
+// 배경 (1.17.11 — 12/3 KM "GW 에이전트 불편한 부분 개선": ① 성공한 GW 로그인은 30분 2번 제한에 세지 않음(매출 요청도 MIS 첫 화면에 닿으면 횟수를 지움 · 12/2 수불현황 연달아 요청)
+//          ② 매출 자동 창이 읽기 전에 닫히면 한 번은 스스로 다시 엶(collectLog 11/26 "8초 만에 자동 창이 닫힘") ③ 상시 수집 계획의 지난달 키({PM}, 비교수불부)를 앎 — auto.js
+//          시험: order-src/test/gw/e2e-gwflow.mjs (가짜 GW·MIS·시트, 진짜 확장))
 // 배경 (1.17.0 — 11/17 KM 승인 1·13번: ① 매시간 :40 같은 창에서 오늘 메뉴별 판매도 읽어 시트(menuNow)에 남김 → PL 우편함·손익 쪽이 같은 시트에서 메뉴 믹스를 읽음
 //          ② 실패하면 5분 → 15분 → 45분(지수)로 스스로 다시 해 보고, ③ 저녁 21:20에 그날 마지막 값(매출·메뉴·Set·HR 건수·발주 상태)을 daySnap.<날짜>로 한 번 덤프)
 // 배경 (1.11.0 — 11/16 KM "당일 Gross·SET판매현황도 PC가 스스로, 1시간마다": 매시간 :40에 창 하나로 오늘 지금까지 Gross와 오늘 Set판매현황을 읽어 시트(nowSales·setNow)에 남김 → 아래 "당일 되풀이 수집")
@@ -31,6 +34,7 @@ const isGw = (u) => /^https:\/\/gw\.madforgarlic\.com/.test(u || "");
 // 전체: 로그인~주문등록까지 6분, 입력 시작 뒤엔 12분 (1.7.0과 같음 · 마지막 안전망)
 // 단계: gw = GW 창 열림~경영정보 누름(로그인하면 다시 셈), open = 누른 뒤 MIS 탭이 생길 때까지(한 번에), mis = MIS 탭~주문등록 화면, start = 자동 대기 켜짐~전송 받음
 const LIMIT = { order: 6 * 60e3, orderRun: 12 * 60e3, sales: 12 * 60e3, gw: 75e3, open: 14e3, mis: 100e3, start: 60e3 };
+const REOPEN_MS = 60e3; // 1.17.11: 매출 자동 창이 연 지 이 시간 안에(읽기 전) 닫히면 한 번만 스스로 다시 엶
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const within = (p, ms, fallback) => Promise.race([p, sleep(ms).then(() => fallback)]);
 const netGet = async (url, ms = 15e3) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { return await (await fetch(url, { signal: c.signal })).json(); } finally { clearTimeout(t); } };
@@ -358,10 +362,23 @@ async function tickOnce(why) {
   const p = d.misPush || {}, sp = d.salesPush || {};
   if (closed) {
     await lock(() => chrome.storage.local.remove("job"));
+    // 1.17.11 (collectLog 11/26 10:23 "8초 만에 자동 창이 닫힘"): 매출 요청이 아직 읽기 전(pending)인데 연 지 1분 안에 자동 창이 닫혔으면(사람이 닫음·크롬이 정리) 한 번만 스스로 다시 엶.
+    //  예전엔 바로 "다시 눌러 주세요"로 끝나 폰에서 다시 눌러야 했음. 같은 요청은 한 번만 다시 열고 또 닫히면 알림. 읽는 중(running)에 닫힌 것과 발주 전송은 예전 그대로
+    let again = false;
+    if (closed.kind === "sales" && "s" + sp.id === closed.id && sp.status === "pending" && now - closed.openedAt < REOPEN_MS) {
+      const { reopened = {} } = await get("reopened");
+      if (!reopened[closed.id]) {
+        const left = { ...tried }; delete left[closed.id];
+        await put({ tried: left, reopened: Object.fromEntries([...Object.entries(reopened), [closed.id, now]].slice(-10)) });
+        await log("자동 창이 읽기 전에 닫힘 → 한 번 스스로 다시 엶", { quiet: true });
+        return; // 다음 확인(3초 뒤)이 같은 요청으로 창을 다시 엶
+      }
+      again = true;
+    }
     if (closed.kind === "order" && "o" + p.id === closed.id && p.status === "pending") await post("misPush", { ...p, status: "error", doneAt: now, text: `PC 자동입력이 ${Math.round((now - closed.openedAt) / 1000)}초 만에 멈춤 · 멈춘 곳: 자동 창이 닫힘 (${closed.step || ""}) → MIS에 직접 넣어 주세요` });
     // 11/16 #18: 매출 자동 창이 닫혀도 발주와 같게 알림 (예전엔 시트에 아무것도 안 적혀 폰에서 영원히 "받는 중"으로 남음)
     //  작업 단계 글(closed.step)은 매출 첫 줄이 늘 "Gross 불러오기 받음"이라 메뉴 요청에 잘못 붙으므로 안 넣음
-    if (closed.kind === "sales" && "s" + sp.id === closed.id && /pending|running/.test(sp.status)) await postMerge("salesPush", { status: "error", doneAt: now, text: `PC가 ${Math.round((now - closed.openedAt) / 1000)}초 만에 멈춤 · 멈춘 곳: 자동 창이 닫힘 · 다시 눌러 주세요`, cur: null, prog: null });
+    if (closed.kind === "sales" && "s" + sp.id === closed.id && /pending|running/.test(sp.status)) await postMerge("salesPush", { status: "error", doneAt: now, text: `PC가 ${Math.round((now - closed.openedAt) / 1000)}초 만에 멈춤 · 멈춘 곳: 자동 창이 닫힘${again ? " (다시 열어도 닫힘)" : ""} · 다시 눌러 주세요`, cur: null, prog: null });
     await log("자동 창이 닫혀 있음 → 작업 끝");
     return;
   }
@@ -672,7 +689,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       }
       return reply({ managed: !!on && !!job && tid != null && (job.tabs || []).includes(tid), job: job ? (job.kind === "manual" ? "order" : job.kind) : "order" });
     }
-    if (m.q === "startSales") { await inject(tid, sender.frameId, "https://mfgkorea.github.io/label-list/mis-sales.js?quiet=1&t=" + Date.now()).then(async () => { await settle(tid, "run"); await log("MIS 첫 화면 · 매출 가져오기 시작"); }, (e) => onSay("매출 가져오기 못 켬: " + e.message, sender)); return reply({}); }
+    // 1.17.11: MIS 첫 화면까지 왔으면 GW 로그인이 된 것 → 로그인 횟수를 지움 (발주는 아래 started에서 원래 지웠고, 매출만 빠져 있어 성공한 로그인이 30분 2번 제한에 쌓였음)
+    if (m.q === "startSales") { await put({ tries: [] }); await inject(tid, sender.frameId, "https://mfgkorea.github.io/label-list/mis-sales.js?quiet=1&t=" + Date.now()).then(async () => { await settle(tid, "run"); await log("MIS 첫 화면 · 매출 가져오기 시작"); }, (e) => onSay("매출 가져오기 못 켬: " + e.message, sender)); return reply({}); }
     if (m.q === "log") { await onSay(String(m.msg || ""), sender); return reply({}); }
     if (m.q === "started") { await put({ tries: [] }); await inject(tid, sender.frameId, AGENT_URL()).then(async () => { await settle(tid, "start"); await log("주문등록 화면 · 입력 시작"); }, (e) => onSay("자동입력 못 켬: " + e.message, sender)); return reply({}); }
     if (m.q === "toGw") { // MIS 로그인 화면(로그인 풀림) → 그 탭을 GW로. 직접 연 MIS 탭이 이러면 더 할 게 없음 → 바로 알림

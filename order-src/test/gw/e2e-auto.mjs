@@ -90,7 +90,7 @@ await sleep(12000);
 ok(pcReqs().length === before3, "상시 수집을 끄면 스스로 요청하지 않음");
 
 // 4) 다 받아 뒀으면 요청 없이 쉼
-store.forecast[Y].act = "88"; store.gwScout = { at: 1, menus: [] }; store.hourShare = { to: T, wd: {} }; store.misOrderScan = { at: Date.now(), to: Y }; store.misRecvScan = { at: Date.now(), to: Y }; store.misSetScan = { at: Date.now(), to: Y }; store.misXferScan = { at: Date.now(), to: T }; store.salesPush = { id: 1, at: Date.now() - 3600e3, status: "done", doneAt: Date.now() - 3500e3 };
+store.forecast[Y].act = "88"; store.gwScout = { at: 1, menus: [] }; store.hourShare = { to: T, wd: {} }; store.misOrderScan = { at: Date.now(), to: Y }; store.misRecvScan = { at: Date.now(), to: Y }; store.misSetScan = { at: Date.now(), to: Y }; store.misXferScan = { at: Date.now(), to: T }; store["ledgerMis." + addDay(T.slice(0, 8) + "01", -1).slice(0, 7)] = { at: Date.now(), rows: [] }; /* 12/1에 계획에 더한 비교수불부(지난달 키 {PM}) — 이 칸이 없으면 날마다 요청함 */ store.salesPush = { id: 1, at: Date.now() - 3600e3, status: "done", doneAt: Date.now() - 3500e3 };
 await setSt({ auto: true, autoSt: { next: 0 } });
 const st4 = await until(async () => { const s = ((await getSt("autoSt")) || {}).autoSt || {}; return s.okAt ? s : null; }, 20000);
 ok(!!st4 && st4.msg === "다 받아 둠" && pcReqs().length === before3, "다 받아 뒀으면 요청 없이 쉼", JSON.stringify(st4));

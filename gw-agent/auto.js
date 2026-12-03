@@ -25,9 +25,12 @@
     const tried = (k) => { const p = partOf(k); return !!(p && p.status === "done" && (p.doneAt || 0) > t5 && (rngOf(k).to || "") >= Y); };
     const triedAny = (k) => { const p = partOf(k); return !!(p && /done|error/.test(p.status || "") && (p.doneAt || 0) > t5); };
     // 계획에 있는 일: 결과 칸(key)이 아직 없고 오늘 안 해 본 것 (하루 한 번만 해 봄)
-    const jobDue = (j) => { const have = d[String(j.key).replace("{Y}", Y)]; if (!have) return true; if (j.freshDays) { const at = have.to ? Date.parse(have.to + "T00:00:00Z") : have.at || 0; return now - at > j.freshDays * DAY; } return false; }; // 키가 없거나(처음) freshDays보다 오래됐으면 다시
+    // 1.17.11: 키의 {PM} = 지난달(YYYY-MM). 12/1에 더한 비교수불부(ledgerMis.{PM})를 예전 판은 몰라 키가 늘 "없음"으로 보여 날마다 다시 요청했음 (collect.py와 같은 규칙)
+    const PM = addDay(T.slice(0, 8) + "01", -1).slice(0, 7);
+    const jobDue = (j) => { const have = d[String(j.key).replace("{Y}", Y).replace("{PM}", PM)]; if (!have) return true; if (j.freshDays) { const at = have.to ? Date.parse(have.to + "T00:00:00Z") : have.at || 0; return now - at > j.freshDays * DAY; } return false; }; // 키가 없거나(처음) freshDays보다 오래됐으면 다시
     const jobs = (Array.isArray(plan) ? plan : []).filter((j) => j && /^[a-z]{2,12}$/.test(j.kind || "") && !/^(gross|menu|now)$/.test(j.kind) && j.key && jobDue(j) && !triedAny(j.kind))
-      .filter((j, i, a) => a.findIndex((x) => x.kind === j.kind) === i);
+      .filter((j, i, a) => a.findIndex((x) => x.kind === j.kind) === i)
+      .map((j) => (/\{PM\}/.test(String(j.key)) ? Object.assign({}, j, { args: Object.assign({}, j.args || {}, { ym: PM }) }) : j)); // 지난달 자료는 어느 달인지(ym)를 요청에 적음
     const wantG = missG.length > 0 && !tried("gross"), wantM = missM.length > 0 && !tried("menu");
     if (!wantG && !wantM && !jobs.length) return { act: "none", why: missG.length || missM.length ? "오늘 이미 받아 봄 (남은 빈 날은 휴무이거나 MIS에 없음)" : "최신" };
     const skip = (why) => ({ act: "skip", why });

@@ -5,7 +5,9 @@ import path from "path";
 import vm from "vm";
 import { fileURLToPath } from "url";
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-vm.runInThisContext(fs.readFileSync(REPO + "/gw-agent/auto.js", "utf8"));
+/* --ext <폴더>: 다른 판(매장 PC에 깔린 옛 확장 등)의 auto.js로 같은 시험을 돌려 볼 때 */
+const EXT = process.argv.indexOf("--ext") > 0 ? path.resolve(process.argv[process.argv.indexOf("--ext") + 1]) : REPO + "/gw-agent";
+vm.runInThisContext(fs.readFileSync(EXT + "/auto.js", "utf8"));
 // 판단 시험은 고정 계획으로 (실제 gw-plan.json이 늘어도 시험이 흔들리지 않게). 실제 파일은 아래에서 따로 검사
 const PLAN = [{ id: "scout-1", kind: "scout", key: "gwScout", label: "MIS 메뉴 살펴보기" }];
 const SHIPPED = JSON.parse(fs.readFileSync(REPO + "/gw-plan.json", "utf8"));
@@ -56,5 +58,19 @@ t("F4 주문현황 어제까지 읽음 → 안 함", P(base(N, { scout: true, mi
 t("F5 주문현황 그제까지만 → 오늘 다시 (어제 날짜 없이 보내면 PC가 어제로)", P(base(N, { scout: true, misOrderScan: { at: 1, to: addDay(Y, -1) } }), N, {}, OPLAN), (r, q) => r.act === "request" && q.kind === "orders" && !q.to);
 // 실제 gw-plan.json 검사: 배열이고, 각 항목이 알려진 kind·key를 가짐 (mis-sales.js RUN에 있는 종류만)
 // 실제 gw-plan.json 검사: 배열이고, 각 항목이 알려진 kind·key를 가짐 (mis-sales.js RUN 종류 + 당일 되풀이 kind now·setsToday·menuToday — periodic.test.mjs가 봄)
-t("Z 실제 gw-plan.json 모양", { act: Array.isArray(SHIPPED) && SHIPPED.every((j) => j && /^(scout|hour|orders|recv|xfer|sets|now|setsToday|menuToday|daily|pl|catalog)$/.test(j.kind) && j.key) ? "none" : "bad", why: "" }, (r) => r.act === "none");
+/* 12/1에 더한 비교수불부(ledger): 결과 칸이 지난달 키(ledgerMis.{PM}) — 확장도 {PM}을 알아야 "이미 있음"을 봄 (1.17.11) */
+const LPLAN = [{ id: "l", kind: "ledger", key: "ledgerMis.{PM}", label: "비교수불부(월) 지난달" }];
+t("P1 지난달 비교수불부가 없음 → 요청하고 어느 달인지(ym) 적음", P(base(N), N, {}, LPLAN), (r, q) => r.act === "request" && q.kind === "ledger" && q.ym === "2026-10");
+t("P2 지난달 비교수불부가 이미 있음 → 요청 안 함", P(base(N, { "ledgerMis.2026-10": { at: 1, ym: "2026-10", rows: [] } }), N, {}, LPLAN), (r) => r.act === "none");
+t("P3 다른 달 것만 있음(지지난달) → 지난달 것을 요청", P(base(N, { "ledgerMis.2026-09": { at: 1, ym: "2026-09", rows: [] } }), N, {}, LPLAN), (r, q) => r.act === "request" && q.ym === "2026-10");
+t("P4 1월에는 지난해 12월을 봄", P(base(ms("2027-01-05T10:23"), { "ledgerMis.2026-12": { at: 1 } }), ms("2027-01-05T10:23"), {}, LPLAN), (r) => r.act === "none");
+/* 실제 gw-plan.json 검사: 배열이고, 각 항목이 key와 아는 종류를 가짐. 아는 종류 = mis-sales.js의 RUN에 있는 것(파일에서 바로 읽음 → 종류를 더해도 이 시험이 낡지 않음)
+   + 당일 되풀이(now·setsToday·menuToday — periodic.test.mjs가 봄) + PL 우편(daily·pl·catalog) */
+const RUN_KINDS = (() => { const m = /const RUN = \{([^\n]*)\};/.exec(fs.readFileSync(REPO + "/mis-sales.js", "utf8")); return m ? [...m[1].matchAll(/([a-z]+): \(\) =>/g)].map((x) => x[1]) : []; })();
+const KNOWN = new Set([...RUN_KINDS, "now", "setsToday", "menuToday", "daily", "pl", "catalog"]);
+const odd = Array.isArray(SHIPPED) ? SHIPPED.filter((j) => !(j && KNOWN.has(j.kind) && j.key)).map((j) => (j && j.kind) || "?") : ["배열 아님"];
+t("Z 실제 gw-plan.json 모양 (모르는 종류: " + (odd.join(", ") || "없음") + " · mis-sales.js가 아는 종류 " + RUN_KINDS.length + "개)", { act: RUN_KINDS.length >= 8 && !odd.length ? "none" : "bad", why: "" }, (r) => r.act === "none");
+/* 실제 계획의 결과 칸이 모두 차 있으면 스스로 요청하지 않음 (e2e-auto.mjs 4번과 같은 상황을 판단만으로) */
+const FULL = { gwScout: { at: 1, menus: [] }, hourShare: { to: N_T, wd: {} }, misOrderScan: { at: N, to: Y }, misRecvScan: { at: N, to: Y }, misXferScan: { at: N, to: N_T }, misSetScan: { at: N, to: Y }, "ledgerMis.2026-10": { at: 1, ym: "2026-10" } };
+t("Z2 실제 계획 + 결과 칸이 모두 참 → 요청 없음(다 받아 둠)", P(base(N, FULL), N, { pc: true }, SHIPPED), (r) => r.act === "none" && r.why === "최신");
 console.log(`${pass}/${n} 통과`); process.exit(pass === n ? 0 : 1);

@@ -1292,9 +1292,12 @@
       // treegrid는 getRows가 비어 있을 수 있어 getData를 펼쳐 읽음 (자식 줄까지)
       const rowsOf = (g) => { try { if ($(g).data("treegrid")) { const out = [], walk = (a) => (a || []).forEach((r) => { out.push(r); walk(r.children); }); walk($(g).treegrid("getData")); return out; } } catch (e) {} try { return $(g).datagrid("getRows") || []; } catch (e) { return []; } };
       const isTotal = (r) => Object.values(r).some((v) => /합계|소계|총계|^계$|total/i.test(String(v ?? "").trim()));
-      const to = job.to, from = job.from || (() => { const t = new Date(to + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - 27); return t.toISOString().slice(0, 10); })();
       // 1.11.0 (매시간 당일 되풀이): job.today = 1이면 오늘 중간값 → 하루 합계 기록(setDay.날짜)에 섮지 않고 setNow에 둠
       const today = !!job.today;
+      // 12/3: today면 끝날(없으면 오늘) 하루만 읽음. 예전엔 날짜 없이 오면 어제부터 28일을 거슬러 읽으며 setNow 한 칸을 28번 덮어써서
+      //  가장 옛날 날이 "오늘 중간값"으로 남았음 (11/28 19:16 setNow.day = 10/31 · 시험: order-src/test/gw/e2e-today.mjs D·F)
+      const to = today ? job.to || new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) : job.to;
+      const from = today ? to : job.from || (() => { const t = new Date(to + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - 27); return t.toISOString().slice(0, 10); })();
       const keyOf = (day) => (today ? "setNow" : "setDay." + day); // setDay.*는 완결된 하루만
       const have = await get();
       // 첫 판(11/15 15:2x)이 treegrid 줄을 못 읽고 28일을 빈 기록 { at, rows: [] }로 남겼음 → tot 칸이 없는 예전 기록은 다시 읽음
@@ -1385,7 +1388,8 @@
   //   오늘 중간값이 완결된 하루 기록(setDay.날짜)에 섞였음(매시간 :40 수집). 지금은 req.today → job.today로 그대로 전달
   const queue = [[k0, { from: base.from, to: base.to, force: base.force, today: base.today, ym: base.ym, scout: base.scout }]];
   // 11/26 KM 라인체크 · 11/28 알림 설정 화면(시트 lineCheckCfg = { time, secs, skipSun }): 당일 되풀이(12·16·20시) 중 고른 시각 뒤에 도는 때마다 덧붙여 조회. 기본 20:00 · 런치 먼저 확인(lunch)을 켜면 그 시각부터도 · 일요일 쉬기는 켰을 때만
-  if (k0 === "now" && base.today) {
+  //  12/3: 확장이 내는 되풀이 요청(periodic.js periodBundle)의 now 본체에는 today 표시가 없고 src "pc-hour"만 있음 → 예전 조건(base.today)으로는 상시 수집을 켜도 한 번도 안 덧붙었음 (시험: order-src/test/gw/e2e-today.mjs A)
+  if (k0 === "now" && (base.today || base.src === "pc-hour")) {
     const t = new Date(Date.now() + 9 * 3600e3), c = ((await get().catch(() => ({}))) || {}).lineCheckCfg || {};
     const tm = /^\d\d:\d\d$/.test(c.time || "") ? c.time : "20:00", hm = String(t.getUTCHours()).padStart(2, "0") + ":" + String(t.getUTCMinutes()).padStart(2, "0");
     const lu = /^\d\d:\d\d$/.test(c.lunch || "") ? c.lunch : "";
@@ -1396,7 +1400,8 @@
       const [kind, req] = queue.shift();
       // 계획표(gw-plan)에서 덧붙인 일(시간대별·주문현황)은 날짜 없이 옴 → 어제(한국 날짜)까지로 (11/13: 날짜가 없으면 시간대별이 Invalid Date로 멈추던 것)
       const yest = new Date(Date.now() + 9 * 3600e3 - 864e5).toISOString().slice(0, 10);
-      job = { ...base, kind: kind === "gross" ? undefined : kind, from: req.from, to: req.to || (needRange(kind) ? req.to : yest), force: req.force, today: req.today == null ? base.today : req.today, ym: req.ym ?? base.ym, scout: req.scout ?? base.scout };
+      // 12/3: today(오늘 중간값)는 그 일에 적힌 것만 봄(본체의 today를 덧붙은 일이 물려받지 않음). 예전엔 today 본체에 덧붙은 계획표 sets가 28일치를 setNow에 덮어썼음. today인 sets는 끝날을 어제로 채우지 않음(runSets가 오늘로 채움)
+      job = { ...base, kind: kind === "gross" ? undefined : kind, from: req.from, to: req.to || (needRange(kind) || (req.today && kind === "sets") ? req.to : yest), force: req.force, today: req.today, ym: req.ym ?? base.ym, scout: req.scout ?? base.scout };
       step = "시작"; Object.keys(diag).forEach((k) => delete diag[k]);
       if (kind !== k0) await merge("salesPush", { cur: kind, prog: null }).catch(() => {});
       const r = left() < T.reserve ? { ok: false, text: "시간이 모자라 시작 못 함 · 다시 눌러 주세요", extra: {} } : RUN[kind] ? await RUN[kind]() : { ok: false, text: "모르는 종류라 하지 않음: " + String(kind).slice(0, 20), extra: {} };

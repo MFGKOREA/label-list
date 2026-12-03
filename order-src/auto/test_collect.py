@@ -64,6 +64,16 @@ def serve(sheet):
     return s
 
 
+# PC가 집어 갔다가 멈췄을 때 남기는 글(실제 collectLog 11/17~11/29와 확장 login.js·bg.js 글 그대로) → (글, 걸린 ms)
+STOP = {
+    "tab": ("PC가 5초 만에 멈춤 · 멈춘 곳: GW 탭이 닫힘", 5000),
+    "closed2": ("PC가 12초 만에 멈춤 · 멈춘 곳: 자동 창이 닫힘 (다시 열어도 닫힘) · 다시 눌러 주세요", 12000),  # 확장 1.17.11: 스스로 한 번 다시 열어 본 뒤
+    "net": ("PC가 46초 만에 멈춤 · 멈춘 곳: GW에 연결 안 됨 (매장 인터넷 확인 · 2번 다시 불러옴)", 46000),
+    "rest_old": ("PC가 0초 만에 멈춤 · 멈춘 곳: GW 로그인 2번 실패 · 30분 쉬고 다시 (비밀번호 확인)", 300),  # 확장 1.17.10까지의 글
+    "rest_new": ("PC가 0초 만에 멈춤 · 멈춘 곳: GW 로그인 2번 실패 · 23분 쉬고 다시 (아이디·비밀번호 확인 · 계정 잠김 방지)", 300),  # 1.17.11부터
+}
+
+
 # 가짜 PC: 요청을 받아 0.6초 뒤 끝냄(빈 날을 채움). mode: ok | error | login(로그인 풀림 오류) | ignore_first | never | closed(휴무: 끝났지만 그날은 비어 있음)
 def pc(mode):
     seen = []
@@ -73,11 +83,12 @@ def pc(mode):
         if mode == "never" or (mode == "ignore_first" and len(seen) == 1):
             return
         time.sleep(0.6)
-        if mode == "closed_always" or (mode == "closed_first" and len(seen) == 1):  # 12/1: PC가 집어 갔다가 몇 초 만에 탭이 닫혀 멈춤
+        if mode == "closed_always" or (mode == "closed_first" and len(seen) == 1) or mode in STOP:  # 12/1: PC가 집어 갔다가 몇 초 만에 탭이 닫혀 멈춤 · 12/3: 다른 멈춘 글도(STOP)
+            txt, took = STOP.get(mode, STOP["tab"])
             with sheet.lock:
                 p = sheet.d["salesPush"]
                 if p["id"] == req["id"]:
-                    p.update(status="error", startAt=p["at"] + 100, doneAt=p["at"] + 5000, text="PC가 5초 만에 멈춤 · 멈춘 곳: GW 탭이 닫힘")
+                    p.update(status="error", startAt=p["at"] + 100, doneAt=p["at"] + took, text=txt)
             return
         m0 = "ok" if mode == "closed_first" else mode
         with sheet.lock:
@@ -92,6 +103,8 @@ def pc(mode):
                 p["parts"][k] = {"status": "error" if m0 in ("error", "login") else "done", "doneAt": t, "text": "GW 로그인이 풀려 MIS를 못 열었어요" if m0 == "login" else "가짜"}
                 if m0 in ("ok", "ignore_first") and k == "scout":
                     sheet.d["gwScout"] = {"at": t, "menus": [{"d": 0, "t": "가"}]}
+                elif m0 in ("ok", "ignore_first") and k == "linecheck":
+                    sheet.d["lineCheck." + rng["to"]] = {"at": t, "phase": "full", "status": {"FOH 런치": "O"}}
                 elif m0 in ("ok", "ignore_first"):
                     x = rng["from"]
                     while x <= rng["to"]:
@@ -105,8 +118,8 @@ def pc(mode):
     return run
 
 
-def case(name, now_s, data_kw, mode, want_code, check=None, extra=(), log=None):
-    # log: 마지막 수집 기록 (r, why) 기대값. "none" = 기록을 쓰면 안 됨
+def case(name, now_s, data_kw, mode, want_code, check=None, extra=(), log=None, logx=None):
+    # log: 마지막 수집 기록 (r, why) 기대값. "none" = 기록을 쓰면 안 됨 · logx: 마지막 기록 한 줄을 더 들여다봄(cause·ext 등)
     now = ms(now_s)
     sheet = Sheet(base(now, **data_kw), pc(mode) if mode else None)
     srv = serve(sheet)
@@ -119,9 +132,13 @@ def case(name, now_s, data_kw, mode, want_code, check=None, extra=(), log=None):
     logs = [p["value"] for p in sheet.posts if p.get("key") == "collectLog"]
     last = logs[-1][-1] if logs and logs[-1] else None
     log_ok = (not logs) if log == "none" else (log is None or (last is not None and (last.get("r"), last.get("why")) == log and len(logs[-1]) <= 60))
+    log_ok = log_ok and (logx is None or (last is not None and bool(logx(last))))
     ok = r.returncode == want_code and not bad and log_ok and (check is None or check(reqs, r.stdout))
     print(("통과  " if ok else "실패  ") + name + ("" if ok else "\n   code=%s posts=%s log=%s\n   %s" % (r.returncode, json.dumps(reqs, ensure_ascii=False)[:400], json.dumps(last, ensure_ascii=False), (r.stdout + r.stderr).strip().replace("\n", "\n   "))))
     return ok
+
+
+EXT = json.load(open(os.path.join(HERE, "..", "..", "gw-agent", "manifest.json"), encoding="utf-8"))["version"]  # 저장소의 확장 판
 
 
 def main():
@@ -164,6 +181,40 @@ def main():
         case("T4 15:23 오늘 읽어 봤는데 실패 → 오늘은 다시 안 함", "2026-11-13T15:23", {"salesPush": {"id": 1, "at": ms("2026-11-13T15:00"), "status": "error", "kind": "orders", "doneAt": ms("2026-11-13T15:02")}}, None, 0, lambda q, o: not q),
         case("T5 15:23 어제 매출도 빔 → 매출이 먼저, 오늘 주문현황은 덧붙임", "2026-11-13T15:23", {"miss_g": [Y]}, "ok", 0, lambda q, o: len(q) == 1 and "kind" not in q[0] and q[0]["also"]["orders"]["to"] == "2026-11-13"),
         case("P --dry → 쓰지 않음(기록도)", N, {"miss_g": [Y]}, "ok", 0, lambda q, o: not q and "요청" in o, extra=["--dry"], log="none"),
+        # ---- 12/3 되돌려 보기(collectLog 11/16~12/3 25번 중 못 받음 12): 원인을 더 잘게 적고(cause), 다시 요청할 것·말 것을 가림 ----
+        case("U1 탭이 닫혀 못 받음 → 기록에 cause closed (why는 앱이 아는 no_reply 그대로)", N, {"miss_g": [Y]}, "closed_always", 4, lambda q, o: len(q) == 2, extra=("--retry-wait", "0.3"), log=("fail", "no_reply"), logx=lambda e: e.get("cause") == "closed"),
+        case("U2 GW에 연결 안 됨(11/17·11/18 네 번) → 한 번 다시 요청, 그래도 안 되면 cause net", N, {"miss_g": [Y]}, "net", 4, lambda q, o: len(q) == 2 and q[1].get("re") == 2, extra=("--retry-wait", "0.3"), log=("fail", "no_reply"), logx=lambda e: e.get("cause") == "net"),
+        case("U3 PC가 끝내 안 집어 감 → cause nopick", N, {"miss_g": [Y]}, "never", 4, lambda q, o: len(q) == 2, log=("fail", "no_reply"), logx=lambda e: e.get("cause") == "nopick"),
+        case("U4 확장이 이미 한 번 다시 열어 봤는데 또 닫힘 → 창을 더 띄우지 않음(다시 요청 안 함)", N, {"miss_g": [Y]}, "closed2", 4, lambda q, o: len(q) == 1 and "다시 요청" not in o, extra=("--retry-wait", "0.3"), log=("fail", "no_reply"), logx=lambda e: e.get("cause") == "closed"),
+        case("U5 예전 확장(1.17.7) + 방금(10분 전) 받아 온 것이 있는데 '로그인 2번 실패' → 비밀번호 문제가 아님: 미룸(기록 busy · cause login_rest), 사람 부르지 않음", N,
+             {"miss_g": [Y], "misAgent": {"at": ms(N) - 60e3, "mode": "ondemand", "ver": "1.17.7"}, "salesPush": {"id": 1, "at": ms(N) - 11 * 60e3, "status": "done", "kind": "ledger", "doneAt": ms(N) - 10 * 60e3, "parts": {"ledger": {"status": "done", "doneAt": ms(N) - 10 * 60e3}}}},
+             "rest_old", 2, lambda q, o: len(q) == 1 and "로그인 풀림" not in o and "쉬는 중" in o, log=("skip", "busy"), logx=lambda e: e.get("cause") == "login_rest"),
+        case("U6 예전 확장인데 최근 30분 안에 받아 온 것이 없음 → 로그인 문제로 봄(기록 login · cause login_limit)", N, {"miss_g": [Y], "misAgent": {"at": ms(N) - 60e3, "mode": "ondemand", "ver": "1.17.7"}}, "rest_old", 4,
+             lambda q, o: len(q) == 1 and "로그인 풀림" in o, log=("fail", "login"), logx=lambda e: e.get("cause") == "login_limit"),
+        case("U7 새 확장(1.17.11: 성공한 로그인은 안 셈)의 '로그인 2번 실패'는 방금 받아 온 것이 있어도 로그인 문제(기록 login)", N,
+             {"miss_g": [Y], "misAgent": {"at": ms(N) - 60e3, "mode": "ondemand", "ver": "1.17.11"}, "salesPush": {"id": 1, "at": ms(N) - 11 * 60e3, "status": "done", "kind": "ledger", "doneAt": ms(N) - 10 * 60e3, "parts": {"ledger": {"status": "done", "doneAt": ms(N) - 10 * 60e3}}}},
+             "rest_new", 4, lambda q, o: len(q) == 1 and "로그인 풀림" in o, log=("fail", "login"), logx=lambda e: e.get("cause") == "login_limit"),
+        case("U8 매장 PC 확장이 저장소 판보다 낮음(1.17.7 < %s) → 결과 글과 기록(ext)에 남김" % EXT, N, {"miss_g": [Y], "misAgent": {"at": ms(N) - 60e3, "mode": "ondemand", "ver": "1.17.7"}}, "ok", 0,
+             lambda q, o: len(q) == 1 and ("1.17.7 < " + EXT) in o, log=("ok", "ok"), logx=lambda e: e.get("ext") == "1.17.7"),
+        case("U9 확장이 저장소 판과 같으면 ext를 적지 않음", N, {"miss_g": [Y], "misAgent": {"at": ms(N) - 60e3, "mode": "ondemand", "ver": EXT}}, "ok", 0, lambda q, o: len(q) == 1 and (" < " + EXT) not in o, log=("ok", "ok"), logx=lambda e: "ext" not in e),
+        # ---- --linecheck (12/3): 상시 수집이 꺼져 있어도(11/28~12/3 lineCheck 기록 없음) 하루 한 번 라인체크를 받게. 앱 [지금 확인]과 같은 요청. 수집 기록은 안 건드림 ----
+        case("V1 --linecheck 20:10 오늘 기록 없음 → 라인체크 요청(kind linecheck · to 오늘)해 받음, 다른 버튼의 ✓는 들고 감, 수집 기록은 안 씀", "2026-11-13T20:10",
+             done_today(parts={"gross": {"status": "done", "doneAt": ms("2026-11-13T15:25"), "text": "g"}}), "ok", 0,
+             lambda q, o: len(q) == 1 and q[0].get("kind") == "linecheck" and q[0]["to"] == "2026-11-13" and q[0]["status"] == "pending" and q[0]["src"] == "auto" and "from" not in q[0] and "also" not in q[0] and q[0]["parts"]["gross"]["text"] == "g", extra=["--linecheck"], log="none"),
+        case("V2 --linecheck 19:50(마지막 확인 시각 20:00 전) → 요청 안 함", "2026-11-13T19:50", {}, "ok", 0, lambda q, o: not q, extra=["--linecheck"], log="none"),
+        case("V3 --linecheck 오늘 마지막 확인이 이미 있음 → 요청 안 함", "2026-11-13T20:10", {"lineCheck.2026-11-13": {"at": ms("2026-11-13T20:01"), "phase": "full", "status": {}}}, "ok", 0, lambda q, o: not q, extra=["--linecheck"], log="none"),
+        case("V4 --linecheck 오늘 런치 확인만 있음 → 마지막 확인을 요청", "2026-11-13T20:10", {"lineCheck.2026-11-13": {"at": ms("2026-11-13T15:30"), "phase": "lunch", "status": {}}}, "ok", 0, lambda q, o: len(q) == 1 and q[0].get("kind") == "linecheck", extra=["--linecheck"], log="none"),
+        case("V5 --linecheck 설정 시각이 21:00이면 20:10엔 요청 안 함", "2026-11-13T20:10", {"lineCheckCfg": {"time": "21:00"}}, "ok", 0, lambda q, o: not q, extra=["--linecheck"], log="none"),
+        case("V6 --linecheck 알림을 꺼 둠(on 0) → 창을 띄우지 않음", "2026-11-13T20:10", {"lineCheckCfg": {"on": 0}}, "ok", 0, lambda q, o: not q, extra=["--linecheck"], log="none"),
+        case("V7 --linecheck 일요일 쉬기를 켠 일요일 → 요청 안 함", "2026-11-15T20:10", {"lineCheckCfg": {"skipSun": 1}}, "ok", 0, lambda q, o: not q, extra=["--linecheck"], log="none"),
+        case("V8 --linecheck 일요일 쉬기를 안 켰으면 일요일도 요청(수원은 일요일 영업)", "2026-11-15T20:10", {}, "ok", 0, lambda q, o: len(q) == 1 and q[0]["to"] == "2026-11-15", extra=["--linecheck"], log="none"),
+        case("V9 --linecheck PC 꺼짐 → 요청 안 함(끝 코드 2)", "2026-11-13T20:10", {"pc_ago": 3600}, "ok", 2, lambda q, o: not q and "꺼져" in o, extra=["--linecheck"], log="none"),
+        case("V10 --linecheck 다른 매출 요청이 도는 중 → 덮지 않음", "2026-11-13T20:10", {"salesPush": {"id": 5, "at": ms("2026-11-13T20:09"), "status": "running", "startAt": ms("2026-11-13T20:09")}}, "ok", 2, lambda q, o: not q and "도는 중" in o, extra=["--linecheck"], log="none"),
+        case("V11 --linecheck 오늘 마지막 확인 시각 뒤에 해 봤는데 실패 → 오늘은 다시 안 함", "2026-11-13T20:40", done_today(parts={"linecheck": {"status": "error", "doneAt": ms("2026-11-13T20:12"), "text": "LineCheck현황 메뉴를 못 열었어요"}}), "ok", 0, lambda q, o: not q, extra=["--linecheck"], log="none"),
+        case("V12 --linecheck '런치 먼저 확인' 15:00을 켰으면 15:23에도 요청", "2026-11-13T15:23", {"lineCheckCfg": {"lunch": "15:00"}}, "ok", 0, lambda q, o: len(q) == 1 and q[0].get("kind") == "linecheck", extra=["--linecheck"], log="none"),
+        case("V13 --linecheck PC가 오류로 끝냄 → 못 받음(끝 코드 4)", "2026-11-13T20:10", {}, "error", 4, lambda q, o: len(q) == 1, extra=["--linecheck"], log="none"),
+        case("V14 --linecheck --dry → 쓰지 않음", "2026-11-13T20:10", {}, "ok", 0, lambda q, o: not q and "요청" in o, extra=["--linecheck", "--dry"], log="none"),
+        case("V15 --linecheck 없이 20:10 → 예전 그대로(라인체크 요청 없음)", "2026-11-13T20:10", {"misOrderScan": {"at": ms("2026-11-13T15:25"), "to": "2026-11-13"}}, "ok", 0, lambda q, o: not q),
     ]
     print("%d/%d 통과" % (sum(R), len(R)))
     return 0 if all(R) else 1
