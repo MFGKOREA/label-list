@@ -32,17 +32,17 @@ const postOf = (key) => posts.filter((x) => x.key === key).pop();
 // 0) 설정 화면 (11/28 KM "Forecast·리포트·데이터 파일을 하나로 합치고 설정 · 깔끔하고 직관적으로")
 const vis = () => p.evaluate(() => document.querySelector(".view:not([hidden])").id);
 const dockNow = () => p.evaluate(() => (document.querySelector("#dock [aria-current]") || { dataset: {} }).dataset.dock);
-ok((await p.$$eval("#dock [data-dock]", (a) => a.map((x) => x.dataset.dock).join(","))) === "order,foh,prep,inv,set" && (await p.$$eval("#dock button", (a) => Math.min(...a.map((x) => x.getBoundingClientRect().width)))) >= 60, "하단 메뉴 5개: 발주 · FOH 발주 · 프랩 · 인벤토리 · 설정 (칸 폭 60px 이상)");
+ok((await p.$$eval("#dock [data-dock]", (a) => a.map((x) => x.dataset.dock).join(","))) === "order,foh,prep,rec,inv,set" && (await p.$$eval("#dock button", (a) => Math.min(...a.map((x) => x.getBoundingClientRect().width)))) >= 60, "하단 메뉴 6개: 발주 · FOH 발주 · 프랩 · 레시피 · 인벤토리 · 설정 (칸 폭 60px 이상)");
 await p.click("#dock [data-dock=set]"); await p.waitForTimeout(700);
 const rows = await p.$$eval("#v-set .st-row[data-go]", (a) => a.map((x) => x.dataset.go));
-ok((await vis()) === "v-set" && rows.join(",") === "forecast,files:month,files:recipe,loc,log,veg,alerts,report:hlth,report:acc,report:learn,report:req,files:conn,help", "설정: 5묶음 13줄 — " + rows.join(" · "));
+ok((await vis()) === "v-set" && rows.join(",") === "forecast,files:month,files:recipe,loc,log,veg,alerts,report:hlth,report:acc,report:learn,report:brain,report:bom,report:req,files:conn,help", "설정: 5묶음 15줄 — " + rows.join(" · "));
 ok((await p.$$eval("#v-set .st-row", (a) => Math.min(...a.map((x) => x.getBoundingClientRect().height)))) >= 56 && (await p.$$eval("#v-set .st-row[data-go] small", (a) => a.filter((x) => !x.textContent.trim()).length)) === 0, "줄마다 누름 높이 56px 이상 · 지금 상태 한 줄이 비어 있지 않음");
 console.log("   상태:", (await p.$$eval("#v-set .st-row[data-go]", (a) => a.map((x) => x.querySelector("b").textContent + " = " + x.querySelector("small").textContent + (x.querySelector(".st-badge:not([hidden])") ? " [" + x.querySelector(".st-badge").textContent + "]" : "")))).join("\n         "));
 const need = await p.$$eval("#setNeed button", (a) => a.map((x) => x.textContent.trim()));
 ok(!(await p.$eval("#setNeed", (x) => x.hidden)) && need.some((t) => /자동 수집/.test(t)) && !need.some((t) => /데이터 요청|레시피 재료/.test(t)), "'확인할 것' 카드: 급한 것만(매장 PC 자동 수집 꺼짐), 개수뿐인 것은 안 올림 — " + need.join(" / "));
 ok((await p.inputValue("#wkIn")) !== "" && (await p.$eval("#wkIn", (i) => i.closest("#v-set") !== null)), "주말 여유분은 설정 화면에서 바로 고침: " + (await p.inputValue("#wkIn")) + "%");
 // 줄 → 화면 → 뒤로가기: 제목 · 하단 메뉴 '설정' 표시 · 설정으로 돌아옴
-const want = { forecast: "Forecast", "files:month": "월별 자료", "files:recipe": "레시피 · 품목 연결", "files:conn": "구글 시트 연결 · 백업", "report:hlth": "GW 상황판", "report:acc": "발주 정확도", "report:learn": "학습 상태", "report:req": "데이터 요청", loc: "발주 품목 설정", log: "수원컨벤션점 발주시트", veg: "야채 입고일", alerts: "알림 · 자동 실행", help: "사용방법" };
+const want = { forecast: "Forecast", "files:month": "월별 자료", "files:recipe": "레시피 · 품목 연결", "files:conn": "구글 시트 연결 · 백업", "report:hlth": "GW 상황판", "report:acc": "발주 정확도", "report:learn": "학습 상태", "report:brain": "발주 두뇌", "report:bom": "BOM 검증", "report:req": "데이터 요청", loc: "발주 품목 설정", log: "수원컨벤션점 발주시트", veg: "야채 입고일", alerts: "알림 · 자동 실행", help: "사용방법" };
 let navBad = [];
 for (const g of rows) {
   await p.click(`#v-set .st-row[data-go="${g}"]`); await p.waitForTimeout(350);
@@ -51,7 +51,7 @@ for (const g of rows) {
   await p.click(".view:not([hidden]) .back"); await p.waitForTimeout(250);
   if ((await vis()) !== "v-set") navBad.push(g + " 뒤로가기 → " + (await vis()));
 }
-ok(!navBad.length, "13줄 모두: 맞는 화면·제목 · 묶음 하나만 보임(분류 카드 없음) · 뒤로가기 44px · 하단 메뉴는 '설정' · 뒤로가면 설정 " + navBad.join(" | "));
+ok(!navBad.length, "15줄 모두: 맞는 화면·제목 · 묶음 하나만 보임(분류 카드 없음) · 뒤로가기 44px · 하단 메뉴는 '설정' · 뒤로가면 설정 " + navBad.join(" | "));
 ok((await p.textContent("#learnState")).length > 20 && (await p.$eval("#learnState", (x) => x.closest('#v-report .catpane[data-cat="learn"]') !== null)), "자료별 학습 상태는 리포트의 '학습 상태' 한 곳에");
 // 발주 화면의 Forecast 타일로 들어가면 뒤로가기는 발주로
 await p.click("#dock [data-dock=order]"); await p.waitForTimeout(300);
