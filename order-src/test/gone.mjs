@@ -63,8 +63,9 @@ ok(!/치아바타 브레드|보코치니 치즈/.test(mp.txt) && !S.gone.some((n
 const fr = await P.evaluate(() => { const M = window.__orderCalc.model(), B = M.blend; const lm = M.withB[M.withB.length - 1]; return { fresh: B.fresh || [], inMonthly: (B.fresh || []).filter((n) => B.recipeRate.some((x) => !x.launch && !x.swap && x.recipe.name === n)), launch: (B.launch || []).map((l) => l.name), diluted: (B.fresh || []).map((n) => { const q = lm.recQ.get(n), l = (B.launch || []).find((x) => x.name === n); return q && l ? { n, month: q.q / (lm.gross / 1e6), launch: l.rate } : null; }).filter(Boolean) }; });
 ok(fr.inMonthly.length === 0 && fr.diluted.every((x) => x.launch >= x.month), `달 중간에 나온 메뉴 ${fr.fresh.length}개는 달 비율에서 빼고 처음 팔린 날부터로 계산 (묽어진 값보다 작아지지 않음: ${fr.diluted.slice(0, 3).map((x) => `${x.n} ${x.month.toFixed(3)} → ${x.launch.toFixed(2)}`).join(", ")})`);
 // 낡은 A(11/28): 수불 달에는 레시피상 거의 안 쓰던 품목이라 A가 B의 1/3 미만이면 B를 쓰고 A는 안 씀
-const stl = await P.evaluate(() => window.__orderCalc.model().items.filter((i) => i.rateAStale != null).map((i) => ({ n: i.name, a: i.rateAStale, b: i.rateB, A: i.rateA, tA: i.theoA || 0, loss: i.loss })));
-ok(stl.every((x) => x.A == null && x.b > 0 && x.a / x.b < 1 / 3 && x.tA * x.loss < x.b / 3), `낡은 수불 값 대신 레시피 계산을 쓰는 품목 ${stl.length}개: ${stl.map((x) => `${x.n} A ${x.a.toFixed(4)} → B ${x.b.toFixed(4)}`).join(", ") || "없음"}`);
+const stl = await P.evaluate(() => window.__orderCalc.model().items.filter((i) => i.rateAStale != null).map((i) => ({ n: i.name, a: i.rateAStale, b: i.rateB, A: i.rateA, tA: i.theoA || 0, loss: i.loss, nw: !!i.newFrom })));
+/* 12/4: 새 품목(수불이 며칠 치뿐)도 같은 표시를 씀 — 그쪽은 '수불 달의 레시피 사용' 조건 대신 처음 들어온 날로 판정(newitem.mjs) */
+ok(stl.every((x) => x.A == null && x.b > 0 && x.a / x.b < 1 / 3 && (x.nw || x.tA * x.loss < x.b / 3)), `낡은 수불 값 대신 레시피 계산을 쓰는 품목 ${stl.length}개: ${stl.map((x) => `${x.n} A ${x.a.toFixed(4)} → B ${x.b.toFixed(4)}`).join(", ") || "없음"}`);
 // Gross가 메뉴 판매보다 먼저 들어온 날(11/29): 이번 달 마지막 메뉴 판매 날의 메뉴를 지워도(= Gross만 먼저 온 상태) 사용량이 거의 그대로여야 함
 { // 기준(D1): 메뉴 판매가 없는 날의 Gross를 비워 '메뉴가 다 있는' 상태로 · 비교(D2): 거기서 마지막 메뉴 판매 날의 메뉴만 지움(= Gross만 먼저 온 상태)
   const fc = JSON.parse(JSON.stringify(Dpre.forecast || {})); Object.keys(fc).forEach((x) => { if (+fc[x].act > 0 && !Array.isArray((Dpre["menuDay." + x] || {}).rows)) fc[x].act = ""; });

@@ -1478,6 +1478,21 @@
       return out;
     })();
 
+    /* 12/4 새 품목 (KM "백명란버터스프레드 = 명란파스타"): 가장 최근 수불 달의 중간에 처음 들어온 품목은 그 달 사용량이 며칠 치뿐인데
+       A는 한 달 매출로 나눠서 실제의 몇 분의 일로 잡혔다(스프레드: 11/27 첫 입고 · 4일 치 2EA ÷ 11월 매출 → 0.010, 레시피로는 0.17~0.20/100만).
+       처음 본 날 = MIS 발주의 가장 이른 입고일 · 재고·발주를 처음 넣은 날 중 이른 날. 그 전 달 수불에 사용이 있으면 새 품목이 아님 */
+    const firstSeen = (() => { const byCode = new Map(), byKey = new Map(), put = (m, k, d) => { if (k && d && (!m.has(k) || d < m.get(k))) m.set(k, d); };
+      Object.keys(db).forEach((k) => {
+        if (k.startsWith("misOrder.")) (((db[k] || {}).rows) || []).forEach((r) => put(byCode, String(r.code), r.deliv || k.slice(9)));
+        else if (/^input\.\d{4}-\d\d-\d\d$/.test(k)) { const o = db[k] || {}, d = k.slice(6); for (const n in o) { const v = o[n]; if (v && typeof v === "object" && !v.est && ((v.s !== "" && v.s != null) || num(v.o) > 0)) put(byKey, n, d); } }
+      });
+      return (it) => { let d = byKey.get(it.key) || ""; (it.codes || []).forEach((c) => { const x = byCode.get(String(c)); if (x && (!d || x < d)) d = x; }); return d; }; })();
+    const newItemOf = (it) => { // { from 처음 본 날, share 그날부터 그 달 끝까지 매출 ÷ 그 달 매출, days 그 사이 영업일 } · 새 품목이 아니면 null
+      if (withA.length < 2) return null; const last = withA[withA.length - 1];
+      if (!(last.actual.get(it.key) > 0) || withA.slice(0, -1).some((r) => r.actual.get(it.key) > 0)) return null;
+      const d0 = firstSeen(it); if (!d0 || d0.slice(0, 7) !== last.m) return null;
+      let g = 0, n = 0; Object.keys(db.forecast || {}).forEach((d) => { if (d.startsWith(last.m) && d >= d0) { const v = num(db.forecast[d].act); if (v > 0) { g += v; n++; } } });
+      const share = last.gross > 0 ? g / last.gross : 1; return share > 0 && share < 0.5 ? { from: d0, share, days: n } : null; };
     // 품목별 계산 재료
     items.forEach((it) => {
       // A: 최근 3개월, 최근 달 비중 3:2:1
@@ -1528,14 +1543,14 @@
       //  달 비율 → 반은 28영업일(메뉴 변화 몫 > 0.3이면 달 비율 그대로) → 레시피로만 계산 품목은 28영업일 그대로 → × 로스
       //  → 최근 달 실제가 레시피의 3배 넘게 차이 나면 B 안 씀(레시피 밖 사용·단위 문제) → A와 3배 넘게 다르면 B 안 씀(메뉴 변화 몫이 크면 씀)
       //  → 그래서 꺼졌어도 28영업일 B가 A와 3배 안이면 그것을 B로 (11/14 레드파프리카)
-      const bOf = (roll, A, post) => {
+      const bOf = (roll, A, post, noLast) => { /* noLast: 새 품목은 지난달 실제가 며칠 치뿐이라 '실제 ↔ 레시피 3배' 검사를 건너뜀 */
         let B = goneB ? 0 : tb ? bt || tb / (lastB.gross / 1e6) : bt || null;
         const rv = roll ? roll.get(it.key) || 0 : 0;
         if (B != null && rv > 0 && !(it.newShare > 0.3)) B = 0.5 * B + 0.5 * rv;
         if (it.recipeOnly && rv > 0) B = rv;
         if (post && (post.has(it.key) || B != null)) B = post.get(it.key) || 0; // 11/29: 메뉴가 바뀌었으면 달 비율·28일 대신 바뀐 뒤 판매(rollPost)로
         if (B != null) B *= it.loss;
-        if (tb && aLast && (aLast / (tb * it.loss) > 3 || aLast / (tb * it.loss) < 1 / 3)) B = null;
+        if (!noLast && tb && aLast && (aLast / (tb * it.loss) > 3 || aLast / (tb * it.loss) < 1 / 3)) B = null;
         if (A === undefined) return B;
         if (B != null && A != null && !(it.newShare > 0.3) && (A / B > 3 || A / B < 1 / 3)) B = null;
         if (B == null && A != null && !it.ledgerOnly && rv > 0) { const rb = rv * it.loss; if (A / rb <= 3 && A / rb >= 1 / 3) B = rb; }
@@ -1549,6 +1564,14 @@
       //  (치키린훈연파프리카: 9·10월 레시피 사용 ≈ 0 → A 0.0003, 11월 스모키 메뉴로 레시피 3.4EA ≈ 실제 3.0EA인데 앱은 A만 써서 실제의 2%)
       //  조건: A < B ÷ 3 이고, A가 쓴 달들의 레시피 사용(× 로스)도 지금 B의 1/3 미만. 단위 문제(그 달에도 레시피는 많았는데 실제가 적음)는 그대로 A
       if (it.rateB == null && it.rateA != null && !it.ledgerOnly) { const bc = bOf(rollB); if (bc != null && bc > 0 && it.rateA / bc < 1 / 3 && (it.theoA || 0) * it.loss < bc / 3) { it.rateB = bc; it.rateAStale = it.rateA; it.rateA = null; it.fixedA = 0; } }
+      /* 12/4 새 품목: 며칠 치 수불(A)이 레시피의 1/3도 안 돼서 B가 꺼진 새 품목만 다룸. A를 '들어온 날부터의 매출'로 다시 나눠도(÷ share) 1/3 미만이면 레시피(B)만,
+         3배 안으로 들어오면 다시 나눈 A와 B를 같이. 그 밖의 새 품목(A가 레시피보다 크거나 3배 안, 레시피 없음)은 예전 그대로 —
+         들어온 날부터의 실제(재고·입고)와 견줘 보니 한 가지 규칙으로는 안 맞았음: 김치볶음밥은 레시피 0.39 ≈ 실제 0.38(다시 나눈 A 0.89), 델리소시지는 실제 0.20 ≈ 다시 나눈 A 0.18(레시피 0.08), 계란(특란)은 실제 0.05 ≈ 원래 A 0.06
+         스프레드: 11/27 첫 입고 · 4일 치 2EA → A 0.010(다시 나눠도 0.051), 레시피 0.197. 첫 며칠은 명란젓으로 만든 페이스트가 남아 있어 덜 썼음 */
+      if (it.rateB == null && it.rateA != null && !it.ledgerOnly) { const nw = newItemOf(it), bc = nw && nw.days < 14 ? bOf(rollB, undefined, rollPost, true) : null;
+        if (bc != null && bc > 0 && it.rateA / bc < 1 / 3) { it.newFrom = nw.from; it.newDays = nw.days; it.rateB = bc; const aAdj = it.rateA / nw.share;
+          if (aAdj / bc < 1 / 3) { it.rateAStale = it.rateA; it.rateA = null; } else it.rateA = aAdj;
+          it.fixedA = 0; } }
       // E: 지난 달들로 A·B 채점 → 오차 제곱 역수로 비중
       const errA = [], errB = [];
       it.ledgerScores = [];
@@ -5475,7 +5498,9 @@
       const app = (r.theo && r.theo.get(it.key)) || 0, mo = mis.get(it.key), mt = mo ? mo.t : 0, act = (r.actual && r.actual.get(it.key)) || (mo ? mo.u : 0) || 0;
       if (!(app > 1e-9 || act > 1e-9 || mt > 1e-9)) return;
       let st, why, q = null;
-      if (app > 1e-9 && mt > 1e-9) { q = app / mt; st = judge(q, 0.8, 1.25, 0.5, 2); why = `앱 ÷ MIS ${q.toFixed(2)}배`; }
+      /* 12/4: 그 달 중간에 처음 들어온 품목은 며칠 치 실제와 한 달 치 레시피를 견주게 됨 → 견주지 않고 까닭을 적음 */
+      if (it.newFrom && it.newFrom.slice(0, 7) === m && app > 1e-9) { st = "mute"; why = `${Number(it.newFrom.slice(5, 7))}/${Number(it.newFrom.slice(8, 10))}부터 들어온 새 품목 · ${it.newDays}일 치라 아직 견주지 않음`; }
+      else if (app > 1e-9 && mt > 1e-9) { q = app / mt; st = judge(q, 0.8, 1.25, 0.5, 2); why = `앱 ÷ MIS ${q.toFixed(2)}배`; }
       else if (app > 1e-9 && act > 1e-9) { q = act / app; st = judge(q, 0.7, 1.6, 0.4, 2.5); why = `실제 ÷ 앱 ${q.toFixed(2)}배`; }
       else if (app > 1e-9) { st = "mute"; why = "쓴 기록 없음"; }
       else if (mt > 1e-9) { st = "none"; why = "MIS 이론에는 있음"; }

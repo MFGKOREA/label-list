@@ -40,7 +40,10 @@ for (const [name, src] of [["앱", app], ["collect.py", col], ["확장 bg.js", b
 }
 // 수집 기록 원인: collect.py가 남기는 why ⊆ 앱이 아는 WHY
 const whyApp = new Set([...(/const WHY = \{([^}]+)\}/.exec(app) || ["", ""])[1].matchAll(/(\w+):/g)].map((m) => m[1]));
-const whyCol = new Set([...col.matchAll(/clog\(a\.dry, \w+, kst, "\w+", "(\w+)"/g)].map((m) => m[1]).concat([...col.matchAll(/return "(\w+)"/g)].map((m) => m[1])).concat(["tried", "fresh"]));
+/* 12/4: collect.py가 못 받은 줄에 곁들이는 더 잘게 나눈 원인(cause_of의 cause)은 why가 아님 → 따로 봄(문서에만 있으면 됨. 앱은 why만 읽음) */
+const causeBody = (/def cause_of\([\s\S]*?\n\n\n/.exec(col) || [""])[0], colWhy = col.replace(causeBody, "");
+const causeCol = new Set([...causeBody.matchAll(/return "(\w+)"/g)].map((m) => m[1]).concat([...col.matchAll(/cause="(\w+)"/g)].map((m) => m[1])));
+const whyCol = new Set([...colWhy.matchAll(/clog\(a\.dry, \w+, kst, "\w+", "(\w+)"/g)].map((m) => m[1]).concat([...colWhy.matchAll(/return "(\w+)"/g)].map((m) => m[1])).concat(["tried", "fresh"]));
 const missWhy = [...whyCol].filter((x) => !whyApp.has(x));
 ok(whyCol.size >= 8 && missWhy.length === 0, `수집 기록 원인 ${whyCol.size}개 모두 앱 상황판이 아는 낱말${missWhy.length ? " — 모름: " + missWhy.join(",") : ""}`);
 // 상황판 점 색: gwHealth가 쓰는 s ⊆ CSS .dot.*
@@ -49,7 +52,7 @@ const hs = new Set([...(app.slice(app.indexOf("function gwHealth()"), app.indexO
 ok([...hs].every((x) => dots.has(x)), `상황판 상태 ${[...hs].sort().join("·")} 모두 점 색이 있음`);
 // ---- 5) 문서에 빠진 낱말 ----
 const NEED = [...new Set([...app.slice(app.indexOf("const needOf = () => {"), app.indexOf("const draw = () => {")).matchAll(/st: (?:offDay \? )?"(\w+)"(?: : "(\w+)")?/g)].flatMap((m) => [m[1], m[2]].filter(Boolean)))];
-const WORDS = { "필요량 칸": NEED, "발주 전송·매출 버튼": ["idle", "run", "wait", "ok", "bad"], "재고 칸": ["none", "counted", "est"], "86 모드": ["counted", "est", "night"], "하루 시간대": ["pre", "open", "night"], "7일 세기": ["today", "due", "low"], "수집 기록": [...whyCol] };
+const WORDS = { "필요량 칸": NEED, "발주 전송·매출 버튼": ["idle", "run", "wait", "ok", "bad"], "재고 칸": ["none", "counted", "est"], "86 모드": ["counted", "est", "night"], "하루 시간대": ["pre", "open", "night"], "7일 세기": ["today", "due", "low"], "수집 기록": [...whyCol], "수집 기록 cause": [...causeCol] };
 for (const [k, ws] of Object.entries(WORDS)) { const miss = ws.filter((w) => !new RegExp("`" + w + "`").test(doc)); ok(ws.length > 0 && miss.length === 0, `STATES.md에 ${k} 낱말 ${ws.length}개 모두 있음${miss.length ? " — 빠짐: " + miss.join(",") : ""}`); }
 
 // ---- 6) 앱을 열어 실제 값 ----
