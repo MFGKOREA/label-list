@@ -44,9 +44,12 @@ const prep = await Q.evaluate(() => [...document.querySelectorAll("#prepList .ce
 ok(prep.some((t) => /치킨 다이스/.test(t) && /가족 행사 오늘/.test(t)), "프랩: " + prep.map((t) => t.slice(0, 60)).join(" / "));
 // 4) Forecast 화면: 51주(12/14~) 베이비페어 날에 '가족' 표시와 더 잡는 개수, 지난 노부영 날엔 실제 · 평소
 await Q.evaluate(() => window.__go("forecast")); await Q.waitForTimeout(700);
-const evs = await Q.evaluate(() => [...document.querySelectorAll('#fcRows .f-ev[data-fk="conv"]')].map((e) => ({ d: e.dataset.famd, fam: !!e.querySelector(".f-ev-k.fam"), t: e.textContent })));
-const bf = evs.filter((e) => e.d >= "2026-12-17" && e.d <= "2026-12-20");
-ok(bf.length === 4 && bf.every((e) => e.fam && /웰컴 샐러드 \+\d+개 더 잡음/.test(e.t)), "베이비페어 4일: " + bf.map((e) => e.t.replace(/\s+/g, " ").slice(-24)).join(" / "));
+const evAll = await Q.evaluate(() => [...document.querySelectorAll("#fcRows .f-ev")].map((e) => ({ k: e.dataset.fk, d: e.dataset.famd, fam: !!e.querySelector(".f-ev-k.fam"), t: e.textContent })));
+const evs = evAll.filter((e) => e.k === "conv");
+const bf = evs.filter((e) => e.d >= "2026-12-17" && e.d <= "2026-12-20"), NOTE = /웰컴 샐러드 \+\d+개 더 잡음/;
+/* 12/3: 문구는 그날 가족 행사 줄(전시회, 졸업식이 있으면 졸업식)에 한 번만 · 프로모션 줄에는 붙지 않음 */
+const noteDay = (d) => evAll.filter((e) => e.d === d && NOTE.test(e.t));
+ok(bf.length === 4 && bf.every((e) => e.fam && noteDay(e.d).length === 1 && noteDay(e.d)[0].fam) && !evAll.some((e) => e.k === "promo" && /웰컴/.test(e.t)), "베이비페어 4일: " + bf.map((e) => (noteDay(e.d)[0] || { t: "문구 없음" }).t.replace(/\s+/g, " ").slice(-16)).join(" / "));
 ok(evs.filter((e) => !e.fam).every((e) => !/웰컴/.test(e.t)), "가족 행사가 아닌 날엔 표시 없음");
 await Q.evaluate(() => { document.querySelector("#wPrev").click(); }); await Q.waitForTimeout(200);
 for (let i = 0; i < 4; i++) { await Q.evaluate(() => document.querySelector("#wPrev").click()); await Q.waitForTimeout(150); }
@@ -73,7 +76,7 @@ const SCH = { days: {
   "2026-12-17": [{ k: "졸업식", n: "먼초", full: "먼초등학교", km: 5.31, area: "영통구 기타" }],
   "2026-12-18": [{ k: "졸업식", n: "가까운초", full: "가까운초등학교", km: 1.33, area: "광교권" }],
   "2026-12-31": [{ k: "졸업식", n: "옆초", full: "옆초등학교", km: 0.53 }, { k: "졸업식", n: "옆2초", full: "옆2초등학교", km: 0.55, area: "영통구 기타" }, { k: "졸업식", n: "거리모름초", full: "거리모름초등학교", area: "광교권" }] } };
-const D4 = JSON.parse(JSON.stringify(D)); D4.schoolEv = SCH;
+const D4 = JSON.parse(JSON.stringify(D)); D4.schoolEv = SCH; delete D4.promoEv; /* 12/3: 시트에 실제 프로모션이 들어온 뒤로는 지우고 시작 */
 const U = await open("2026-12-16", D4);
 await U.evaluate(() => window.__go("forecast")); await U.waitForTimeout(600);
 const sl = await U.evaluate(() => Object.fromEntries([...document.querySelectorAll('#fcRows .f-ev[data-fk="sch"]')].map((e) => [e.dataset.famd, { fam: !!e.querySelector(".f-ev-k.fam"), t: e.textContent.replace(/\s+/g, " ") }])));

@@ -14,12 +14,15 @@ const ok = (c, m) => { console.log((c ? "통과 " : "실패 ") + m); if (c) pass
 const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined });
 // 오늘 = 11/27 발주의 MIS 입고일(deliv)이 있는 날 중 가장 늦은 날. 그날 입고가 있는 품목을 해동/아님으로 하나씩
 const rows = Object.keys(D).filter((k) => /^misOrder\./.test(k)).flatMap((k) => (D[k].rows || []).map((r) => ({ ...r, od: k.slice(9) }))).filter((r) => r.deliv && r.deliv > r.od);
-const day = rows.map((r) => r.deliv).sort().pop();
+/* 12/3: 가장 늦은 입고일이 아직 오지 않은 날(12/7, 소모품 한 줄)이면 볼 품목이 없다 → 재고를 센 마지막 날까지에서, 줄이 가장 많은 최근 입고일 */
+const lastIn = Object.keys(D).filter((k) => /^input\.\d{4}-\d\d-\d\d$/.test(k)).map((k) => k.slice(6)).sort().pop() || "9999";
+const cnt = {}; rows.forEach((r) => { if (r.deliv <= lastIn) cnt[r.deliv] = (cnt[r.deliv] || 0) + 1; });
+const day = Object.keys(cnt).sort().reverse().find((d) => cnt[d] >= 10) || rows.map((r) => r.deliv).sort().pop();
 const open = async (hh, data) => { const p = await (await b.newContext({ timezoneId: "Asia/Seoul", viewport: { width: 390, height: 844 } })).newPage(); const errs = []; p.on("pageerror", (e) => errs.push(e.message));
   await p.clock.setFixedTime(new Date(`${day}T${hh}:00+09:00`)); const body = JSON.stringify({ ok: true, data });
   await p.route("https://script.google.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: r.request().method() === "GET" ? body : '{"ok":true,"data":{}}' }));
   await p.goto("file://" + html); await p.waitForFunction(() => window.__orderCalc && window.__orderCalc.model().items.length, null, { timeout: 60000 }); p.errs = errs; return p; };
-const data = JSON.parse(JSON.stringify(D)); delete data["input." + day]; delete data["misRecv." + day]; // 오늘 아직 안 셈 · 입고 기록도 아직
+const data = JSON.parse(JSON.stringify(D)); delete data["input." + day]; delete data["misRecv." + day]; if (Array.isArray(data.onhand)) data.onhand = data.onhand.filter((l) => !(l && typeof l.t === "string" && l.t.startsWith(day))); /* 12/3: 그날 센 기록(onhand)도 지워야 "아직 안 셈" */ // 오늘 아직 안 셈 · 입고 기록도 아직
 const P = await open("09:30", data);
 const picks = await P.evaluate(([day, rows]) => { const C = window.__orderCalc, M = C.model(), out = { thaw: null, plain: null };
   rows.filter((r) => r.deliv === day).forEach((r) => { const it = M.items.find((i) => (i.codes || []).includes(String(r.code))); if (!it || it.hidden || it.ledgerOnly || it.foh) return;

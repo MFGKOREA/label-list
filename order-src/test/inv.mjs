@@ -8,7 +8,8 @@ const { chromium } = await req("playwright");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const html = path.resolve(here, "../../order.html");
 if (!process.argv[2]) { console.log("사용: node inv.mjs <kv.json>"); process.exit(2); }
-const kv = fs.readFileSync(process.argv[2], "utf8");
+/* 12/3: 매장에서 프랩마다 팬을 골라 둔 뒤로(prepCfg.pan 26개) 'X 단위로 넣는다'는 시험 전제가 깨졌다 → 시험에서는 팬을 고르지 않은 상태에서 시작 */
+const kv = (() => { const o = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), d = o.data || o; let pc = d.prepCfg; const str = typeof pc === "string"; if (str) pc = JSON.parse(pc); for (const k in pc || {}) if (pc[k] && typeof pc[k] === "object") delete pc[k].pan; if (pc) d.prepCfg = str ? JSON.stringify(pc) : pc; return JSON.stringify(o); })();
 let pass = 0, fail = 0;
 const ok = (c, m) => { console.log((c ? "통과 " : "실패 ") + m); if (c) pass++; else fail++; };
 const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined });
@@ -25,7 +26,7 @@ await p.goto("file://" + html);
 await p.waitForFunction(() => window.__orderCalc && window.__orderCalc.model().items.length, null, { timeout: 60000 });
 
 const dock = await p.$$eval("#dock [data-dock]", (a) => a.map((x) => x.dataset.dock));
-ok(dock.indexOf("inv") === dock.indexOf("prep") + 1 && dock.indexOf("set") === dock.indexOf("inv") + 1 && dock.length === 5, "독 5개: 프랩 | 인벤토리 | 설정 순서 " + dock.join(","));
+ok(dock.indexOf("rec") === dock.indexOf("prep") + 1 && dock.indexOf("inv") === dock.indexOf("rec") + 1 && dock.indexOf("set") === dock.indexOf("inv") + 1 && dock.length === 6, "독 6개: 프랩 | 레시피 | 인벤토리 | 설정 순서 " + dock.join(","));
 const rows = await p.$$eval("#dock button", (a) => new Set(a.map((x) => Math.round(x.getBoundingClientRect().top))).size);
 ok(rows === 1, "독이 한 줄 (390px)");
 

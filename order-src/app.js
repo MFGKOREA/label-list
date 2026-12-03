@@ -5025,8 +5025,10 @@
       const pr = promoDay(d);
       if (pr.length) lines.push({ k: "promo", html: `<b class="f-ev-k promo">프로모션</b><span class="f-ev-n">${esc(pr.map((p) => p.n).join(" · "))}</span><span class="f-ev-m">${esc([...new Set(pr.map((p) => p.who).filter(Boolean))].join(" · "))}</span>` });
       if (near.length) lines.push({ k: "sch", html: `<b class="f-ev-k">${esc([...new Set(near.map((e) => e.k || "졸업식"))].join("·"))}</b><b class="f-ev-k fam">가족</b><span class="f-ev-n">${esc(near.map((e) => `${e.n}${e.km != null ? " " + (Math.round(num(e.km) * 10) / 10) + "km" : ""}`).join(" · "))}</span>${far ? `<span class="f-ev-m">먼 학교 ${far}곳 뺌</span>` : ""}` }); /* 먼 학교만 있는 날은 줄을 안 그림 */
+      /* 12/3: 웰컴 샐러드 문구는 가족 행사 줄(전시회·졸업식)에 — 프로모션 줄이 끼면 그 줄 끝에 붙어 "KT 30% … +3개 더 잡음"으로 읽혔다 */
+      const famAt = (() => { for (let j = lines.length - 1; j >= 0; j--) if (lines[j].k !== "promo") return j; return lines.length - 1; })();
       lines.forEach((L, i) => {
-        const last = i === lines.length - 1, ft = last ? famTxt : "";
+        const last = i === famAt, ft = last ? famTxt : "";
         if (L.k === "promo") { row.insertAdjacentHTML("beforeend", `<div class="f-ev${ft ? " has-fam" : ""}" data-famd="${d}" data-fk="promo">${L.html}${ft ? `<span class="f-ev-f">${ft}</span>` : ""}</div>`); return; }
         row.insertAdjacentHTML("beforeend", `<div class="f-ev${ft ? " has-fam" : ""}" role="button" tabindex="0" data-famd="${d}" data-fk="${L.k}" title="눌러서 가족 행사로 보기 · 안 보기">${L.html}${ft ? `<span class="f-ev-f">${ft}</span>` : ""}</div>`);
         row.lastElementChild.addEventListener("click", () => {
