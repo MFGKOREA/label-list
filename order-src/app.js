@@ -36,7 +36,12 @@
   const DEFAULT_API = "https://script.google.com/macros/s/AKfycbw56Q_Q3m0ZyZSHlAlRru2MZZ4-Lqj4tvfXFOfhH_YLi4HOiLn9Cj2yEbARK9LTk00t5Q/exec";
   let API = DEFAULT_API; try { const v = localStorage.getItem(LS_API); if (v !== null) API = v; } catch {}
   let online = false, pulled = false, trackT = null, lastVer = null; // pulled: 이번에 켠 뒤 시트 전체를 한 번이라도 받았나
-  const lsSave = () => { try { localStorage.setItem(LS, JSON.stringify(db)); } catch {} };
+  /* 12/3 KM "입력할 때 렉": 칸 하나 저장마다 2MB 넘는 자료 전체를 이 기기에 두 번씩 써서 느렸음 → 잠깐(0.4초) 모아 한 번 씀. 앱을 닫거나 다른 앱으로 가면 바로 씀. 시트로 보내는 것(pend)은 그대로 바로 */
+  let lsT = 0;
+  const lsSaveNow = () => { clearTimeout(lsT); lsT = 0; try { localStorage.setItem(LS, JSON.stringify(db)); } catch {} };
+  const lsSave = () => { clearTimeout(lsT); lsT = setTimeout(lsSaveNow, 400); };
+  addEventListener("pagehide", () => { if (lsT) lsSaveNow(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && lsT) lsSaveNow(); });
   // 가게 키: 시트가 잠겨 있으면(Apps Script 스크립트 속성 APP_KEY) 모든 읽기·쓰기에 필요. 이 기기에만 저장
   const LS_KEY = "order-calc-key";
   let appKey = ""; try { appKey = localStorage.getItem(LS_KEY) || ""; } catch {}
@@ -134,7 +139,7 @@
     } catch { online = false; setTimeout(flush, 30000); } finally { flushing = false; }
   }
   // 시트에서 받아옴. 바뀐 게 있으면 true (1분마다 자동으로 받을 때는 실패 알림 없이)
-  let lastSig = "";
+  let lastSig = "", pullKeys = null; // pullKeys: 마지막으로 받아올 때 바뀐 키 (12/3 렉: 내가 넣은 재고가 시트를 거쳐 돌아올 때마다 계산 전체를 다시 하던 것을 줄임)
   async function pull(quiet) {
     if (!API) { online = false; return false; }
     try {
@@ -151,6 +156,7 @@
       savePend();
       Object.keys(pend.add).forEach((k) => { const arr = Array.isArray(remote[k]) ? remote[k].slice() : []; pend.add[k].forEach((it) => { if (!arr.some((x) => JSON.stringify(x) === JSON.stringify(it))) arr.push(it); }); remote[k] = arr; });
       if (remote["onhand.archive"] || remote.onhand || db.onhand) remote.onhand = mergeLogs(remote["onhand.archive"], remote.onhand, db.onhand);
+      pullKeys = changed ? Object.keys(remote).filter((k) => db[k] !== remote[k] && JSON.stringify(db[k]) !== JSON.stringify(remote[k])) : [];
       db = { ...db, ...remote }; online = true; pulled = true; dropBadMenu(); lsSave();
       if (Object.keys(pend.set).length || Object.keys(pend.add).length) flush();
       return changed;
@@ -159,9 +165,10 @@
   // 재고·발주·프랩 입력은 계산 모델을 통째로 다시 만들지 않고 채점만 다시 (입력할 때마다 느려지지 않게)
   function light(key) {
     if (/^soldout\./.test(key)) return; // 품절 기록(11/15)은 계산에 안 씀
+    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog)$/.test(key)) return; /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
     if (/^(prepOnhand\.|prepLog$)/.test(key)) { if (cache) cache.plan = null; return; }
     if (/^(inv\.|lineCheckCfg$|invCfg$|misKnown$)/.test(key)) return; // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
-    if (/^(input\.|onhand$)/.test(key) && cache) { applyScores(cache); return; }
+    if (/^(input\.|onhand$)/.test(key) && cache) { if (!cache.scoresStale) { cache.scoresStale = true; queueMicrotask(() => model()); } return; } /* 12/3 렉: 재고 한 칸 저장에 input·onhand 두 번 채점하던 것을 한 번으로 (다음 model() 때, 늦어도 이 일이 끝난 바로 뒤) */
     invalidate();
   }
   function setKey(key, value) {
@@ -824,7 +831,7 @@
   }
 
   function model() {
-    if (cache) return cache;
+    if (cache) { if (cache.scoresStale) { cache.scoresStale = false; applyScores(cache); } return cache; }
     const mapCfg = db.map || { menu: {}, ing: {} };
     mapCfg.menu = mapCfg.menu || {}; mapCfg.ing = mapCfg.ing || {};
     // 품목 목록: 발주 시트가 있으면 그것, 없으면 최근 수불현황 품목명
@@ -1903,7 +1910,13 @@
   const isMeat = (t, it) => !!it && ((hourOf(t) < MEAT_H && it.thaw > 0) || (hourOf(t) >= EARLY_H[0] && hourOf(t) < EARLY_H[1])); // 시각을 모르면 10시로 봄 = 미트카운트 아님
   // 입력 기록(onhand)이 없으면 발주 탭 재고 칸에 같이 남긴 센 시각(input.날짜[품목].t, 11/6부터)으로 — 기록이 지워져도 시각은 남음
   const inputLog = (key, d) => { const r = (db["input." + d] || {})[key]; return r && !r.est && typeof r.t === "string" && r.t.startsWith(d) && r.s !== "" && r.s != null && isFinite(num(r.s)) ? { t: r.t, k: key, s: num(r.s), v: 2, src: "input" } : undefined; };
-  const logOn = (it, d) => (db.onhand || []).filter((l) => l.k === it.key && l.t.startsWith(d)).pop() || inputLog(it.key, d);
+  /* 재고 기록에서 그 품목·그날 마지막 기록 (12/3 렉: 칸마다 전체 기록을 훑던 것을 품목·날짜 표로. 기록이 늘거나 바뀌면 다시 만듦) */
+  let logIdx = null, logIdxOf = null, logIdxN = -1;
+  const logOn = (it, d) => {
+    const L = db.onhand || [];
+    if (logIdxOf !== L || logIdxN !== L.length) { logIdx = new Map(); L.forEach((l) => { if (l && l.k && l.t) logIdx.set(l.k + "|" + l.t.slice(0, 10), l); }); logIdxOf = L; logIdxN = L.length; }
+    return logIdx.get(it.key + "|" + d) || inputLog(it.key, d);
+  };
   const meatOn = (it, d) => { const l = logOn(it, d); return l ? isMeat(l.t, it) : false; };
   // 두 재고 사이 입고: x(또는 그 전날 마감) 뒤 ~ d. 미트카운트로 센 날의 입고는 센 뒤에 들어옴
   function arrListBetween(it, x, xMeat, d, dMeat) { // arrBetween과 같은 입고를 날짜와 함께 (예상 재고를 날짜순으로 셀 때)
@@ -1980,6 +1993,9 @@
       // 미트카운트(10시 전 입력) = 전날 마감 재고 → 전날 24시에 센 것으로 (그날 입고·매출은 다음 구간)
       list = list.map((l) => (isMeat(l.t, it) ? { ...l, t: addDays(l.t.slice(0, 10), -1) + " 24:00" } : l)).sort((x, y) => (x.t < y.t ? -1 : 1));
       let uG = 0, gG = 0;
+      /* 12/3 KM "입력할 때 렉": 구간마다 앞 7일씩 겹쳐 같은 날 입고를 여러 번 셌음 → 이 품목 채점 안에서만 날짜별로 한 번 계산해 둠(값은 같음) */
+      const arrM = new Map(), arrOfM = (x) => { let a = arrM.get(x); if (!a) arrM.set(x, (a = arrivalsOf(it, x))); return a; };
+      const rcvM = new Map(), recvOnM = (x) => { let a = rcvM.get(x); if (a === undefined) rcvM.set(x, (a = !!recvOn(it, x))); return a; };
       // 두 재고 사이 실제 사용량 (입고를 모르면 null)
       const pairs = [];
       for (let i = 1; i < list.length; i++) {
@@ -1989,12 +2005,11 @@
         let actual = null;
         if (a.v === 2) {
           // 두 재고 사이(d1 다음날 ~ d2)에 들어온 입고 = 앱에 넣은 발주의 입고일로 계산. 그 사이 발주한 날 중 앱을 안 쓴 날(일요일 제외)이 있으면 모름 → 뺌
-          let arr = 0, unknown = false; const rc = recvCovers(it, d1, d2);
+          let arr = 0, unknown = false; const rc = (() => { if (!RECV_USE) return false; for (let y = d1; y <= d2; y = addDays(y, 1)) if (!recvOnM(y)) return false; return true; })();
           for (let x = addDays(d1, -7); x <= d2 && !unknown; x = addDays(x, 1)) { // x = d2: 그날 받은 입고(입고현황)까지. 발주 입고는 시킨 다음 날부터라 d2에 시킨 건 안 들어옴
             // 발주수량 칸이 생기기 전(10/20 전)에 한 발주는 앱이 몰라서 모름으로 (10/20 발주는 샐러드믹스 2·크림치즈 3이 전부라고 확인). 규칙은 orderKnown
-            const known = orderKnown(it, x);
-            if (!rc && isOrderDay(it, x) && deliveryOf(it, x) > d1 && deliveryOf(it, x) <= d2 && !known && dow(x) !== 0) unknown = true;
-            arrivalsOf(it, x).forEach((v) => { if (v.d > d1 && v.d <= d2) arr += v.q; });
+            if (!rc && dow(x) !== 0 && isOrderDay(it, x) && deliveryOf(it, x) > d1 && deliveryOf(it, x) <= d2 && !orderKnown(it, x)) unknown = true;
+            arrOfM(x).forEach((v) => { if (v.d > d1 && v.d <= d2) arr += v.q; });
           }
           if (!unknown) actual = num(a.s) + arr - num(b.s);
         } else {
@@ -3332,7 +3347,7 @@
       setKey("input." + TODAY, all);
       // 채점용 기록: 재고가 들어간 경우 (같은 날 다시 고치면 마지막 값이 쓰이도록 시각 포함). v:2 = 입고는 발주 기록으로 계산
       if (isFinite(num(v.s))) { const sv = stockOf(it, v), last = (db.onhand || []).filter((l) => l.k === it.key && l.t.startsWith(TODAY)).pop(); if (!last || num(last.s) !== sv) appendKey("onhand", { t: localStamp(), k: it.key, s: sv, i: inc, v: 2 }); }
-      inp[it.key] = rec;
+      inp[it.key] = rec; model(); /* 채점을 새 재고로 맞춘 뒤 위로 올릴지 봄 */
       // 발주 필요가 바뀌면 위로 올리거나 제자리로 (엔터로 갈 곳은 orderFocus, 아니면 지금 포커스 유지)
       // (포커스가 다음 칸으로 옮겨간 뒤에 다시 그려야 같은 품목의 발주칸을 눌렀을 때도 그 칸에 그대로 있음)
       if (was !== pinRank(it, win, inp[it.key]) || was86 || (!preMode && risk1(it, inp[it.key]))) setTimeout(() => {
@@ -5627,8 +5642,11 @@
   pull().then(() => { invalidate(); renderMain(); learnTrack(); });
   document.addEventListener("visibilitychange", () => { if (document.hidden && !$("v-forecast").hidden) fcSave(); });
   // 지금 보이는 화면을 새 데이터로 다시 그림 (입력 중인 칸이 있으면 그 화면은 건드리지 않음)
-  function refreshVisible() {
-    invalidate();
+  function refreshVisible(soft) {
+    // soft(10초 확인): 바뀐 키가 모두 가벼운 것(재고·발주 입력, 재고 기록, 학습 기록·PC 신호 등)이면 계산 전체를 다시 하지 않고 그 키만 반영
+    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$)/;
+    if (soft === true && Array.isArray(pullKeys) && pullKeys.every((k) => LIGHT.test(k))) pullKeys.forEach((k) => light(k)); else invalidate();
+    pullKeys = null;
     const typing = (id) => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $(id).contains(a); };
     if (!$("v-main").hidden && !typing("v-main")) renderMain();
     else if (!$("v-main").hidden) renderMis();
@@ -5640,7 +5658,7 @@
     if (!$("v-set").hidden && !typing("v-set")) renderSet();
     if (!$("v-inv").hidden && !typing("v-inv")) { const y = window.scrollY; renderInv(); window.scrollTo(0, y); } // 11/30 KM "동시입력 가능?": 다른 휴대폰이 넣은 인벤토리 값도 10초 안에 (입력 중이면 기다림)
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) pull().then(refreshVisible); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pull().then(() => refreshVisible()); });
   // 다른 기기에서 넣은 재고·Forecast도 10~30초 안에 반영 (리포트의 오차 범위 큰 품목 등)
   // 시트 변경 확인: 10초마다 버전만 묻고(가벼움) 바뀌었을 때만 전체를 받음. 옛 Apps Script(버전 없음)면 30초마다 전체
   let polling = false, lastFull = 0, noVer = false;
@@ -5650,7 +5668,7 @@
     try {
       let need = Date.now() - lastFull > 30000 || Date.now() < misFastUntil;
       if (!noVer) try { const r = await fetch(API + "?api=1&ver=1&t=" + Date.now()), j = await r.json(); if (j && j.ver) need = j.ver !== lastVer; else noVer = true; } catch {}
-      if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(); }
+      if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(true); }
     } finally { polling = false; }
   }, 10000);
   // GW 전송·Gross 불러오기를 누른 뒤 3분 동안은 2초마다 전송 상태만 가볍게 확인 → 바뀌었을 때만 전체를 받음. 결과가 나오면 바로 멈춤
@@ -5666,7 +5684,7 @@
         const j = await (await fetch(API + "?api=1&status=1&t=" + Date.now())).json();
         if (j && j.status) { const mp = j.status.misPush || {}, sig = JSON.stringify([mp, j.status.salesPush, /pending|running/.test(mp.status || "") ? j.ver : 0]); need = sig !== fastSig; fastSig = sig; } else noStatus = true; /* 11/17: GW 전송 중엔 시트 버전(ver)도 봄 → PC가 적는 단계 글(misPush.prog)이 2초 안에 보이게 */
       } catch {}
-      if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(); }
+      if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(true); }
       const busy = (x) => x && /pending|running/.test(x.status);
       if (!busy(db.misPush) && !busy(db.salesPush)) misFastUntil = 0;
     } finally { polling = false; }
