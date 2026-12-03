@@ -1625,6 +1625,84 @@ button.bm-row:active { background: var(--fill); }
 #brLog { padding: 4px 14px 10px; }
 @media (hover: hover) and (pointer: fine) { button.bm-row:hover { background: var(--fill); } }
 
+/* ---------- 12/3 화면 점검 (KM "UI·UX 개선 · 심플 · 정확성 · 심미성 · 가독성 · 편의성") ----------
+   정보·동작은 그대로. 잘림 · 어긋난 끝선 · 안 보이는 글 · 작은 누름 자리만 고침. 새 색 없이 :root 토큰만 씀.
+   고치기 전·후는 390px(360px도) 밝게·어둡게 캡처로 견줌 — 실제 폰이 아니라 흉내 화면 기준 */
+
+/* ① 정확성: 숫자 끝선 · 안 보이던 글 · 잘림 */
+/* 리포트 '오차 범위 큰 품목'·'옵션 비율': 칸이 3개인 틀에 2칸만 들어가 숫자가 다른 줄보다 10px 안쪽에 있었음 → 카드 오른쪽 끝선(다른 숫자와 같은 선)에 맞춤 */
+.cell.miss { grid-template-columns: minmax(0, 1fr) auto; }
+/* 발주시트 분류 줄(식자재 · 소모품 · 세제): 짝수 줄에 오면 줄무늬 바탕(연회색)이 검정 바탕을 이겨 흰 글씨가 안 보였음(밝은 화면) */
+.logt tbody tr.drow th.nm { background: #1a1a1a; color: #fff; }
+/* 발주시트 주차 버튼: 켠 버튼(연두) 안 날짜가 회색이라 안 읽혔음 → 버튼 글자색을 따라감 */
+#v-log .logweeks button[aria-pressed="true"] small { color: inherit; opacity: .8; }
+/* 메뉴 → 레시피 고르기: 긴 이름이 화살표 앞에서 글자 중간에 잘렸음 → 말줄임표 */
+.map select { text-overflow: ellipsis; }
+/* Forecast 표(폭 380px 미만: 갤럭시 360 · 아이폰 SE 375): 1,000만 넘는 날(주말)의 데이터 예상이 "14,140,…", Forecast 칸이 "16,000,00"으로 잘렸음
+   → 칸 사이·카드 안쪽 여백을 줄여 숫자 칸을 6.7px씩 넓히고, 숫자 오른쪽 여백을 7 → 5px(머리글 · 데이터 예상 · 입력칸 · 합계 모두 같이 — 끝선은 그대로 한 줄). 글자 크기는 그대로 */
+@media (max-width: 379px) {
+  .cell.f-row { padding-inline: 8px; column-gap: 3px; }
+  .cell.f-row + .cell.f-row::before { left: 8px; }
+  .f-row .f-ev { padding-left: 33px; }
+  .f-row .dfc, .f-head .lg-fc, .f-head .lg-act, .f-head .lg-de, .f-foot .t-fc, .f-foot .t-act, .f-foot .t-de { padding-right: 5px; }
+  .f-row input { padding-inline: 5px; }
+}
+@media (max-width: 379px) and (pointer: coarse) { .f-row input { padding-inline: 6.15px; } } /* 16px 글자를 0.8125배로 줄여 보이는 칸이라 6.15 × 0.8125 = 5px */
+
+/* ② 가독성: 설명 글이 낱말 중간에서 꺾이던 것("앱으/로 알려요" · "마지/막 신호" · "실제 매/출") → 띄어쓰기에서만 줄바꿈.
+   띄어쓰기 없는 긴 이름은 예전처럼 넘치는 자리에서 꺾임(overflow-wrap).
+   넣어 봤다가 뺀 것: 레시피 카드 재료 줄(.rc-i) — 두 줄까지만 보이는 칸이라 글이 길어져 끝의 "+2"(더 있는 재료 수)가 말줄임표에 가려졌음.
+   인벤토리 품목 이름(.inv-n) — 띄어쓰기 없는 긴 이름("스파게티니(파스타노바1.55)_20pk단위발주")이 2줄 → 3줄로 늘었음 */
+.set-t, .set-note, .set-radio small, .set-check, .st-t small, .st-need button span,
+.steps span, .guide span, .calc span, .tipcard span, .legend-row > :last-child,
+.loglegend, .vegnote, .lochint, .inv-conv, .inv-note, .inv-todo p, .inv-issues li,
+.kv small, .misbar .mis-s, .misbar .lb-txt, .banner .b2, .risk86 button > span, .mrow.hw .nm small, .empty, .hint, .pnote { word-break: keep-all; overflow-wrap: anywhere; }
+/* 설정 줄의 상태 글: 두 줄이 되면 끝에 한두 낱말만 남던 것("… · 추정 / 11 · 숨김 24") → 두 줄 길이를 비슷하게 */
+.st-t small { text-wrap: balance; }
+
+/* ③ 편의성: 누르는 자리 40px 이상 (겉모양은 그대로, 보이지 않는 누름 자리만 넓힘 — 이웃 버튼과 겹치지 않는 만큼만) */
+.c-meta .soldbtn, .nav .right .printbtn, .misbar .mis-copy.soft, .rloc button, .inv-acts .inv-plus { position: relative; }
+.c-meta .soldbtn::after { content: ""; position: absolute; inset: -8px -4px; }       /* 품절 기록 25 → 41px */
+.nav .right .printbtn::after { content: ""; position: absolute; inset: -6px -2px; }  /* 인쇄 33 → 45px */
+.misbar .mis-copy.soft::after { content: ""; position: absolute; inset: -7px 0; }    /* MIS 목록 복사 28 → 42px */
+.rloc button::after { content: ""; position: absolute; inset: -5px 0; }              /* 위치 한 글자 버튼 36 → 46px */
+.inv-acts .inv-plus::after { content: ""; position: absolute; inset: -3px 0; }       /* 인벤토리 [소분][+][다음] 38 → 44px */
+.c-bot .samebtn::after { inset: -8px -6px -12px; }                                   /* 어제와 같음 38 → 40px (아래쪽 빈 자리로) */
+#v-loc.n5 .rloc button { width: 36px; }                                              /* FOH 위치 5칸: 31 → 36px (이 줄은 혼자 한 줄이라 자리 있음) */
+.req .row .btn, .set .row .btn { min-height: 44px; }                                 /* 데이터 요청 [저장][모름] · 시트 연결 버튼 38 → 44px */
+
+/* ④ 어두운 화면: --rose-ink가 밝은 살구색(#ff7b6d)이라 그 위 흰 글씨가 안 읽혔음(86 위험 표시 · 사전발주 ON) → 바탕색(밝은 화면 흰색 그대로 · 어두운 화면 #141414) */
+.risk86 button small i, .tb.prebtn.on, .sect .pre.on { color: var(--surface); }
+/* 야채 입고일: 지남·임박 글자색을 토큰으로(밝은 화면은 거의 같은 색, 어두운 화면에서 밝아짐) */
+.vegt tr.v-over td, .vegt tr.v-over th { color: var(--rose-ink); }
+.vegt tr.v-soon td b, .vegt tr.v-soon th { color: var(--c-fc); }
+
+/* ⑤ 심미성: 끝선 · 여백 · 모양 맞춤 */
+/* 발주 품목 설정: 머리 줄이 다른 하위 화면보다 2px 오른쪽, 제목이 2px 작았음 → 같은 자리 · 같은 크기(22px) */
+#v-loc .nav { margin-left: 0; }
+#v-loc .nav h2 { font-size: 22px; }
+/* 발주 품목 설정 검색칸: 다른 화면 검색칸(흰 바탕)과 같게 */
+#locQ { background: var(--surface); }
+/* 야채 입고일: 표가 좌우로 16px씩 더 들어가 있었음(화면 여백 + 자기 여백) → 다른 화면 카드와 같은 끝선, 표 폭 +32px */
+.vegwrap { padding: 0 0 24px; }
+/* 사용방법 '표시 뜻': 줄마다 칩 너비만큼 설명 시작이 달랐음(118 · 121 · 123px) → 한 선에 맞춤 */
+.legend-row { grid-template-columns: 86px minmax(0, 1fr); }
+/* 사용방법 꿀팁: 바탕이 화면색과 같아(#f4f4f4) 글자만 떠 보였음 → 안내 줄(.banner.soft)과 같은 흰 카드 + 얇은 테두리 */
+.tipcard { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+/* 발주 카드: 왼쪽 글이 여러 줄이라 칸이 길어지면 '재고' 글자는 위, 숫자는 아래로 벌어졌음 → 이름표와 숫자를 붙여 가운데(필요량 칸과 같은 맞춤). 보통 높이 카드는 그대로.
+   프랩 카드(.p-bot)는 칸 높이가 늘 같아 손대지 않음 — 넣어 봤더니 재고 이름표만 1px 내려가 예상 칸과 어긋났음 */
+.c-bot .fld { align-content: center; }
+/* Forecast [Gross Sales 불러오기]: 화면을 열 때마다 진행 막대가 떠 있는 2~3초 동안만 버튼이 아랫줄로 내려갔다가(카드 155px) 막대가 사라지면
+   오른쪽으로 돌아와(77px) 아래 표가 78px 튀었음 → 막대가 있어도 글 | 버튼은 한 줄 그대로, 막대만 그 아래(11/16 '그 줄 아래에 진행 막대' 그대로). 발주 화면 타일(.mistile)은 손대지 않음 */
+.misbar:not(.mistile):has(.lbar) .mis-t { flex: 1 1 0; }
+/* FOH 카드: '지난번' 줄과 예상 재고 칩 사이가 2px로 붙어 있었음 → 6px (칩 자리 = 재고 칸 바로 위는 그대로) */
+.cell:has(.estchip) .c-last + .c-bot { margin-top: 28px; }
+/* 칸 모서리 12px로 통일(카드 20 · 칸 12): 10~11px이던 입력칸 · 고르기 · 버튼 */
+.gross input, .set input, .set select, .map select, .inv-v, .inv-x select, .inv-x input, .btn { border-radius: 12px; }
+.pn li i { border-radius: 6px; } /* 학습 기록 꼬리표: 다른 칩과 같은 6px */
+/* 인벤토리 [+ 항목 추가]: 점선이 바탕과 거의 같은 색이라 안 보였음 */
+.inv-xadd { border-color: var(--chick-line); }
+
 </style>
 </head>
 <body>
