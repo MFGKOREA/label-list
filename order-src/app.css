@@ -1569,3 +1569,38 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .loglegend b { color: var(--fg); }
 .loglegend i { font-style: italic; }
 body.log-print .loglegend { display: none; }
+
+/* BOM 검증 · 발주 두뇌 (12/3): 요약 3칸 + 품목 줄(이름 · 판정 칩 / 숫자 3칸 / 근거 한 줄) */
+.bm-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.bm-sum > div { background: var(--surface); border-radius: 14px; box-shadow: var(--shadow); padding: 11px 12px; min-width: 0; }
+.bm-sum b { display: block; font-size: 20px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.bm-sum span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-sum .ok b { color: var(--ok-ink); }
+.bm-sum .bad b { color: var(--rose-ink); }
+.catpane .search + .chips { margin-bottom: 12px; }
+.bm-row { display: block; position: relative; width: 100%; border: 0; background: none; padding: 11px 14px; color: var(--fg); font: inherit; text-align: left; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.bm-row + .bm-row::before, .bm-det + .bm-row::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; border-top: 1px solid var(--line); }
+button.bm-row:active { background: var(--fill); }
+.bm-row .t { display: flex; align-items: center; gap: 8px; }
+.bm-row .t b { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-row .n { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 7px; font-size: 12px; color: var(--muted); }
+.bm-row .n i { display: block; margin-top: 1px; font-style: normal; font-size: 14px; font-weight: 700; color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-row .w { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.bm-det { padding: 0 14px 12px; font-size: 13px; color: var(--muted); }
+.bm-det > div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.bm-det > div > span:first-child { min-width: 0; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bm-det > div > span:last-child { flex: none; }
+.bm-det b { color: var(--fg); }
+.bm-hint { margin-top: -8px; }
+.chip.warn { background: var(--chick); color: var(--chick-ink); }
+.chip.bad { background: var(--rose); color: var(--rose-ink); }
+.chip.mute { background: var(--fill-2); color: var(--muted); }
+.br-f { display: flex; align-items: flex-start; gap: 10px; position: relative; padding: 11px 14px; }
+.br-f + .br-f::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; border-top: 1px solid var(--line); }
+.br-f .chip { margin-top: 1px; }
+.br-f .t { min-width: 0; }
+.br-f .t b { display: block; font-size: 15px; font-weight: 700; }
+.br-f .t small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); word-break: keep-all; font-variant-numeric: tabular-nums; }
+#brFindN { font-weight: 500; font-size: 12px; text-align: right; word-break: keep-all; }
+#brLog { padding: 4px 14px 10px; }
+@media (hover: hover) and (pointer: fine) { button.bm-row:hover { background: var(--fill); } }

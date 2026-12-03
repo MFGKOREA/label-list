@@ -1618,7 +1618,7 @@
     const liveLine = line.filter((r) => !goneRec.has(r.name)), livePrepNames = new Set(), gonePrepNames = new Set();
     line.forEach((r) => { let pm; try { pm = perMenu(r); } catch (e) { return; } pm.prepAcc.forEach((v, k) => { if (v > 0) (goneRec.has(r.name) ? gonePrepNames : livePrepNames).add(k.replace(/\|ea$/, "")); }); });
     const goneNames = [...goneRec.keys()], livePrep = prep.filter((r) => livePrepNames.has(r.name) || !(gonePrepNames.has(r.name) || goneNames.some((g) => r.name.startsWith(g + "_")))); /* 이름이 '삭제 메뉴_…'인 프랩(재료 연결이 끊겨 prepAcc에 안 잡히는 것)도 뺌 */
-    cache = { famX, rollPost, items, line, prep, liveLine, livePrep, prepSheet, monthRows, withA, withB, blend, goneRec, resolveMenu, resolveIng, ingCands, perMenu, directRaw, mapCfg, shares, pairTbG, yieldOf, salesOf, prepToRaw };
+    cache = { famX, rollPost, items, line, prep, liveLine, livePrep, prepSheet, monthRows, withA, withB, blend, goneRec, resolveMenu, resolveIng, ingCands, perMenu, directRaw, mapCfg, shares, pairTbG, yieldOf, salesOf, prepToRaw, ledgerItem };
     applyScores(cache); scoreDirty = new Set(); cache.scoresStale = false;
     return cache;
   }
@@ -2151,7 +2151,7 @@
   // 11/28 KM "Forecast·리포트·데이터 파일을 하나로 합치고 설정": 하단 메뉴는 발주·FOH 발주·프랩·인벤토리·설정 5개 (12/1 프랩과 인벤토리 사이에 레시피 → 6개).
   //  나머지 화면은 모두 설정에서 들어가는 하위 화면. 데이터 파일·리포트의 2×2 분류 카드는 없애고 묶음(.catpane) 하나가 화면 하나 — go("files:month")처럼 "화면:묶음"으로 감
   //  뒤로가기(.back): 온 길로 돌아감(prevOf). 발주 화면의 Forecast 타일로 들어왔으면 발주로, 설정에서 들어왔으면 설정으로
-  const PANE = { files: { month: "월별 자료", recipe: "레시피 · 품목 연결", conn: "구글 시트 연결 · 백업" }, report: { hlth: "GW 상황판", acc: "발주 정확도", learn: "학습 상태", req: "데이터 요청" } };
+  const PANE = { files: { month: "월별 자료", recipe: "레시피 · 품목 연결", conn: "구글 시트 연결 · 백업" }, report: { hlth: "GW 상황판", acc: "발주 정확도", learn: "학습 상태", req: "데이터 요청", bom: "BOM 검증", brain: "발주 두뇌" } };
   const paneCur = { files: "month", report: "hlth" }, TOP = new Set(["main", "inv", "rec", "set"]), prevOf = {};
   let curView = "main";
   const dockKeyOf = (v) => (v === "main" ? ($("pPrep").hidden ? (scope === "foh" ? "foh" : "order") : "prep") : v === "inv" ? "inv" : v === "rec" ? "rec" : "set");
@@ -2171,7 +2171,7 @@
     if (to === "main") renderMain();
     if (to === "forecast") renderForecast();
     if (to === "files" || (to === "report" && paneCur.report === "learn")) renderFiles(); /* 자료별 학습 상태(#learnState)는 renderFiles가 그림 */
-    if (to === "report") { renderReport(); catSync(); }
+    if (to === "report") { renderReport(); catSync(); if (paneCur.report === "bom") renderBom(); if (paneCur.report === "brain") renderBrain(); }
     if (to === "loc") renderLocEdit();
     if (to === "log") renderStockLog();
     if (to === "veg") renderVeg();
@@ -2970,10 +2970,11 @@
     if (menuWMemo.has(it.key)) return menuWMemo.get(it.key);
     let res = { w: 0, n: 0 };
     if (it.rateB != null && (model().blend.theo.get(it.key) || 0) > 0) {
-      const st0 = wholeStep(it), rnd = (v) => (st0 ? Math.round(v / st0) * st0 : v), wins = [];
+      /* 12/3: 배울 때 반올림을 실제 예상 재고와 같게(묶음째 세는 품목만 묶음 단위, 나머지는 소수 그대로). 예전엔 통 단위(wholeStep)로 반올림해 배워서, 11/19에 예상 재고를 소수로 바꾼 뒤로 배운 비중과 실제 쓰는 식이 어긋났음 */
+      const st0 = countStepOf(it), rnd = (v) => (st0 ? Math.round(v / st0) * st0 : v), wins = [];
       const days = Object.keys(db).filter((k) => /^input\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(6) < TODAY && k.slice(6) >= addDays(TODAY, -28)).map((k) => k.slice(6)).sort().reverse();
       for (const d of days) {
-        if (wins.length >= 8) break;
+        if (wins.length >= 10) break;
         const v = (db["input." + d] || {})[it.key]; if (!counted(v)) continue;
         for (let x = addDays(d, -1); x >= addDays(d, -7); x = addDays(x, -1)) {
           if (!counted((db["input." + x] || {})[it.key])) continue;
@@ -4336,6 +4337,8 @@
       put("stAcc", acc && acc !== "–" ? `이번 주 ${acc}${$("rDelta").textContent ? " · " + $("rDelta").textContent.trim() : ""}` : "채점할 기록이 아직 없어요", "");
       put("stLearn", $("xpPct").textContent ? `데이터 학습량 ${$("xpPct").textContent}${$("learnRange").textContent ? " · " + $("learnRange").textContent : ""}` : "", "");
       const rq = $("rReqH").hidden ? 0 : parseInt($("rReqN").textContent, 10) || 0;
+      try { const bs = bomSumText(); put("stBom", bs.t, bs.bad ? String(bs.bad) : "", 1); } catch (e) {}
+      try { put("stBrain", brainSumText(), ""); } catch (e) {}
       put("stReq", rq ? "무게·용량을 알려 주면 더 정확해져요" : "요청할 자료가 없어요", rq ? String(rq) : "", 1);
       const on = !!API && online;
       add("files:conn", "구글 시트에 연결되지 않음", put("stConn", !API ? "시트 주소 없음 · 이 기기에만 저장 중" : on ? "구글 시트에 연결됨" : "연결되지 않음 · 이 기기에만 저장 중", on ? "" : "확인"));
@@ -5448,6 +5451,148 @@
     if (!st || JSON.stringify(st) !== JSON.stringify(ns)) setKey("learnsnap", ns);
   }
   const TAG_KO = { learn: "학습", fix: "수정", down: "오차 감소", up: "오차 증가", err: "오류 발생", done: "해결" };
+
+  // ---------- BOM 검증 (12/3 KM "BOM 코드 모든 식자재 검증 및 계산 · 설정에 탭 생성") ----------
+  //  달마다 품목별로 세 숫자를 나란히: 실제(수불부 실사 출고) · 앱 레시피(그 달 메뉴 판매 × 레시피, 로스 전) · MIS 이론(비교수불부 이론 출고).
+  //  판정: 앱 ÷ MIS 이론이 0.8~1.25배 = 맞음, 0.5~2배 = 조금 다름, 그 밖 = 크게 다름. MIS 이론이 없으면 실제 ÷ 앱(로스가 섞여 0.7~1.6배를 맞음으로).
+  //  줄을 누르면 그 품목을 쓴 메뉴(판매 수 × 1개당 양)를 많은 순으로 — 어느 레시피가 틀렸는지 바로 보이게. 계산은 바꾸지 않는 보기 전용
+  let bomM = null, bomF = "", bomOpen = null;
+  const BOM_ST = { bad: ["크게 다름", "bad"], warn: ["조금 다름", "warn"], ok: ["맞음", "ok"], none: ["앱 레시피 없음", "mute"], aonly: ["레시피 없음", "mute"], misonly: ["MIS에만", "mute"], mute: ["기록 없음", "mute"] };
+  const bomFmt = (v) => (v > 1e-9 ? (v >= 100 ? Math.round(v).toLocaleString("ko-KR") : v >= 1 ? String(+v.toFixed(v >= 10 ? 1 : 2)) : String(+v.toPrecision(2))) : "–");
+  const bomMonthsOf = (M) => M.monthRows.filter((r) => r.theo || r.actual).map((r) => r.m);
+  function bomData(M, m) {
+    const r = M.monthRows.find((x) => x.m === m); if (!r) return null;
+    const mis = new Map(), only = new Map();
+    (((db["ledgerMis." + m] || {}).rows) || []).forEach((row) => {
+      const it = M.ledgerItem(row), t = num(row.theo), u = num(row.usage);
+      if (!it) { if (t > 0 || u > 0) { const o = only.get(row.name) || { name: row.name, mt: 0, act: 0, unit: row.unit || "" }; o.mt += t; o.act += u; only.set(row.name, o); } return; }
+      const o = mis.get(it.key) || { t: 0, u: 0 }; o.t += t; o.u += u; mis.set(it.key, o);
+    });
+    const judge = (q, a, b, c, d) => (q >= a && q <= b ? "ok" : q >= c && q <= d ? "warn" : "bad"), rows = [];
+    M.items.forEach((it) => {
+      const app = (r.theo && r.theo.get(it.key)) || 0, mo = mis.get(it.key), mt = mo ? mo.t : 0, act = (r.actual && r.actual.get(it.key)) || (mo ? mo.u : 0) || 0;
+      if (!(app > 1e-9 || act > 1e-9 || mt > 1e-9)) return;
+      let st, why, q = null;
+      if (app > 1e-9 && mt > 1e-9) { q = app / mt; st = judge(q, 0.8, 1.25, 0.5, 2); why = `앱 ÷ MIS ${q.toFixed(2)}배`; }
+      else if (app > 1e-9 && act > 1e-9) { q = act / app; st = judge(q, 0.7, 1.6, 0.4, 2.5); why = `실제 ÷ 앱 ${q.toFixed(2)}배`; }
+      else if (app > 1e-9) { st = "mute"; why = "쓴 기록 없음"; }
+      else if (mt > 1e-9) { st = "none"; why = "MIS 이론에는 있음"; }
+      else { st = "aonly"; why = "레시피 없이 쓰는 품목"; }
+      rows.push({ key: it.key, name: it.name, unit: it.unit || "", app, mt, act, st, why, dev: q ? Math.abs(Math.log(q)) : 0 });
+    });
+    only.forEach((o) => rows.push({ key: "mis:" + o.name, name: o.name, unit: o.unit, app: 0, mt: o.mt, act: o.act, st: "misonly", why: "앱 품목에 없음", dev: 0 }));
+    const ORD = ["bad", "warn", "none", "ok", "aonly", "misonly", "mute"];
+    rows.sort((a, b) => ORD.indexOf(a.st) - ORD.indexOf(b.st) || b.dev - a.dev || (a.name < b.name ? -1 : 1));
+    const cnt = {}; rows.forEach((x) => { cnt[x.st] = (cnt[x.st] || 0) + 1; });
+    return { r, rows, cnt };
+  }
+  const bomPick = (M) => { const ms = bomMonthsOf(M); return [...ms].reverse().find((m) => { const r = M.monthRows.find((x) => x.m === m); return r && r.theo && (r.actual || ((db["ledgerMis." + m] || {}).rows || []).length); }) || ms[ms.length - 1] || null; };
+  function bomSumText() {
+    const M = model(), m = bomPick(M); if (!m) return { t: "레시피와 월 자료가 있으면 비교해요", bad: 0 };
+    const D = bomData(M, m), c = D.cnt;
+    return { t: `${+m.slice(5)}월 · 맞음 ${c.ok || 0} · 조금 다름 ${c.warn || 0} · 크게 다름 ${c.bad || 0}`, bad: c.bad || 0 };
+  }
+  function renderBom() {
+    const box = $("bomList"); if (!box) return;
+    const M = model(), ms = bomMonthsOf(M);
+    if (!ms.length) { $("bomMonths").innerHTML = ""; $("bomSum").innerHTML = ""; $("bomFilt").innerHTML = ""; $("bomNote").textContent = ""; box.innerHTML = '<div class="empty">레시피와 월 자료(메뉴 판매 · 수불부)가 있어야 비교할 수 있어요</div>'; return; }
+    if (!bomM || !ms.includes(bomM)) bomM = bomPick(M);
+    const D = bomData(M, bomM), c = D.cnt, q = ($("bomQ").value || "").trim().toLowerCase();
+    $("bomMonths").innerHTML = ms.map((m) => `<button type="button" data-m="${m}" aria-pressed="${m === bomM}">${+m.slice(5)}월</button>`).join("");
+    const both = (c.ok || 0) + (c.warn || 0) + (c.bad || 0);
+    $("bomSum").innerHTML = `<div class="ok"><b>${c.ok || 0}</b><span>맞음${both ? ` · ${Math.round((c.ok || 0) / both * 100)}%` : ""}</span></div><div><b>${c.warn || 0}</b><span>조금 다름</span></div><div class="bad"><b>${c.bad || 0}</b><span>크게 다름</span></div>`;
+    const etc = (c.none || 0) + (c.aonly || 0) + (c.misonly || 0) + (c.mute || 0);
+    const F = [["", "전체", D.rows.length], ["bad", "크게 다름", c.bad || 0], ["warn", "조금 다름", c.warn || 0], ["ok", "맞음", c.ok || 0], ["etc", "레시피 없음", etc]];
+    $("bomFilt").innerHTML = F.map(([k, t, n]) => `<button type="button" data-f="${k}" aria-pressed="${bomF === k}">${t}<span class="cnt">${n}</span></button>`).join("");
+    const list = D.rows.filter((x) => (q ? x.name.toLowerCase().includes(q) || (!!norm(q) && norm(x.name).includes(norm(q))) : !bomF || (bomF === "etc" ? !/^(ok|warn|bad)$/.test(x.st) : x.st === bomF)));
+    const det = (x) => {
+      const rq = [...(D.r.recQ || new Map()).values()].map(({ recipe, q: n }) => { const v = M.perMenu(recipe, bomM).acc.get(x.key) || 0; return { n: recipe.name, q: n, v, t: v * n }; }).filter((z) => z.t > 1e-9).sort((a, b) => b.t - a.t);
+      const top = rq.slice(0, 8), rest = rq.slice(8).reduce((t, z) => t + z.t, 0), u = esc(x.unit), ex = (D.r.extra && D.r.extra.get(x.key)) || 0; /* ex: 커팅비프 부족분을 부채살로 채운 몫처럼 메뉴 줄에 안 잡히는 레시피 사용 */
+      return `<div class="bm-det">${top.length ? top.map((z) => `<div><span>${esc(z.n)}</span><span>${Math.round(z.q).toLocaleString("ko-KR")}개 × ${bomFmt(z.v)} = <b>${bomFmt(z.t)}</b>${u}</span></div>`).join("") + (rest > 1e-9 ? `<div><span>그 밖 ${rq.length - 8}개 메뉴</span><span><b>${bomFmt(rest)}</b>${u}</span></div>` : "") + (ex > 1e-9 ? `<div><span>프랩 부족분을 이 품목으로 채움</span><span><b>${bomFmt(ex)}</b>${u}</span></div>` : "") : ex > 1e-9 ? `<div><span>프랩 부족분을 이 품목으로 채움</span><span><b>${bomFmt(ex)}</b>${u}</span></div>` : `<div><span>이 품목을 쓰는 레시피가 그 달 판매에 없어요</span><span></span></div>`}` +
+        (x.act > 1e-9 && x.app > 1e-9 ? `<div><span>실제 ÷ 앱 레시피 (로스 포함)</span><span><b>${(x.act / x.app).toFixed(2)}</b>배</span></div>` : "") + (x.act > 1e-9 && x.mt > 1e-9 ? `<div><span>실제 ÷ MIS 이론</span><span><b>${(x.act / x.mt).toFixed(2)}</b>배</span></div>` : "") + `</div>`;
+    };
+    box.innerHTML = list.length ? list.slice(0, 400).map((x) => { const [t, cl] = BOM_ST[x.st], u = esc(x.unit), open = bomOpen === x.key;
+      return `<button type="button" class="bm-row" data-key="${esc(x.key)}" aria-expanded="${open}"><span class="t"><b>${esc(x.name)}</b><span class="chip ${cl}">${t}</span></span><span class="n"><span>실제<i>${bomFmt(x.act)}${x.act > 1e-9 ? u : ""}</i></span><span>앱 레시피<i>${bomFmt(x.app)}${x.app > 1e-9 ? u : ""}</i></span><span>MIS 이론<i>${bomFmt(x.mt)}${x.mt > 1e-9 ? u : ""}</i></span></span><span class="w">${esc(x.why)}</span></button>` + (open ? det(x) : ""); }).join("") : '<div class="empty">해당하는 품목이 없어요</div>';
+    const led = D.r.actual ? "수불부 실사 출고" : "수불부 없음", sales = D.r.theo ? `메뉴 판매 ${Math.round(D.r.menuQty || 0).toLocaleString("ko-KR")}개 중 ${D.r.menuQty ? Math.round((D.r.menuMapped || 0) / D.r.menuQty * 100) : 0}% 레시피 연결` : "메뉴 판매 없음";
+    $("bomNote").textContent = `${+bomM.slice(5)}월 · 실제 = ${led} · 앱 레시피 = ${sales}(로스 전) · MIS 이론 = 비교수불부 ${(((db["ledgerMis." + bomM] || {}).rows) || []).length ? "이론 출고" : "없음"}. 줄을 누르면 이 품목을 쓴 메뉴가 나와요.`;
+  }
+  $("bomMonths")?.addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (!b) return; bomM = b.dataset.m; bomOpen = null; renderBom(); });
+  $("bomFilt")?.addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (!b) return; bomF = b.dataset.f; $("bomQ").value = ""; renderBom(); });
+  $("bomList")?.addEventListener("click", (e) => { const b = e.target.closest(".bm-row"); if (!b) return; bomOpen = bomOpen === b.dataset.key ? null : b.dataset.key; renderBom(); });
+  $("bomQ")?.addEventListener("input", () => renderBom());
+
+  // ---------- 발주 두뇌 (12/3 KM "하루하루 수집되는 데이터로 발주앱에서 스스로 생각하고 판단하고 계산하고 성장하는 뇌") ----------
+  //  앱이 날마다 스스로 배우는 것(수불·레시피 비중, 로스, 최근 15일 사용, 주말 배수, 메뉴 역산 비중, 오차 범위)을 품목별로 보여 주고,
+  //  지난 28일 센 구간을 지금 계산으로 다시 맞혀 본 결과로 스스로 판단: 잘 맞음 / 실제가 계속 더 많음 / 더 적음 / 기록 확인(센 값이 시작+입고보다 많음).
+  //  보기 전용: 사용량을 자동으로 고치지는 않음 — 12/3 되돌려 보기(31일 3,097건)에서 품목별 자동 배수는 오차를 늘렸음(AGENT.md 12/3). 계속 어긋나는 품목은 KM이 사용량 배수·레시피를 확인
+  let brF = "", brMemo = null;
+  function brainData(M) {
+    if (brMemo && brMemo.M === M && brMemo.T === TODAY) return brMemo.v;
+    const days = Object.keys(db).filter((k) => /^input\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(6) < TODAY && k.slice(6) >= addDays(TODAY, -28)).map((k) => k.slice(6)).sort().reverse();
+    const mse = (arr) => (arr.length >= 2 ? arr.slice(-6).reduce((a, e) => a + e * e, 0) / Math.min(arr.length, 6) : null);
+    const rows = [], bad = []; let N = 0, H = 0;
+    M.items.forEach((it) => {
+      if (it.ledgerOnly || it.hidden || plainNow(it)) return;
+      const cst = countStepOf(it), st = cst || wholeStep(it) || it.box || 1, half = 0.5 * (wholeStep(it) || it.box || 1), mw = menuW(it).w;
+      let n = 0, hit = 0, sa = 0, sp = 0, neg = 0;
+      for (const d of days) {
+        if (n >= 10) break;
+        const v = (db["input." + d] || {})[it.key]; if (!counted(v)) continue;
+        for (let x = addDays(d, -1); x >= addDays(d, -7); x = addDays(x, -1)) {
+          if (!counted((db["input." + x] || {})[it.key])) continue;
+          if (!unknownArr(it, x, d)) {
+            const e = estWin(it, x, d, null, meatOn(it, d)); if (!e) break;
+            const a = stockOf(it, v), act = e.base - a, um = mw > 0 ? menuUseSpan(it, x, e.left, d) : null;
+            if (act < -st - 1e-9) { neg++; bad.push({ d, x, name: it.name, key: it.key, a, base: e.base, unit: it.pk.stock || "" }); break; }
+            const use = um != null ? (um > 0 ? (1 - mw) * e.use + mw * um : 0) : e.use, p0 = Math.max(0, e.base - use), pred = cst ? Math.round(p0 / cst) * cst : p0;
+            n++; if (Math.abs(pred - a) <= half + 1e-9) hit++; sa += Math.max(0, act); sp += use;
+          }
+          break;
+        }
+      }
+      N += n; H += hit;
+      const ea = mse(it.scoreA.length ? it.scoreA : it.errA), eb = mse(it.scoreB.length ? it.scoreB : it.errB);
+      const wA = it.rateA != null && it.rateB != null && !it.recipeOnly ? OrderPipe.reconcileAB(1, 1, ea, eb, { newShare: it.newShare }).wA : null;
+      const src = it.recipeOnly ? "레시피만" : wA != null ? `수불 ${Math.round(wA * 100)} · 레시피 ${Math.round((1 - wA) * 100)}` : it.rateA != null ? "수불" : it.rateB != null ? "레시피" : it.rateG != null ? "센 값으로 배움" : "계산 없음";
+      const diff = sa - sp, tol = Math.max(1.5 * st, 0.25 * Math.max(sa, sp));
+      const state = n < 4 ? "few" : Math.abs(diff) <= tol ? "ok" : diff > 0 ? "more" : "less";
+      rows.push({ key: it.key, name: it.name, unit: it.pk.stock || "", n, hit, sa, sp, st, state, neg, src, mw, rr: !it.recipeOnly && recentRate(it) != null, we: (it.weK || 1) !== 1 || (it.wdK || 1) !== 1, useK: it.useK || 1, gap: diff / st });
+    });
+    const v = { rows, bad: bad.sort((a, b) => (a.d < b.d ? 1 : -1)), N, H };
+    brMemo = { M, T: TODAY, v }; return v;
+  }
+  function brainSumText() {
+    const M = model(), its = M.items.filter((i) => !i.ledgerOnly && !i.hidden), n5 = its.filter((i) => (i.scoreF || []).length >= 5).length;
+    const last = (db.learnlog || []).map((x) => String(x.t || "")).sort().pop();
+    return `배우는 품목 ${n5}/${its.length}${last ? ` · 마지막 학습 ${+last.slice(5, 7)}/${+last.slice(8, 10)}` : ""}`;
+  }
+  const BR_ST = { ok: ["잘 맞음", "ok"], more: ["실제가 더 많음", "bad"], less: ["실제가 더 적음", "warn"], few: ["자료 모으는 중", "mute"] };
+  function renderBrain() {
+    const box = $("brItems"); if (!box) return;
+    const M = model(), D = brainData(M), c = {}; D.rows.forEach((x) => { c[x.state] = (c[x.state] || 0) + 1; });
+    const learned = D.rows.filter((x) => x.n >= 4).length;
+    $("brSum").innerHTML = `<div class="ok"><b>${D.N ? Math.round(D.H / D.N * 100) + "%" : "–"}</b><span>예상 재고 맞음 · 28일</span></div><div><b>${learned}</b><span>배운 품목 / ${D.rows.length}</span></div><div class="${(c.more || 0) ? "bad" : ""}"><b>${(c.more || 0) + (c.less || 0)}</b><span>어긋나는 품목</span></div>`;
+    const more = D.rows.filter((x) => x.state === "more").sort((a, b) => b.gap - a.gap).slice(0, 8), less = D.rows.filter((x) => x.state === "less").sort((a, b) => a.gap - b.gap).slice(0, 5), neg = D.bad.slice(0, 8);
+    const f1 = (v) => bomFmt(v), md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+    const line = (t, s, cl, tag) => `<div class="br-f"><span class="chip ${cl}">${tag}</span><span class="t"><b>${esc(t)}</b><small>${s}</small></span></div>`;
+    const find = more.map((x) => line(x.name, `${x.n}구간 · 실제 ${f1(x.sa)} / 계산 ${f1(x.sp)}${esc(x.unit)} · ${(x.sa / Math.max(x.sp, 1e-9)).toFixed(2)}배`, "bad", "더 씀"))
+      .concat(less.map((x) => line(x.name, `${x.n}구간 · 실제 ${f1(x.sa)} / 계산 ${f1(x.sp)}${esc(x.unit)} · ${(x.sa / Math.max(x.sp, 1e-9)).toFixed(2)}배`, "warn", "덜 씀")))
+      .concat(neg.map((x) => line(x.name, `${md(x.d)} 센 값 ${f1(x.a) === "–" ? 0 : f1(x.a)}${esc(x.unit)}이 ${md(x.x)} 재고 + 입고 ${f1(x.base) === "–" ? 0 : f1(x.base)}보다 많음`, "mute", "기록")));
+    $("brFind").innerHTML = find.length ? find.join("") : '<div class="empty">지금은 눈에 띄는 이상이 없어요</div>';
+    $("brFindN").textContent = find.length ? `${find.length}건 · 더 씀·덜 씀은 사용량 배수나 레시피, 기록은 입고·센 값 확인` : "";
+    const q = ($("brQ").value || "").trim().toLowerCase();
+    const F = [["", "전체", D.rows.length], ["more", "더 씀", c.more || 0], ["less", "덜 씀", c.less || 0], ["ok", "잘 맞음", c.ok || 0], ["few", "모으는 중", c.few || 0]];
+    $("brFilt").innerHTML = F.map(([k, t, n]) => `<button type="button" data-f="${k}" aria-pressed="${brF === k}">${t}<span class="cnt">${n}</span></button>`).join("");
+    const ORD = ["more", "less", "ok", "few"], list = D.rows.filter((x) => (q ? x.name.toLowerCase().includes(q) || (!!norm(q) && norm(x.name).includes(norm(q))) : !brF || x.state === brF)).sort((a, b) => ORD.indexOf(a.state) - ORD.indexOf(b.state) || Math.abs(b.gap) - Math.abs(a.gap));
+    $("brItemsN").textContent = `${list.length}개`;
+    box.innerHTML = list.length ? list.slice(0, 400).map((x) => { const [t, cl] = BR_ST[x.state];
+      const tags = [x.src, x.mw > 0 ? `메뉴 역산 ${Math.round(x.mw * 100)}` : "", x.rr ? "최근 15일" : "", x.we ? "주말 배수" : "", x.useK !== 1 ? `배수 ${x.useK}` : ""].filter(Boolean).join(" · ");
+      return `<div class="bm-row br-row"><span class="t"><b>${esc(x.name)}</b><span class="chip ${cl}">${t}</span></span><span class="n"><span>맞음<i>${x.n ? `${x.hit}/${x.n}` : "–"}</i></span><span>실제<i>${x.n ? f1(x.sa) + esc(x.unit) : "–"}</i></span><span>계산<i>${x.n ? f1(x.sp) + esc(x.unit) : "–"}</i></span></span><span class="w">${esc(tags)}${x.neg ? ` · 기록 확인 ${x.neg}` : ""}</span></div>`; }).join("") : '<div class="empty">해당하는 품목이 없어요</div>';
+    const log = (db.learnlog || []).slice().sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 4);
+    $("brLog").innerHTML = log.length ? log.map((e) => `<div class="pn"><h4>${+e.t.slice(5, 7)}월 ${+e.t.slice(8, 10)}일 (${DOW[dow(e.t.slice(0, 10))]})<small>${e.t.slice(11, 16)}</small>${e.by ? `<small>${esc(e.by)}</small>` : ""}</h4><ul>${(e.notes || []).slice(0, 6).map(([k, t]) => `<li><i class="${k}">${TAG_KO[k] || k}</i><span>${esc(t)}</span></li>`).join("")}</ul></div>`).join("") : '<div class="empty">아직 학습 기록이 없어요</div>';
+  }
+  $("brFilt")?.addEventListener("click", (e) => { const b = e.target.closest("button[data-f]"); if (!b) return; brF = b.dataset.f; $("brQ").value = ""; renderBrain(); });
+  $("brQ")?.addEventListener("input", () => renderBrain());
   let logMore = false;
   function renderLog() {
     const log = (db.learnlog || []).slice().sort((a, b) => (a.t < b.t ? 1 : -1));
@@ -5727,5 +5872,5 @@
       health: { bad: hl.filter((x) => x.s === "bad").map((x) => x.k), warn: hl.filter((x) => x.s === "warn").map((x) => x.k) },
     };
   }
-  window.__orderCalc = { lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
+  window.__orderCalc = { bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
 })();
