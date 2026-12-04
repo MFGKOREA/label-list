@@ -2221,7 +2221,7 @@
   function setScope(x) {
     scope = x; const foh = x === "foh";
     $("fohWrap").hidden = !foh; cat = null; locSel = null; deptSel = null;
-    if ($("tabOrder").getAttribute("aria-selected") === "true") $("mainTitle").textContent = foh ? "FOH 발주" : "발주량 계산";
+    if ($("tabOrder").getAttribute("aria-selected") === "true") $("mainTitle").textContent = foh ? "FOH 발주" : "BOH 발주";
     renderMain();
   }
   const fohCalc = (r) => !!r; // 11/19: FOH 품목은 모두 발주 시트 품목과 같은 카드·계산 (model). 아래 간단 목록은 이제 비어 있음
@@ -2431,7 +2431,7 @@
   $("recBody").addEventListener("click", (e) => { const b = e.target.closest(".rc[data-ri]"); if (b) recOpen(recShown[+b.dataset.ri]); });
   $("recBody").addEventListener("error", (e) => { const im = e.target; if (im && im.tagName === "IMG") { const ph = im.closest(".rc-ph"); if (ph) ph.classList.add("none"); im.remove(); } }, true);
   $("recDlg").addEventListener("click", (e) => { if (e.target === $("recDlg") || e.target.closest(".rs-x")) $("recDlg").close(); }); /* 바깥(어두운 곳)이나 닫기 버튼 */
-  const tabs = [["tabOrder", "pOrder", "발주량 계산"], ["tabPrep", "pPrep", "프랩량 계산"]];
+  const tabs = [["tabOrder", "pOrder", "BOH 발주"], ["tabPrep", "pPrep", "프랩량 계산"]];
   tabs.forEach(([t]) => $(t).addEventListener("click", () => {
     tabs.forEach(([t2, p2, title]) => { const on = t2 === t; $(t2).setAttribute("aria-selected", on); $(p2).hidden = !on; if (on) $("mainTitle").textContent = title; });
     if (t === "tabPrep") renderPrep();

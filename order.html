@@ -1725,7 +1725,7 @@ button.bm-row:active { background: var(--fill); }
       <button type="button" class="tb report" data-go="report"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>데이터 리포트</button>
     </div>
     <div class="hdr">
-      <div><h1 id="mainTitle">발주량 계산</h1></div>
+      <div><h1 id="mainTitle">BOH 발주</h1></div>
       <span class="dateblk"><span class="datepill" id="todayPill"></span><span class="ostate" id="orderState"></span></span>
     </div>
 
@@ -4478,7 +4478,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   function setScope(x) {
     scope = x; const foh = x === "foh";
     $("fohWrap").hidden = !foh; cat = null; locSel = null; deptSel = null;
-    if ($("tabOrder").getAttribute("aria-selected") === "true") $("mainTitle").textContent = foh ? "FOH 발주" : "발주량 계산";
+    if ($("tabOrder").getAttribute("aria-selected") === "true") $("mainTitle").textContent = foh ? "FOH 발주" : "BOH 발주";
     renderMain();
   }
   const fohCalc = (r) => !!r; // 11/19: FOH 품목은 모두 발주 시트 품목과 같은 카드·계산 (model). 아래 간단 목록은 이제 비어 있음
@@ -4688,7 +4688,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   $("recBody").addEventListener("click", (e) => { const b = e.target.closest(".rc[data-ri]"); if (b) recOpen(recShown[+b.dataset.ri]); });
   $("recBody").addEventListener("error", (e) => { const im = e.target; if (im && im.tagName === "IMG") { const ph = im.closest(".rc-ph"); if (ph) ph.classList.add("none"); im.remove(); } }, true);
   $("recDlg").addEventListener("click", (e) => { if (e.target === $("recDlg") || e.target.closest(".rs-x")) $("recDlg").close(); }); /* 바깥(어두운 곳)이나 닫기 버튼 */
-  const tabs = [["tabOrder", "pOrder", "발주량 계산"], ["tabPrep", "pPrep", "프랩량 계산"]];
+  const tabs = [["tabOrder", "pOrder", "BOH 발주"], ["tabPrep", "pPrep", "프랩량 계산"]];
   tabs.forEach(([t]) => $(t).addEventListener("click", () => {
     tabs.forEach(([t2, p2, title]) => { const on = t2 === t; $(t2).setAttribute("aria-selected", on); $(p2).hidden = !on; if (on) $("mainTitle").textContent = title; });
     if (t === "tabPrep") renderPrep();

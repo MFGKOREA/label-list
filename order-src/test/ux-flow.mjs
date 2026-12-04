@@ -43,7 +43,7 @@ const c2b = p.locator('#orderList .cell', { hasText: n2 }).first();
 ok((await c2b.getAttribute("data-need")) === "done" && /발주완료/.test(await c2b.textContent()), `재고·발주만 카드(${n2}) 발주 2 → 발주완료`);
 ok((await gwN()) === gw0 + 1, `GW 전송 개수에 FOH 발주 포함: ${gw0} → ${await gwN()}`);
 await p.click('#dock [data-dock="order"]'); await p.waitForTimeout(600);
-ok((await p.textContent("#mainTitle")) === "발주량 계산" && (await p.locator("#cats button").count()) >= 2 && (await p.locator("#cats button", { hasText: "온세물류" }).count()) === 1 && !(await p.locator("#cats button", { hasText: /롯데칠성|주류/ }).count()) /* 11/29: 한성물산은 소모품(BOH) 업체 — 발주하는 월요일엔 칩이 보임 */ && !(await p.locator("#orderList .cell", { hasText: "테너베이스" }).count()), "발주 탭으로: BOH 목록만 · BOH 업체 칩만(온세물류 있음, FOH 업체 없음)");
+ok((await p.textContent("#mainTitle")) === "BOH 발주" && (await p.locator("#cats button").count()) >= 2 && (await p.locator("#cats button", { hasText: "온세물류" }).count()) === 1 && !(await p.locator("#cats button", { hasText: /롯데칠성|주류/ }).count()) /* 11/29: 한성물산은 소모품(BOH) 업체 — 발주하는 월요일엔 칩이 보임 */ && !(await p.locator("#orderList .cell", { hasText: "테너베이스" }).count()), "발주 탭으로: BOH 목록만 · BOH 업체 칩만(온세물류 있음, FOH 업체 없음)");
 await p.click('#dock [data-dock="prep"]'); await p.waitForTimeout(500); await p.click('#dock [data-dock="foh"]'); await p.waitForTimeout(600);
 ok((await p.textContent("#mainTitle")) === "FOH 발주" && !(await p.isHidden("#pOrder")), "프랩 → FOH 발주: 제목·목록");
 ok(errs.length === 0, "화면 오류 0 " + errs.join(" | "));
