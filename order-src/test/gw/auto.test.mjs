@@ -68,7 +68,18 @@ t("P4 1월에는 지난해 12월을 봄", P(base(ms("2027-01-05T10:23"), { "ledg
    + 당일 되풀이(now·setsToday·menuToday — periodic.test.mjs가 봄) + PL 우편(daily·pl·catalog) */
 const RUN_KINDS = (() => { const m = /const RUN = \{([^\n]*)\};/.exec(fs.readFileSync(REPO + "/mis-sales.js", "utf8")); return m ? [...m[1].matchAll(/([a-z]+): \(\) =>/g)].map((x) => x[1]) : []; })();
 const KNOWN = new Set([...RUN_KINDS, "now", "setsToday", "menuToday", "daily", "pl", "catalog"]);
-const odd = Array.isArray(SHIPPED) ? SHIPPED.filter((j) => !(j && KNOWN.has(j.kind) && j.key)).map((j) => (j && j.kind) || "?") : ["배열 아님"];
+/* 1.18.0 마감 수집(close)은 확장이 스스로 읽는 항목(periodic.js closeCfg)이라 key가 없어야 함 → 예전 확장·collect.py가 할 일로 집지 않음 */
+const odd = Array.isArray(SHIPPED) ? SHIPPED.filter((j) => !(j && ((KNOWN.has(j.kind) && j.key) || (j.kind === "close" && !j.key)))).map((j) => (j && j.kind) || "?") : ["배열 아님"];
+{ const CP = SHIPPED.filter((j) => j && j.kind === "close");
+  t("Z0 실제 계획의 마감 수집 항목: 하나 · key 없음 · 라인체크는 꺼 둠(알림은 KM 확인 뒤)", CP, (r) => r.length === 1 && !r[0].key && r[0].linecheck !== 1 && /^\d\d:\d\d$/.test(r[0].at)); }
+/* 1.18.0 아침 대조: 밤에 읽은 날(closeDay)은 확정값과 견주려고 아침에 Gross를 한 번 더 읽음 (collect.py와 같은 규칙) */
+{ const CPLAN = PLAN.concat([{ id: "close-1", kind: "close", at: "21:10", verify: 1 }]);
+  t("V1 어제를 밤에 읽었고 아직 안 견줌 → 아침에 Gross 다시(어제까지), 메뉴는 이미 있어 안 읽음", P(base(N, { closeDay: { day: Y, gross: 90, ok: 0 } }), N, {}, CPLAN), (r, q) => r.act === "request" && q.to === Y && r.missG.includes(Y) && !(q.also && q.also.menu) && q.kind !== "menu");
+  t("V2 이미 견줌(ok 1) → 요청 없음", P(base(N, { closeDay: { day: Y, gross: 90, ok: 1 } }), N, {}, CPLAN), (r) => r.act === "none");
+  t("V3 계획에 verify: 0 → 견주지 않음", P(base(N, { closeDay: { day: Y, gross: 90, ok: 0 } }), N, {}, PLAN.concat([{ kind: "close", verify: 0 }])), (r) => r.act === "none");
+  t("V4 계획에 마감 수집이 없으면 → 견주지 않음 (예전과 같음)", P(base(N, { closeDay: { day: Y, gross: 90, ok: 0 } }), N, {}, PLAN), (r) => r.act === "none");
+  t("V5 오늘(05시 뒤) 이미 어제까지 Gross를 받아 봤으면 다시 안 함", P(base(N, { closeDay: { day: Y, gross: 90, ok: 0 }, ...doneToday() }), N, {}, CPLAN), (r) => r.act === "none");
+  t("V6 close 항목은 할 일(jobs)로 안 집음 (key 없음)", P(base(N), N, { pc: true }, CPLAN), (r) => r.act === "none"); }
 t("Z 실제 gw-plan.json 모양 (모르는 종류: " + (odd.join(", ") || "없음") + " · mis-sales.js가 아는 종류 " + RUN_KINDS.length + "개)", { act: RUN_KINDS.length >= 8 && !odd.length ? "none" : "bad", why: "" }, (r) => r.act === "none");
 /* 실제 계획의 결과 칸이 모두 차 있으면 스스로 요청하지 않음 (e2e-auto.mjs 4번과 같은 상황을 판단만으로) */
 const FULL = { gwScout: { at: 1, menus: [] }, hourShare: { to: N_T, wd: {} }, misOrderScan: { at: N, to: Y }, misRecvScan: { at: N, to: Y }, misXferScan: { at: N, to: N_T }, misSetScan: { at: N, to: Y }, "ledgerMis.2026-10": { at: 1, ym: "2026-10" } };

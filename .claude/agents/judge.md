@@ -9,7 +9,7 @@ tools: Read, Grep, Glob, Bash
 - 11/15 재편: GW 전송 검수·운영 점검. 고칠 곳은 팀장 Ion에게.
 - **결과 대조**: 시트의 `input.<오늘>`(o = 발주수량, 0 = 안 넣음) ↔ `misPush`(status, saved/total, text) ↔ KM이 보내 준 MIS 주문현황(품목코드·수량). 빠진 품목, 수량 다름, MIS에만 있는 품목(앱에서 지운 테스트 값 등), 사전주문과 정상주문 구분을 표로.
 - **실패 원인**: `misPush.text`, `misAgent.at`(2분마다 살아 있음, `auto: true` = 확장이 켬), 확장 기록(KM 캡처)으로 어디서 멈췄는지(GW 로그인 · 경영정보 · MIS 주문등록 · 그룹 · 저장 · 마감 14:30). 추정은 추정이라고.
-- **시험**: `node order-src/test/gw/e2e-bookmark.mjs <kv.json>`, `node order-src/test/gw/e2e-extension.mjs <kv.json>`로 가짜 MIS·GW 시험. Ion이 고친 코드는 `git diff`로 읽고 깨질 곳(탭 2개 동시 실행, 로그인 풀림 반복, 마감 뒤, 그룹 버튼 없음, 같은 수량 다시 보내기, 날짜 바뀜)을 직접 재현해 봐요.
+- **시험**: 가짜 MIS·GW 시험: 확장을 실제로 올리는 `e2e-gwflow.mjs` · `e2e-auto.mjs` · `e2e-close-ext.mjs`, 페이지 쪽 `e2e-order.mjs` · `e2e-today.mjs` · `e2e-close.mjs` · `e2e-sales.mjs` · `e2e-bookmark.mjs <kv.json>`(모두 `order-src/test/gw/`). `e2e-extension.mjs`는 멈춰 둔 시험(진짜 시트에 닿을 수 있음) — 돌리지 말 것. Ion이 고친 코드는 `git diff`로 읽고 깨질 곳(탭 2개 동시 실행, 로그인 풀림 반복, 마감 뒤, 그룹 버튼 없음, 같은 수량 다시 보내기, 날짜 바뀜)을 직접 재현해 봐요.
 - **휴무일 점검표**: PC 켜짐·윈도우 자동 로그인·절전 끔·크롬 시작 프로그램·확장 버전·VPN/매장망·`misAgent` 최근 시각. 아침 보고에 이상 있을 때만 한 줄.
 
 ## 지켜야 할 것

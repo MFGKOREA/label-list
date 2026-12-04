@@ -301,6 +301,13 @@ def main():
     span = [day(T, -i) for i in range(a.days, 0, -1)]
     has_act = lambda x: str((fc.get(x) or {}).get("act") or "").strip() not in ("", "0")
     miss_g = [x for x in span if not has_act(x)]
+    # 1.18.0 마감 수집: 밤에 읽은 날(closeDay, 아직 확정값과 안 견줌)은 아침에 Gross를 한 번 더 읽음 → mis-sales.js가 확정값과 견줘 closeChk에 적고, 다르면 메뉴·Set도 다시 읽음
+    #  계획의 close 항목이 verify: 0이면 안 함. gw-agent/auto.js와 같은 규칙
+    close_j = next((j for j in PLAN if isinstance(j, dict) and j.get("kind") == "close" and j.get("off") != 1), None)
+    cd = d.get("closeDay") or {}
+    if close_j and close_j.get("verify", 1) != 0 and isinstance(cd, dict) and cd.get("day") in span and not cd.get("ok") and cd["day"] not in miss_g:
+        miss_g = sorted(miss_g + [cd["day"]])
+        print("밤에 받은 %s Gross를 확정값과 견주려고 다시 읽음" % md(cd["day"]))
     # 11/18 새 POS: 메뉴명 칸이 있는데 소분류(분류 이름)를 메뉴로 읽은 날은 빈 날로 봄 (확장 mis-sales.js 도 같은 규칙으로 다시 받음)
     #  11/16은 머리글 기록(h) 전에 받아 h가 없음 → 11/16부터 h 없는 날도 같음 (고친 뒤 받은 날은 h.menu = 메뉴명(S))
     bad_m = lambda v, x: isinstance(v, dict) and (v["h"].get("menu") == "소분류" and any(re.search(r"메뉴\s*명", str(c)) for c in (v["h"].get("cols") or [])) if isinstance(v.get("h"), dict) else x >= "2026-11-16")

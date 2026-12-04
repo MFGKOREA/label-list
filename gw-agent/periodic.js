@@ -114,6 +114,45 @@
     return { go: true, day, late: hm >= at + 20 ? 1 : 0, why: "마감 스냅샷" };
   }
 
+  // 마감 수집 (1.18.0 — 12/5 KM "속도, 최적화, 정확성, 데이터 수집"): 문 닫은 뒤(기본 21:10) 그날 실제 Gross·메뉴 판매·Set판매현황을 한 창에서 한 번 읽음
+  //  왜: 어제 실적이 다음 날 10:23 수집에야 들어와 05:52 아침 보고·10:05 알림·아침 프랩 계산이 어제 판매를 몰랐음 (12/1~12/4 모두 10:23~10:24 도착)
+  //  켜고 끄기: gw-plan.json의 { kind: "close" } 항목(없으면 안 함 → 확장을 다시 깔지 않고 끌 수 있음). 상시 수집(auto) 체크와는 따로
+  //  항목에 key가 없어서 예전 확장(auto.js)·collect.py는 이 항목을 할 일로 집지 않음
+  function closeCfg(plan) {
+    const j = (Array.isArray(plan) ? plan : []).find((x) => x && x.kind === "close" && x.off !== 1);
+    if (!j) return null;
+    const at = HHMM(j.at, 21 * 60 + 10), to = HHMM(j.to, 23 * 60 + 30);
+    return { at, to: Math.max(at + 10, to), verify: j.verify === 0 ? 0 : 1, linecheck: j.linecheck === 1 ? 1 : 0, label: j.label || "마감 수집" };
+  }
+  // 지금 할 차례인가 → { go, day, why }. st: { day, okAt, failN, reqAt, reqId, off }
+  //  하루 한 번 성공하면 끝. 실패하면 5분 → 15분 → 45분 뒤 세 번까지 다시(periodBackoff). 요청이 20분 넘게 답이 없으면 실패로 봄
+  function closeDue(now, st, cfg, o) {
+    o = o || {};
+    const t = kst(now), hm = t.getUTCHours() * 60 + t.getUTCMinutes(), day = ymd(now);
+    const c = cfg || { at: 21 * 60 + 10, to: 23 * 60 + 30 };
+    const S = st && st.day === day ? st : {};
+    const two = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+    if (S.okAt) return { go: false, day, why: "오늘 마감 수집 함" };
+    if (S.off) return { go: false, day, why: "계획에 마감 수집 없음 (꺼짐)" };
+    if (!o.forceTime && hm < c.at) return { go: false, day, why: `마감 수집은 ${two(c.at)} 뒤` };
+    if (!o.forceTime && hm > c.to) return { go: false, day, why: "마감 수집 시간 지남" };
+    const failN = Math.max(0, Math.floor(+S.failN || 0));
+    if (failN > (o.maxRetry == null ? MAX_RETRY : o.maxRetry)) return { go: false, day, why: `오늘 ${failN}번 못 받음 · 내일 다시 (아침 10:23 수집이 받음)` };
+    if (S.reqAt && !S.doneAt && now - S.reqAt < 20 * MIN) return { go: false, day, why: "마감 수집 요청을 처리 중" };
+    return { go: true, day, why: "마감 수집" };
+  }
+  // 요청 (폰 버튼과 같은 salesPush 모양): 본체 = 오늘 Gross(+Total Sales·순매출) → forecast.오늘.act, 덧붙임 = 오늘 메뉴 판매(menuDay.오늘) · 오늘 Set판매현황(setDay.오늘)
+  //  close: 1 표시 → mis-sales.js가 읽은 Gross를 closeDay에 남김(다음 날 아침 확정값과 견주려고). 라인체크는 계획에 linecheck: 1 일 때만(알림이 나가므로 KM 확인 뒤)
+  function closeBundle(now, cfg, src) {
+    const day = ymd(now), t = Math.floor(now) || Date.now();
+    const also = { menu: { from: day, to: day, force: 1, at: t }, sets: { from: day, to: day, force: 1, at: t } };
+    if (cfg && cfg.linecheck) also.linecheck = { to: day, at: t };
+    return { id: t, at: t, status: "pending", src: src || "pc-close", kind: "gross", from: day, to: day, close: 1, also };
+  }
+
+  G.closeCfg = closeCfg;
+  G.closeDue = closeDue;
+  G.closeBundle = closeBundle;
   G.periodJobs = periodJobs;
   G.periodDue = periodDue;
   G.periodBundle = periodBundle;

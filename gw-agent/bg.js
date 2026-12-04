@@ -391,7 +391,7 @@ async function tickOnce(why) {
 
   if (!job) {
     const req = orderWaiting ? { kind: "order", id: "o" + p.id, msg: "폰 전송 받음 → GW·MIS 열기" } : salesWaiting ? { kind: "sales", id: "s" + sp.id, msg: "Gross 불러오기 받음 → GW·MIS 열기" } : null;
-    if (!req) { await periodicTick(now); if (!(await get("job")).job) await autoCheck(now, L); return; } // 1.11.0: 먼저 당일 되풀이(매시간), 그 다음 상시 수집(1.8.0)
+    if (!req) { await periodicTick(now); if (!(await get("job")).job) await closeTick(now); if (!(await get("job")).job) await autoCheck(now, L); return; } // 1.11.0: 먼저 당일 되풀이(매시간), 1.18.0: 마감 수집(밤 한 번), 그 다음 상시 수집(1.8.0)
     if (tried[req.id]) return; // 같은 요청은 한 번만 (안 되면 폰에 ⚠, 다시 누르면 새 요청)
     await put({ tried: Object.fromEntries([...Object.entries(tried), [req.id, now]].slice(-10)) });
     try { await openJob(req.kind, req.id, req.msg); }
@@ -423,7 +423,14 @@ async function tickOnce(why) {
     const same = "s" + sp.id === job.id;
     if (same && /done|error/.test(sp.status) && (sp.doneAt || 0) > job.openedAt) {
       // 1.8.0: 스스로 보낸 요청이었으면 설정 창에 보일 상태를 고침 (됐으면 1분 뒤 다시 확인해 "다 받아 둠"으로, 안 됐으면 정해 둔 30분 뒤에 다시)
-      const { autoSt = {}, perSt = {} } = await get(["autoSt", "perSt"]);
+      const { autoSt = {}, perSt = {}, closeSt = {} } = await get(["autoSt", "perSt", "closeSt"]);
+      // 1.18.0 마감 수집: Gross·메뉴가 됐으면 오늘은 끝(Set은 계획표 하루 수집이 다시 채움). 아니면 5분 → 15분 → 45분 뒤 다시
+      //  가벼운 상태 읽기(status=1)에는 parts가 없어 보통은 전체 상태(done/error)로 봄
+      if ("s" + closeSt.reqId === job.id) {
+        const pt = sp.parts || {}, done = (k) => (pt[k] ? pt[k].status === "done" : sp.status === "done");
+        const ok = done("gross") && done("menu"), failN = ok ? 0 : Math.min(9, (+closeSt.failN || 0) + 1);
+        await put({ closeSt: { ...closeSt, doneAt: now, ...(ok ? { okAt: now, failN: 0, next: 0, msg: `${String(closeSt.day || "").slice(5).replace("-", "/")} 마감 실적 받아 둠`, why: "" } : { failN, next: now + periodBackoff(failN), msg: failN <= periodMaxRetry ? `못 받음 · ${Math.round(periodBackoff(failN) / 60e3)}분 뒤 다시` : "못 받음 · 내일 아침 수집이 받음" }) } });
+      }
       if ("s" + autoSt.reqId === job.id) await put({ autoSt: { ...autoSt, msg: sp.status === "done" ? "스스로 받음" : "스스로 받다가 못 받음 · 조금 뒤 다시", doneAt: now, ...(sp.status === "done" ? { next: now + 60e3 } : {}) } });
       // 1.11.0: 당일 되풀이로 낸 요청이면 팝업 상태에 남김 (받은 값은 mis-sales.js가 시트 nowSales·setNow·menuNow에 적음)
       //  1.17.0 (11/17 KM 13번): 못 받았으면 연속 실패 횟수를 세고, 다음 확인을 5분 → 15분 → 45분으로 미뤄 스스로 다시 해 봄
@@ -589,6 +596,55 @@ async function snapOnce(now) {
   }
 }
 
+// ---- 마감 수집 (1.18.0 — 12/5 KM "속도, 최적화, 정확성, 데이터 수집") ----
+//  문 닫은 뒤 하루 한 번(gw-plan.json의 close 항목, 기본 21:10~23:30): 그날 Gross·메뉴 판매·Set판매현황을 창 하나로 읽어 시트에 둠
+//  → 05:52 아침 보고·10:05 알림·아침 프랩 계산이 어제 실적을 앎 (예전엔 다음 날 10:23에야 들어옴: 12/1~12/4 모두 10:23~10:24)
+//  상시 수집(auto) 체크와는 따로 돎: 영업 중엔 창을 안 띄우고 밤에 한 번만. 끄기 = 계획 파일에서 close 항목을 빼면 됨(확장을 다시 깔지 않음) 또는 [자동입력 켜기] 끔
+//  다음 날 아침 수집(collect.py 10:23)이 같은 날 Gross를 한 번 더 읽어 확정값과 견줌(closeDay → closeChk). 다르면 같은 창에서 메뉴·Set도 다시 읽음(mis-sales.js)
+//  상시 수집이 꺼져 있으면 계획·필요한 확장 버전을 받는 곳이 없었음 → 여기서 하루 한 번 받음(확장이 낮으면 진단 줄)
+const CLOSE = { wait: 3 * 60e3, stale: 20 * 60e3 };
+let closeBusy = false;
+async function closeTick(now) {
+  if (closeBusy) return;
+  closeBusy = true;
+  try { await closeOnce(now); } finally { closeBusy = false; }
+}
+async function closeOnce(now) {
+  const { on, closeSt = {}, job, limits = {} } = await get(["on", "closeSt", "job", "limits"]);
+  if (!on || now < (closeSt.next || 0)) return;
+  const day = new Date(now + 9 * 3600e3).toISOString().slice(0, 10); // 한국 날짜
+  const st = closeSt.day === day ? { ...closeSt } : { day, n: 0 };
+  if (st.reqAt && !st.doneAt && now - st.reqAt >= CLOSE.stale) { // 요청이 20분 넘게 답이 없음(창이 닫힘·다른 요청이 덮음) → 실패로 세고 조금 뒤 다시
+    st.failN = Math.min(9, (+st.failN || 0) + 1); st.doneAt = now; st.next = now + periodBackoff(st.failN); st.msg = st.why = "마감 수집 요청에 답이 없음 · 조금 뒤 다시";
+    await put({ closeSt: st }); return;
+  }
+  const o = { forceTime: !!limits.closeAnyTime }; // 시험에서만 시각을 무시
+  let r = closeDue(now, st, st.cfg, o);
+  if (!r.go) { if (r.why !== closeSt.why || closeSt.day !== day) await put({ closeSt: { ...st, why: r.why } }); return; }
+  if (job) { await put({ closeSt: { ...st, why: "PC가 다른 일을 하는 중 · 조금 뒤", next: now + 60e3 } }); return; }
+  if (st.planDay !== day) { // 오늘 계획을 아직 안 봤으면 (하루 한 번)
+    let plan = null;
+    try { const p = await netGet(PLAN_URL + "?t=" + now, 8e3); if (Array.isArray(p)) { plan = p; await put({ planCache: p }); } } catch (e) {}
+    if (!plan) { const { planCache } = await get("planCache"); if (Array.isArray(planCache)) plan = planCache; }
+    try { const m = await netGet(VER_URL + "?t=" + now, 8e3); if (m && m.minVer) await put({ verMin: String(m.minVer).slice(0, 20) }); } catch (e) {}
+    await checkVer(now);
+    if (!plan) { await put({ closeSt: { ...st, why: "계획을 못 받음 · 조금 뒤", next: now + CLOSE.wait } }); return; }
+    st.planDay = day; st.cfg = closeCfg(plan);
+    if (!st.cfg) { st.off = 1; st.why = st.msg = "계획에 마감 수집 없음 (꺼짐)"; await put({ closeSt: st }); return; }
+    r = closeDue(now, st, st.cfg, o);
+    if (!r.go) { await put({ closeSt: { ...st, why: r.why } }); return; }
+  }
+  let d;
+  try { d = await readStatus(); } catch (e) { return; } // 인터넷 끊김: 다음에
+  const why = periodBlocked(d, now, st.reqId ? "s" + st.reqId : "");
+  if (why) { await put({ closeSt: { ...st, why, msg: why + " · 조금 뒤 다시", next: now + CLOSE.wait } }); return; }
+  const req = closeBundle(now, st.cfg, "pc-close");
+  if (!(await postOk("salesPush", req))) { await put({ closeSt: { ...st, why: "요청을 시트에 못 적음", msg: "요청을 시트에 못 적음 (인터넷 확인)", next: now + CLOSE.wait } }); return; }
+  await put({ closeSt: { ...st, at: now, reqId: req.id, reqAt: now, doneAt: 0, n: (+st.n || 0) + 1, why: r.why, msg: `스스로 받는 중: ${r.why}` } });
+  await log(`마감 수집 · 오늘 Gross·메뉴·Set → 스스로 요청`, { quiet: true });
+  fast(); setTimeout(() => tick("close"), 500); // 다음 확인이 창을 열게 (폰 버튼과 같은 길)
+}
+
 // ---- 상시 수집 (1.8.0): 크롬이 켜져 있는 동안 PC가 스스로 ----
 //  30분마다 시트를 한 번 읽어, 어제까지의 실제 매출·메뉴 판매가 비었거나 계획(gw-plan.json)에 아직 안 한 일이 있으면 스스로 요청(salesPush)을 적음
 //  → 그 뒤는 폰 버튼과 같은 길(창 하나 열어 GW·MIS에서 받아 오고 닫음). 다 받아 뒀으면 3시간 쉼. 하루 4번까지만 스스로 요청(MIS가 막혔을 때 계속 두드리지 않게)
@@ -643,6 +699,7 @@ chrome.runtime.onStartup.addListener(async () => {
 chrome.runtime.onInstalled.addListener(async () => { await chrome.storage.local.remove(["job", "tabId", "openedAt", "manual", "warmAt", "kicked", "hrTab"]); { const { autoSt = {} } = await get("autoSt"); await put({ autoSt: { ...autoSt, next: Date.now() + 30e3 } }); } { const { hrSt = {} } = await get("hrSt"); if (hrSt.run) await put({ hrSt: { ...hrSt, run: null, next: Date.now() + 30e3 } }); } await sweep("확장 설치·업데이트"); tick("start"); hrTick(Date.now()); periodicTick(Date.now()); checkVer(Date.now()); await snapTick(Date.now()); });
 chrome.alarms.create("watch", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(() => { tick("alarm"); fast(); hrTick(Date.now()); periodicTick(Date.now()); snapTick(Date.now()); });
+// 1.18.0 마감 수집은 tickOnce가 할 일이 없을 때 부름(알람이 30초마다 tick을 부르므로 따로 알람을 두지 않음 → 창 열기와 겹치지 않음)
 let fastOn = false;
 function fast() { // 매장 시간이거나 작업 중이면 3초마다 (배경이 잠들면 30초 알람이 다시 깨움)
   if (fastOn) return; fastOn = true;

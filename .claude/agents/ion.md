@@ -14,7 +14,7 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 
 ## 지켜야 할 것
 - **비밀번호·아이디는 저장소·시트·로그·커밋 어디에도 넣지 않아요.** 확장의 `chrome.storage.local`(그 PC)에만. 로그인 시도는 30분에 2번까지(계정 잠김 방지).
-- 진짜 MIS에는 손대지 못해요(매장망·VPN 안). 시험은 `order-src/test/gw/`의 가짜 MIS·GW로: `node order-src/test/gw/e2e-bookmark.mjs <kv.json>`, `node order-src/test/gw/e2e-extension.mjs <kv.json>`. 새 경우(로그인 풀림, 탭 2개, 마감, 그룹 없음)는 가짜 화면에 추가해서 재현부터 해요.
+- 진짜 MIS에는 손대지 못해요(매장망·VPN 안). 시험은 `order-src/test/gw/`의 가짜 MIS·GW로: 확장을 실제로 올리는 것은 `e2e-gwflow.mjs`(로그인·창 닫힘·시트 늦음, `--ext <폴더>`로 예전 판) · `e2e-auto.mjs`(상시 수집) · `e2e-close-ext.mjs`(마감 수집), 페이지 쪽은 `e2e-order.mjs` · `e2e-today.mjs` · `e2e-close.mjs` · `e2e-sales.mjs` · `e2e-bookmark.mjs <kv.json>`. `e2e-extension.mjs`는 11/16부터 멈춰 둔 시험(진짜 시트에 닿을 수 있음) — 돌리지 말 것. 새 경우(로그인 풀림, 탭 2개, 마감, 그룹 없음)는 가짜 화면에 추가해서 재현부터 해요.
 - 확장 코드를 바꾸면 `gw-agent/manifest.json` 버전을 올리고 `gw-agent.zip`을 다시 만들어요(배포는 GW=메인 세션). KM은 zip 덮어쓰기 + 확장 새로고침을 해야 하니 확장 변경은 모아서 적게.
 - 자동 대기·mis.js는 북마크·자동 대기 모두 GitHub Pages에서 매번 새로 받아요 → 확장 재설치 없이 고칠 수 있는 건 이쪽에서 고쳐요.
 

@@ -246,7 +246,7 @@
     //  1.11.0: 같은 값을 시트 nowSales = { at, day, gross } 에도 둠 → 폰·피클·대시보드가 매출현황 화면을 다시 열지 않고 오늘 Gross를 바로 읽음 (학습엔 안 씀)
     if (job.kind === "now") { const v = got[job.to] || 0; await set("nowSales", { at: Date.now(), day: job.to, gross: v, by: "gw-agent" }).catch(() => {}); return finish(true, `${job.to.slice(5).replace("-", "/")} 지금까지 Gross ${v.toLocaleString("ko-KR")}원 (${new Date().toTimeString().slice(0, 5)} 조회 · 학습엔 안 씀)`, { now: v, nowAt: Date.now() }); }
     // 말이 안 되는 값이면 안 씀: 하루 Gross가 10만 원 미만·1억 초과, 또는 기존 값의 1/3~3배 밖
-    const fc0 = (await get()).forecast || {};
+    const all0 = (await get()) || {}, fc0 = all0.forecast || {}; // 1.18.0: 시트 전체를 한 번만 읽어 아래 마감 수집 대조에도 씀
     const odd = Object.entries(got).filter(([dt, v]) => { const old = num((fc0[dt] || {}).act); return v < 1e5 || v > 1e8 || (old > 0 && (v / old > 3 || v / old < 1 / 3)); });
     if (odd.length) return finish(false, `값이 이상해서 안 넣었어요 (${odd.map(([dt, v]) => `${dt.slice(5)} ${Math.round(v / 1e4).toLocaleString("ko-KR")}만`).join(", ")}) · 칸 "${title(grossCol)}"가 맞는지 확인`);
     if (SUM_BLOCK && chk && !chk.ok) return finish(false, `합계가 달라서 안 넣었어요 (표 합계 ${Math.round(chk.table / 1e4).toLocaleString("ko-KR")}만 · 읽은 날 합 ${Math.round(chk.rows / 1e4).toLocaleString("ko-KR")}만) · MIS 화면 확인`, { chk }, true);
@@ -267,6 +267,21 @@
     const tpatch = {}; let tn = 0;
     Object.keys(got).forEach((dt) => { const cur = fc0[dt] || {}, e = {}; if (tot[dt] && num(cur.total) !== tot[dt]) e.total = String(tot[dt]); if (net[dt] && num(cur.net) !== net[dt]) e.net = String(net[dt]); if (Object.keys(e).length) { tpatch[dt] = e; tn++; } });
     if (tn) await merge("forecast", tpatch);
+    // 1.18.0 마감 수집 (12/5 KM "정확성"): 밤(문 닫은 뒤)에 읽은 그날 Gross는 closeDay에 남기고, 다음 날 이후 같은 날을 다시 읽으면 확정값과 견줘 closeChk(최근 30일)에 적음
+    //  11/18 21:51에 읽은 값(424.6만)이 확정값(430.7만)보다 6만 원 적었음 → 밤 값이 확정인지 날마다 재서 보여 줌. 다르면 그날 메뉴·Set도 같은 창에서 다시 읽음(closeRedo)
+    try {
+      const kday = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), all = all0;
+      if (job.close && got[job.to] > 0) await set("closeDay", { day: job.to, at: Date.now(), gross: got[job.to], total: tot[job.to] || null, net: net[job.to] || null, ok: 0 });
+      else {
+        const cd = all.closeDay || {};
+        if (cd.day && !cd.ok && cd.day < kday && got[cd.day] > 0) {
+          const fin = got[cd.day], diff = fin - (+cd.gross || 0), log = Array.isArray(all.closeChk) ? all.closeChk.filter((e) => e && e.day !== cd.day) : [];
+          await set("closeDay", { ...cd, ok: 1, final: fin, diff, fAt: Date.now() });
+          await set("closeChk", log.concat([{ day: cd.day, night: +cd.gross || 0, final: fin, diff, nAt: cd.at || null, fAt: Date.now() }]).slice(-30));
+          if (diff !== 0) closeRedo.push(cd.day);
+        }
+      }
+    } catch (e) {} // 기록이 안 돼도 Gross 저장은 그대로
     const parts = [filled.length ? `채움 ${filled.join(", ")}` : "", diff.length ? `고침 ${diff.join(", ")}` : ""].filter(Boolean);
     const warn = chk && !chk.ok ? ` · ⚠ 합계 다름 (표 합계 ${man(chk.table)} · 읽은 날 합 ${man(chk.rows)}, MIS 화면 확인)` : "";
     return finish(true, `${Object.keys(got).length}일 확인${parts.length ? " · " + parts.join(" · ") : " · 모두 같음"}${totalCol ? ` · Total Sales ${tn}일` : " · Total Sales 칸 없음"}${warn}`, { col: title(grossCol), totalCol: totalCol ? title(totalCol) : null, netCol: netCol ? title(netCol) : null, days: Object.keys(got).length, chk });
@@ -324,7 +339,7 @@
       const have = await get();
       const days = [];
       if (today) days.push(job.to || new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10));
-      else for (let x = job.from; x <= job.to; ) { if (job.force || !have[keyOf(x)] || badMenuDay(have[keyOf(x)], x)) days.push(x); const t = new Date(x + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); x = t.toISOString().slice(0, 10); }
+      else for (let x = job.from; x <= job.to; ) { if (job.force || (job.redo || []).includes(x) || !have[keyOf(x)] || badMenuDay(have[keyOf(x)], x)) days.push(x); const t = new Date(x + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); x = t.toISOString().slice(0, 10); }
       const L = loader($, d);
       let saved = 0; const empty = [], failed = [], saveErr = [], chkBad = []; let rem = [], hung = false;
       // 시트 저장은 뒤에서 차례로 (하루 저장에 2~4초 → 조회를 막지 않게). 실패한 날은 따로 모음
@@ -1302,7 +1317,7 @@
       const have = await get();
       // 첫 판(11/15 15:2x)이 treegrid 줄을 못 읽고 28일을 빈 기록 { at, rows: [] }로 남겼음 → tot 칸이 없는 예전 기록은 다시 읽음
       const fresh = (v) => v && typeof v === "object" && "tot" in v;
-      const days = []; for (let x = from; x <= to && days.length < 31; ) { if (job.force || !fresh(have[keyOf(x)])) days.push(x); const t = new Date(x + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); x = t.toISOString().slice(0, 10); }
+      const days = []; for (let x = from; x <= to && days.length < 31; ) { if (job.force || (job.redo || []).includes(x) || !fresh(have[keyOf(x)])) days.push(x); const t = new Date(x + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); x = t.toISOString().slice(0, 10); }
       days.reverse(); // 최근 날부터 (창 시간이 모자라면 옛날 쪽이 다음으로 밀림)
       const L = loader($, d);
       const heads = (g) => (optsOf(g).columns || []).map((row) => row.map((c) => `${c.field || ""}=${title(c)}${c.colspan ? "*" + c.colspan : ""}`));
@@ -1380,6 +1395,7 @@
   //  salesPush = { id, at, status, kind, from, to, also: { menu|gross: { from, to } }, parts: { gross|menu|now: { status, text, doneAt, … } }, cur, prog }
   //  예전엔 두 버튼이 한 칸(salesPush)을 서로 덮어써서, 하나가 도는 중에 다른 걸 누르면 둘 다 꼬였음
   const base = job, k0 = base.kind || "gross", done = {};
+  const closeRedo = []; // 1.18.0: 밤에 읽은 날의 확정 Gross가 달랐던 날 → 그날 메뉴·Set을 다시 읽음 (runGross가 채움)
   const labelOf = { gross: "Gross", menu: "메뉴 판매", now: "지금 Gross", scout: "MIS 메뉴 살펴보기", hour: "시간대별 매출", orders: "주문현황", recv: "입고현황", sets: "Set판매현황", xfer: "매장간재고이동", linecheck: "LineCheck현황", ledger: "비교수불부", stockscout: "재고마감관리 살펴보기" };
   // 종류별 할 일 (11/13): 새 종류는 여기에 더하면 확장을 다시 깔지 않아도 됨. 모르는 종류는 하지 않고 그렇게 적음
   const RUN = { gross: () => runGross(), now: () => runGross(), menu: () => runMenu(), scout: () => runScout(), hour: () => runHour(), orders: () => runOrders(), recv: () => runRecv(), sets: () => runSets(), xfer: () => runXfer(), linecheck: () => runLineCheck(), stockscout: () => runStockScout(), ledger: () => runLedger() };
@@ -1401,7 +1417,7 @@
       // 계획표(gw-plan)에서 덧붙인 일(시간대별·주문현황)은 날짜 없이 옴 → 어제(한국 날짜)까지로 (11/13: 날짜가 없으면 시간대별이 Invalid Date로 멈추던 것)
       const yest = new Date(Date.now() + 9 * 3600e3 - 864e5).toISOString().slice(0, 10);
       // 12/3: today(오늘 중간값)는 그 일에 적힌 것만 봄(본체의 today를 덧붙은 일이 물려받지 않음). 예전엔 today 본체에 덧붙은 계획표 sets가 28일치를 setNow에 덮어썼음. today인 sets는 끝날을 어제로 채우지 않음(runSets가 오늘로 채움)
-      job = { ...base, kind: kind === "gross" ? undefined : kind, from: req.from, to: req.to || (needRange(kind) || (req.today && kind === "sets") ? req.to : yest), force: req.force, today: req.today, ym: req.ym ?? base.ym, scout: req.scout ?? base.scout };
+      job = { ...base, kind: kind === "gross" ? undefined : kind, from: req.from, to: req.to || (needRange(kind) || (req.today && kind === "sets") ? req.to : yest), force: req.force, today: req.today, ym: req.ym ?? base.ym, scout: req.scout ?? base.scout, redo: req.redo };
       step = "시작"; Object.keys(diag).forEach((k) => delete diag[k]);
       if (kind !== k0) await merge("salesPush", { cur: kind, prog: null }).catch(() => {});
       const r = left() < T.reserve ? { ok: false, text: "시간이 모자라 시작 못 함 · 다시 눌러 주세요", extra: {} } : RUN[kind] ? await RUN[kind]() : { ok: false, text: "모르는 종류라 하지 않음: " + String(kind).slice(0, 20), extra: {} };
@@ -1413,6 +1429,15 @@
       const q = (d1 && d1.salesPush) || (await get().catch(() => ({}))).salesPush || {};
       if (q.id !== base.id) { replaced = true; break; }
       Object.keys(q.also || {}).forEach((k) => { if (RUN[k] && k !== "now" && !done[k] && !queue.some(([x]) => x === k) && q.also[k] && (!needRange(k) || (q.also[k].from && q.also[k].to))) queue.push([k, q.also[k]]); });
+      // 1.18.0: 밤 값과 확정 Gross가 다른 날이 있으면 그날 메뉴 판매·Set판매현황도 이 창에서 다시 읽음 (이미 줄 선 같은 종류가 있으면 그 범위에 그날을 넣음)
+      if (closeRedo.length) {
+        const dd = closeRedo.splice(0).sort(), lo = dd[0], hi = dd[dd.length - 1];
+        ["menu", "sets"].forEach((k) => {
+          const hit = queue.find(([x]) => x === k);
+          if (hit) { const q0 = hit[1] || {}; hit[1] = { ...q0, ...(q0.from && q0.from > lo ? { from: lo } : {}), ...(q0.to && q0.to < hi ? { to: hi } : {}), redo: (q0.redo || []).concat(dd) }; }
+          else if (!done[k]) queue.push([k, { from: lo, to: hi, redo: dd }]);
+        });
+      }
     }
     if (!replaced) {
       const kinds = Object.keys(done), okAll = kinds.every((k) => done[k].ok), first = done[k0] || { text: "", extra: {} };

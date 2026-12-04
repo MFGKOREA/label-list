@@ -17,6 +17,9 @@
     const span = []; for (let i = o.days || 7; i >= 1; i--) span.push(addDay(T, -i));
     const hasAct = (x) => !["", "0"].includes(String((fc[x] || {}).act == null ? "" : (fc[x] || {}).act).trim());
     const missG = span.filter((x) => !hasAct(x)), missM = span.filter((x) => !(("menuDay." + x) in d));
+    // 1.18.0 마감 수집: 밤에 읽은 날(closeDay, 아직 확정값과 안 견줌)은 아침에 Gross를 한 번 더 읽음 (계획의 close 항목이 verify: 0이면 안 함). collect.py와 같은 규칙
+    const closeJ = (Array.isArray(plan) ? plan : []).find((j) => j && j.kind === "close" && j.off !== 1), cd = d.closeDay || {};
+    if (closeJ && closeJ.verify !== 0 && cd.day && !cd.ok && span.includes(cd.day) && !missG.includes(cd.day)) { missG.push(cd.day); missG.sort(); }
     const sp = d.salesPush || {}, ag = d.misAgent || {}, mp = d.misPush || {}, parts = sp.parts || {}, kind = sp.kind || "gross";
     const t5 = Date.parse(T + "T05:00:00+09:00");
     const partOf = (k) => parts[k] || (kind === k && !sp.parts ? { status: sp.status, doneAt: sp.doneAt } : null);

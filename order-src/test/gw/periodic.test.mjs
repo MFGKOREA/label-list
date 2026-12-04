@@ -74,4 +74,16 @@ t("Y9 백오프 값: 5·15·45분, 60분에서 멈춤", [1, 2, 3, 4].map((k) => 
 t("Z1 마감 스냅샷: 21:19 아직 / 21:20 함", { a: snapDue(ms(`${T}T21:19`), {}), b: snapDue(ms(`${T}T21:20`), {}) }, (r) => !r.a.go && r.b.go && r.b.late === 0 && r.b.day === T);
 t("Z2 마감 스냅샷: 21:45에 켜지면 늦게(late) 한 번", snapDue(ms(`${T}T21:45`), {}), (r) => r.go && r.late === 1);
 t("Z3 오늘 이미 했으면 안 함 / 자정 넘으면 어제 것은 안 함", { a: snapDue(ms(`${T}T22:10`), { day: T, okAt: ms(`${T}T21:20`) }), b: snapDue(ms(`${T}T23:59`), {}), c: snapDue(ms(`2026-11-17T00:10`), { day: T, okAt: 1 }) }, (r) => !r.a.go && r.b.go && !r.c.go);
+// 1.18.0 마감 수집 (12/5 KM "속도, 최적화, 정확성, 데이터 수집"): 문 닫은 뒤 하루 한 번, 계획의 close 항목이 켜고 끔
+{ const C = closeCfg(SHIPPED), cd = (s, st, o) => closeDue(ms(`${T}T${s}`), st || {}, C, o);
+  t("C1 실제 계획 → 마감 수집 켜짐 · 21:10~23:30 · 아침 대조 켬 · 라인체크 끔", C, (r) => r && r.at === 21 * 60 + 10 && r.to === 23 * 60 + 30 && r.verify === 1 && r.linecheck === 0);
+  t("C2 계획에 close가 없거나 off: 1이면 null (안 함)", { a: closeCfg([{ kind: "now" }]), b: closeCfg([{ kind: "close", off: 1 }]), c: closeCfg(null) }, (r) => r.a === null && r.b === null && r.c === null);
+  t("C3 21:09 아직 · 21:10 함 · 23:31 시간 지남", { a: cd("21:09"), b: cd("21:10"), c: cd("23:31") }, (r) => !r.a.go && /21:10 뒤/.test(r.a.why) && r.b.go && r.b.day === T && !r.c.go);
+  t("C4 오늘 받았으면(okAt) 안 함 · 날이 바뀌면 다시", { a: cd("22:00", { day: T, okAt: ms(`${T}T21:12`) }), b: closeDue(ms("2026-11-17T21:10"), { day: T, okAt: ms(`${T}T21:12`) }, C) }, (r) => !r.a.go && r.b.go && r.b.day === "2026-11-17");
+  t("C5 요청 처리 중(20분 안)엔 안 냄 · 실패 4번 넘으면 내일(아침 수집이 받음)", { a: cd("21:15", { day: T, reqAt: ms(`${T}T21:10`) }), b: cd("21:40", { day: T, failN: 4, reqAt: ms(`${T}T21:10`), doneAt: ms(`${T}T21:11`) }), c: cd("21:40", { day: T, failN: 1, reqAt: ms(`${T}T21:10`), doneAt: ms(`${T}T21:11`) }) }, (r) => !r.a.go && /처리 중/.test(r.a.why) && !r.b.go && /내일/.test(r.b.why) && r.c.go);
+  t("C6 계획 없음 표시(off) → 그날은 안 함 · 시험용 forceTime이면 낮에도", { a: cd("21:30", { day: T, off: 1 }), b: cd("10:00", {}, { forceTime: true }) }, (r) => !r.a.go && /꺼짐/.test(r.a.why) && r.b.go);
+  const q = closeBundle(ms(`${T}T21:10`), C);
+  t("C7 요청 모양: 오늘 Gross 본체(close 표시) + 오늘 메뉴·Set(force) · 라인체크 없음", q, (r) => r.kind === "gross" && r.from === T && r.to === T && r.close === 1 && r.src === "pc-close" && r.status === "pending" && r.also.menu.from === T && r.also.menu.to === T && r.also.menu.force === 1 && r.also.sets.from === T && r.also.sets.force === 1 && !r.also.sets.today && !r.also.linecheck && !r.today);
+  t("C8 계획에 linecheck: 1이면 같은 창에서 라인체크도", closeBundle(ms(`${T}T21:10`), closeCfg([{ kind: "close", linecheck: 1 }])), (r) => r.also.linecheck && r.also.linecheck.to === T);
+  t("C9 마감 수집은 당일 되풀이 항목이 아님 (periodJobs가 안 집음)", periodJobs(SHIPPED), (r) => !r.some((j) => j.kind === "close")); }
 console.log(`${pass}/${n} 통과`); process.exit(pass === n ? 0 : 1);

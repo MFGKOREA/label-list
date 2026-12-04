@@ -118,14 +118,14 @@ def pc(mode):
     return run
 
 
-def case(name, now_s, data_kw, mode, want_code, check=None, extra=(), log=None, logx=None):
+def case(name, now_s, data_kw, mode, want_code, check=None, extra=(), log=None, logx=None, plan=None):
     # log: 마지막 수집 기록 (r, why) 기대값. "none" = 기록을 쓰면 안 됨 · logx: 마지막 기록 한 줄을 더 들여다봄(cause·ext 등)
     now = ms(now_s)
     sheet = Sheet(base(now, **data_kw), pc(mode) if mode else None)
     srv = serve(sheet)
     with tempfile.TemporaryDirectory() as bk:
         r = subprocess.run([sys.executable, os.path.join(HERE, "collect.py"), "--now", now_s, "--poll", "0.3", "--resend", "1.5", "--wait", "5", "--backup", bk, *extra],
-                           env=dict(os.environ, ORDER_API_TEST="http://127.0.0.1:%d/x" % srv.server_address[1], ORDER_PLAN_TEST='[{"id":"scout-1","kind":"scout","key":"gwScout","label":"MIS 메뉴 살펴보기"}]'), capture_output=True, text=True)
+                           env=dict(os.environ, ORDER_API_TEST="http://127.0.0.1:%d/x" % srv.server_address[1], ORDER_PLAN_TEST=plan or '[{"id":"scout-1","kind":"scout","key":"gwScout","label":"MIS 메뉴 살펴보기"}]'), capture_output=True, text=True)
     srv.shutdown()
     reqs = [p["value"] for p in sheet.posts if p.get("key") == "salesPush"]
     bad = [p for p in sheet.posts if p.get("key") not in ("salesPush", "collectLog") or p.get("action") != "set"]
@@ -138,6 +138,7 @@ def case(name, now_s, data_kw, mode, want_code, check=None, extra=(), log=None, 
     return ok
 
 
+CLOSE_PLAN = '[{"id":"scout-1","kind":"scout","key":"gwScout","label":"MIS 메뉴 살펴보기"},{"id":"close-1","kind":"close","at":"21:10","verify":1}]'
 EXT = json.load(open(os.path.join(HERE, "..", "..", "gw-agent", "manifest.json"), encoding="utf-8"))["version"]  # 저장소의 확장 판
 
 
@@ -171,6 +172,13 @@ def main():
         case("N 휴무로 끝남(받았지만 그날은 빈 채) → 성공으로 봄", N, {"miss_g": [Y]}, "closed", 0, lambda q, o: len(q) == 1),
         case("O 오늘 받은 다른 버튼의 ✓는 들고 감", N, dict({"miss_m": [Y]}, **done_today(parts={"gross": {"status": "done", "doneAt": ms("2026-11-13T09:01"), "text": "g"}})), "ok", 0,
              lambda q, o: len(q) == 1 and q[0]["parts"]["gross"]["text"] == "g" and q[0]["kind"] == "menu"),
+        # 1.18.0 마감 수집: 밤에 읽은 어제(closeDay, 아직 안 견줌) → 아침에 Gross를 한 번 더 (gw-agent/auto.js V1~V4와 같은 상황)
+        case("V1 어제를 밤에 받아 둠(아직 안 견줌) + 계획에 마감 수집 → 아침에 어제까지 Gross 다시 요청", N, {"closeDay": {"day": Y, "gross": 90, "ok": 0}}, "ok", 0,
+             lambda q, o: len(q) == 1 and q[0]["to"] == Y and "kind" not in q[0] and "menu" not in (q[0].get("also") or {}) and "밤에 받은" in o, plan=CLOSE_PLAN, log=("ok", "ok")),
+        case("V2 이미 견줌(ok 1) → 요청 없음", N, {"closeDay": {"day": Y, "gross": 90, "ok": 1}}, None, 0, lambda q, o: not q, plan=CLOSE_PLAN, log=("fresh", "fresh")),
+        case("V3 계획에 verify 0 → 견주지 않음", N, {"closeDay": {"day": Y, "gross": 90, "ok": 0}}, None, 0, lambda q, o: not q, plan='[{"kind":"scout","key":"gwScout"},{"kind":"close","verify":0}]'),
+        case("V4 계획에 마감 수집이 없음 → 예전과 같음(요청 없음)", N, {"closeDay": {"day": Y, "gross": 90, "ok": 0}}, None, 0, lambda q, o: not q),
+        case("V5 close 항목은 할 일로 안 집음(key 없음) → 받을 것 없으면 요청 없음", N, {}, None, 0, lambda q, o: not q, plan=CLOSE_PLAN, log=("fresh", "fresh")),
         case("S1 계획: MIS 메뉴 살펴보기가 아직 없음 → 그것만 요청해 받음", N, {"scout": False}, "ok", 0, lambda q, o: len(q) == 1 and q[0].get("kind") == "scout" and "from" not in q[0] and "also" not in q[0]),
         case("S2 계획 + 어제 매출 → 매출이 먼저, 살펴보기는 덧붙임", N, {"scout": False, "miss_g": [Y]}, "ok", 0, lambda q, o: len(q) == 1 and "kind" not in q[0] and "scout" in q[0]["also"] and "menu" not in q[0]["also"]),
         case("S3 살펴보기를 오늘 해 봤는데 실패 → 오늘은 다시 안 함", N, dict({"scout": False}, **done_today(parts={"scout": {"status": "error", "doneAt": ms("2026-11-13T09:05")}})), "ok", 0, lambda q, o: not q),
