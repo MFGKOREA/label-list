@@ -1690,3 +1690,15 @@ button.bm-row:active { background: var(--fill); }
 .mdlg.mw .mw-lines b { color: var(--fg); font-weight: 800; }
 .mdlg.mw .md-btns { padding-top: 12px; }
 .mdlg.mw .mw-skip { color: var(--rose-ink); }
+/* 12/4 경고창에 품목 줄(빠짐·많음·적음): 이름 + 작은 설명, 오른쪽 꼬리표 */
+.mdlg.mw .mw-sub { margin: 0; padding: 0 20px 10px; font-size: 14px; color: var(--muted); }
+.mdlg.mw .mw-list { max-height: min(46dvh, 360px); overflow-y: auto; overscroll-behavior: contain; margin: 0 16px; border-radius: 14px; background: var(--fill-2); text-align: left; }
+.mdlg.mw .mw-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.mdlg.mw .mw-row:first-child { border-top: 0; }
+.mdlg.mw .mw-row > div { flex: 1; min-width: 0; }
+.mdlg.mw .mw-row b { display: block; font-size: 15px; font-weight: 800; word-break: keep-all; }
+.mdlg.mw .mw-row small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mdlg.mw .mw-tag { flex: none; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; background: var(--rose); color: var(--rose-ink); }
+.mdlg.mw .k-miss .mw-tag, .mdlg.mw .k-few .mw-tag { background: rgba(29, 95, 209, .1); color: #1d5fd1; }
+:root[data-theme="dark"] .mdlg.mw .k-miss .mw-tag, :root[data-theme="dark"] .mdlg.mw .k-few .mw-tag { background: rgba(122, 167, 255, .14); color: #7aa7ff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mdlg.mw .k-miss .mw-tag, :root:not([data-theme="light"]) .mdlg.mw .k-few .mw-tag { background: rgba(122, 167, 255, .14); color: #7aa7ff; } }

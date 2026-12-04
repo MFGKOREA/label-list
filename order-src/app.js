@@ -2647,20 +2647,44 @@
     return out;
   }
   // 12/4 KM "전송 눌렀는데 한 업체 안 넣었으면 팝업 (새싹농산 발주없음)" → 시안 B 깔끔하게: 확인 창 전에 먼저 뜸
-  //  오늘이 발주일인 업체인데 넣은 것이 0개이고, 앱 추천이 있거나 지난 4번 같은 요일에 매번 넣었으면 경고 (12/3: 새싹농산 추천 14 · 지난 목 10~15개)
+  //  오늘이 발주일인 업체인데 넣은 것이 0개이고, 지난 4주 같은 요일 앱 입력(기록 있는 날 3번 이상)에 매번 넣었으면 경고 (12/3: 새싹농산 지난 목 10~15개)
   function misGaps(list) {
     const has = new Set(list.map((w) => w.vendor || "기타")), miss = misMissed(), out = new Map();
-    const past = (v) => [7, 14, 21, 28].map((k) => { const m = db["misOrder." + addDays(TODAY, -k)]; return m && Array.isArray(m.rows) ? m.rows.filter((r) => r && r.v === v && num(r.qty) > 0).length : null; });
+    // 12/4: 지난 같은 요일 기록은 앱 입력(input)에서 셈 — MIS에 바로 넣는 주류·한성물산은 앱 입력에 없으므로 매주 뜨지 않게(11/23·11/30 월요일 시험)
+    const vOf = new Map([...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].map((r) => [r.name, r.vendor || ""]));
+    const past = (v) => [7, 14, 21, 28].map((k) => { const m = db["input." + addDays(TODAY, -k)]; return m ? Object.entries(m).filter(([n, x]) => vOf.get(n) === v && num((x || {}).o) > 0).length : null; });
     model().items.forEach((it) => { const v = it.vendor; if (!v || it.ledgerOnly || has.has(v) || out.has(v)) return; const w = orderWindowFor(it, TODAY); if (w && w.canOrder) out.set(v, { v, deliv: w.deliv }); });
-    return [...out.values()].map((g) => ({ ...g, rec: miss.filter((w) => w.vendor === g.v).length, past: past(g.v) })).filter((g) => g.rec > 0 || g.past.every((n) => n > 0));
+    return [...out.values()].map((g) => ({ ...g, rec: miss.filter((w) => w.vendor === g.v).length, past: past(g.v) })).filter((g) => { const k = g.past.filter((n) => n != null); return k.length >= 3 && k.every((n) => n > 0); });
+  }
+  // 12/4 KM "딱 봐도 실수로 빠진 품목, 말도 안 되게 적게·많이 넣은 품목도 띄워" — 11/1~12/3 입력 기록으로 맞춘 기준(28일 중 5일만 뜸, 12/3 채소 잡음)
+  //  많음 = 추천의 3배 이상이고 평소(지난 8번 발주의 가운데 값)의 3배 이상, 차이 4 이상 · 적음 = 추천·평소의 1/3 이하, 차이 4 이상
+  //  빠짐 = 안 넣었고 앱 추천 2 이상, 지난 4주 같은 요일(기록 있는 날 3번 이상)에 매번 넣던 품목. 업체째 빠졌으면 업체 한 줄(misGaps)로만
+  function misOdds(list, gapV) {
+    const past = new Map(), wk = [7, 14, 21, 28].map((k) => db["input." + addDays(TODAY, -k)]).filter(Boolean);
+    Object.keys(db).filter((k) => /^input\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(6) < TODAY).sort().forEach((k) => Object.entries(db[k] || {}).forEach(([n, v]) => { const o = num((v || {}).o); if (o > 0) { if (!past.has(n)) past.set(n, []); past.get(n).push(o); } }));
+    const usual = (n) => { const a = (past.get(n) || []).slice(-8).sort((x, y) => x - y), h = a.length >> 1; return a.length < 3 ? null : a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2; };
+    const out = [];
+    list.forEach((w) => { const u = usual(w.name), r = w.r, q = w.q; if (!(r > 0) || u == null) return;
+      if (q >= 3 * r && q >= 3 * u && q - Math.max(r, u) >= 4) out.push({ k: "many", w, u });
+      else if (r >= 3 && u >= 3 && q <= Math.min(r, u) / 3 && Math.min(r, u) - q >= 4) out.push({ k: "few", w, u }); });
+    if (wk.length >= 3) misMissed().forEach((w) => { if (w.r >= 2 && !gapV.has(w.vendor) && wk.every((d) => num((d[w.key] || d[w.name] || {}).o) > 0)) out.push({ k: "miss", w, u: usual(w.key) }); });
+    return out;
   }
   function misGapConfirm(list) {
-    const gs = misGaps(list); if (!gs.length) return Promise.resolve(true);
-    const names = gs.map((g) => shortV(g.v)).join(" · "), wd = DOW[dow(TODAY)];
-    const line = (g) => { const p = g.past.filter((n) => n > 0); return [g.deliv ? `${mmdd(g.deliv)}(${DOW[dow(g.deliv)]}) 도착분` : "", g.rec ? `앱 추천 ${g.rec}개` : "", p.length === 4 ? `\n지난 ${wd}요일 ${Math.min(...p) === Math.max(...p) ? Math.min(...p) : Math.min(...p) + "~" + Math.max(...p)}개 넣음` : ""].filter(Boolean).join(" · ").replace(" · \n", "\n"); };
-    const dlg = $("misGapDlg"); if (!dlg || !dlg.showModal) return Promise.resolve(confirm(`${names} 발주가 없어요\n${gs.map((g) => (gs.length > 1 ? g.v + ": " : "") + line(g)).join("\n")}\n\n없이 보낼까요?`));
-    dlg.innerHTML = `<form method="dialog"><h3>${esc(names)} 발주가 없어요</h3><div class="mw-lines">${gs.map((g) => `<p>${gs.length > 1 ? `<b>${esc(shortV(g.v))}</b> ` : ""}${esc(line(g)).replace("\n", "<br>")}</p>`).join("")}</div><div class="md-btns"><button value="ok" class="md-no mw-skip">없이 보내기</button><button value="no" class="md-ok">돌아가서 넣기</button></div></form>`;
-    return new Promise((res) => { dlg.addEventListener("close", () => res(dlg.returnValue === "ok"), { once: true }); dlg.returnValue = "no"; dlg.showModal(); dlg.querySelector(".md-ok").focus(); });
+    const gs = misGaps(list), od = misOdds(list, new Set(gs.map((g) => g.v))); if (!gs.length && !od.length) return Promise.resolve(true);
+    const names = gs.map((g) => shortV(g.v)).join(" · "), wd = DOW[dow(TODAY)], f1 = (x) => Math.round(x * 10) / 10;
+    const line = (g) => { const p = g.past.filter((n) => n > 0); return [g.deliv ? `${mmdd(g.deliv)}(${DOW[dow(g.deliv)]}) 도착분` : "", g.rec ? `앱 추천 ${g.rec}개` : "", p.length >= 3 ? `\n지난 ${wd}요일 ${Math.min(...p) === Math.max(...p) ? Math.min(...p) : Math.min(...p) + "~" + Math.max(...p)}개 넣음` : ""].filter(Boolean).join(" · ").replace(" · \n", "\n"); };
+    const nm = (w) => { const it = keyItem && keyItem.get(w.key || w.name); return it ? cardName(it) : shortNm(w.name); };
+    const TAG = { gap: "업체 없음", miss: "빠짐", many: "많음", few: "적음" };
+    const rows = [...gs.map((g) => ({ k: "gap", n: `${shortV(g.v)} 전체`, sub: line(g).split("\n").map((x) => x.replace(/^.*도착분 · /, "").replace(/ 넣음$/, "")).join(" · ") })),
+      ...od.map((o) => ({ k: o.k, n: nm(o.w), sub: o.k === "miss" ? `추천 ${f1(o.w.r)}${o.w.unit} · 매주 ${wd}요일 넣던 품목` : `넣은 ${f1(o.w.q)}${o.w.unit} · 추천 ${f1(o.w.r)} · 평소 ${f1(o.u)}` }))];
+    const title = od.length ? "보내기 전에 확인해 주세요" : `${names} 발주가 없어요`;
+    const dlg = $("misGapDlg"); if (!dlg || !dlg.showModal) return Promise.resolve(confirm(`${title}\n\n${rows.map((r) => `[${TAG[r.k]}] ${r.n} · ${r.sub}`).join("\n")}\n\n그대로 보낼까요?`));
+    dlg.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3>` + (od.length
+      ? `<p class="mw-sub">평소와 많이 다른 것 ${rows.length}개</p><div class="mw-list">${rows.map((r) => `<div class="mw-row k-${r.k}"><div><b>${esc(r.n)}</b><small>${esc(r.sub)}</small></div><span class="mw-tag">${TAG[r.k]}</span></div>`).join("")}</div>`
+      : `<div class="mw-lines">${gs.map((g) => `<p>${gs.length > 1 ? `<b>${esc(shortV(g.v))}</b> ` : ""}${esc(line(g)).replace("\n", "<br>")}</p>`).join("")}</div>`) +
+      `<div class="md-btns"><button value="ok" class="md-no mw-skip">${od.length ? "그대로 보내기" : "없이 보내기"}</button><button value="no" class="md-ok">${od.length ? "돌아가서 고치기" : "돌아가서 넣기"}</button></div></form>`;
+    return new Promise((res) => { dlg.addEventListener("close", () => res(dlg.returnValue === "ok"), { once: true }); dlg.returnValue = "no"; dlg.showModal(); const l = dlg.querySelector(".mw-list"); if (l) l.scrollTop = 0; dlg.querySelector(".md-ok").focus(); });
   }
   function misConfirm(list) {
     const dlg = $("misDlg"); if (!dlg || !dlg.showModal) return Promise.resolve(confirm(`오늘(${mmdd(TODAY)}) 발주 ${list.length}개를 PC의 그룹웨어(MIS)에 넣고 저장할까요?\n\n${list.map((w) => `${w.vendor ? "[" + w.vendor + "] " : ""}${w.name}  ${w.q}`).join("\n")}`));
