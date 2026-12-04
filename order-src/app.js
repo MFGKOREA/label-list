@@ -2646,6 +2646,22 @@
     });
     return out;
   }
+  // 12/4 KM "전송 눌렀는데 한 업체 안 넣었으면 팝업 (새싹농산 발주없음)" → 시안 B 깔끔하게: 확인 창 전에 먼저 뜸
+  //  오늘이 발주일인 업체인데 넣은 것이 0개이고, 앱 추천이 있거나 지난 4번 같은 요일에 매번 넣었으면 경고 (12/3: 새싹농산 추천 14 · 지난 목 10~15개)
+  function misGaps(list) {
+    const has = new Set(list.map((w) => w.vendor || "기타")), miss = misMissed(), out = new Map();
+    const past = (v) => [7, 14, 21, 28].map((k) => { const m = db["misOrder." + addDays(TODAY, -k)]; return m && Array.isArray(m.rows) ? m.rows.filter((r) => r && r.v === v && num(r.qty) > 0).length : null; });
+    model().items.forEach((it) => { const v = it.vendor; if (!v || it.ledgerOnly || has.has(v) || out.has(v)) return; const w = orderWindowFor(it, TODAY); if (w && w.canOrder) out.set(v, { v, deliv: w.deliv }); });
+    return [...out.values()].map((g) => ({ ...g, rec: miss.filter((w) => w.vendor === g.v).length, past: past(g.v) })).filter((g) => g.rec > 0 || g.past.every((n) => n > 0));
+  }
+  function misGapConfirm(list) {
+    const gs = misGaps(list); if (!gs.length) return Promise.resolve(true);
+    const names = gs.map((g) => shortV(g.v)).join(" · "), wd = DOW[dow(TODAY)];
+    const line = (g) => { const p = g.past.filter((n) => n > 0); return [g.deliv ? `${mmdd(g.deliv)}(${DOW[dow(g.deliv)]}) 도착분` : "", g.rec ? `앱 추천 ${g.rec}개` : "", p.length === 4 ? `\n지난 ${wd}요일 ${Math.min(...p) === Math.max(...p) ? Math.min(...p) : Math.min(...p) + "~" + Math.max(...p)}개 넣음` : ""].filter(Boolean).join(" · ").replace(" · \n", "\n"); };
+    const dlg = $("misGapDlg"); if (!dlg || !dlg.showModal) return Promise.resolve(confirm(`${names} 발주가 없어요\n${gs.map((g) => (gs.length > 1 ? g.v + ": " : "") + line(g)).join("\n")}\n\n없이 보낼까요?`));
+    dlg.innerHTML = `<form method="dialog"><h3>${esc(names)} 발주가 없어요</h3><div class="mw-lines">${gs.map((g) => `<p>${gs.length > 1 ? `<b>${esc(shortV(g.v))}</b> ` : ""}${esc(line(g)).replace("\n", "<br>")}</p>`).join("")}</div><div class="md-btns"><button value="ok" class="md-no mw-skip">없이 보내기</button><button value="no" class="md-ok">돌아가서 넣기</button></div></form>`;
+    return new Promise((res) => { dlg.addEventListener("close", () => res(dlg.returnValue === "ok"), { once: true }); dlg.returnValue = "no"; dlg.showModal(); dlg.querySelector(".md-ok").focus(); });
+  }
   function misConfirm(list) {
     const dlg = $("misDlg"); if (!dlg || !dlg.showModal) return Promise.resolve(confirm(`오늘(${mmdd(TODAY)}) 발주 ${list.length}개를 PC의 그룹웨어(MIS)에 넣고 저장할까요?\n\n${list.map((w) => `${w.vendor ? "[" + w.vendor + "] " : ""}${w.name}  ${w.q}`).join("\n")}`));
     // 11/19 KM "특이사항 있는 애들(빨강) 품목순으로 상단 정렬": 업체 안에서 빨강(추천과 많이 다름) → 파랑(추천인데 안 넣음) → 나머지, 같은 묶음 안은 발주품목순
@@ -2778,6 +2794,7 @@
       el.querySelector("#misGo").addEventListener("click", async () => {
         const now = misItems();
         if (!now.length || !(await unlock())) return;
+        if (!(await misGapConfirm(now))) return;
         if (!(await misConfirm(now))) return;
         lbPress.mis = Date.now(); renderMis(); // 누른 즉시 막대·버튼 잠금 (시트에 적히기까지 1~2초)
         setKey("misPush", { date: TODAY, id: Date.now(), at: Date.now(), status: "pending", n: now.length });

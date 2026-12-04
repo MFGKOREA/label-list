@@ -1682,3 +1682,11 @@ button.bm-row:active { background: var(--fill); }
 .pn li i { border-radius: 6px; } /* 학습 기록 꼬리표: 다른 칩과 같은 6px */
 /* 인벤토리 [+ 항목 추가]: 점선이 바탕과 거의 같은 색이라 안 보였음 */
 .inv-xadd { border-color: var(--chick-line); }
+/* 12/4 GW 전송 전 '업체 발주 없음' 경고 (시안 B 깔끔하게): 제목 + 한 줄 + 버튼 두 개 */
+.mdlg.mw { width: min(340px, calc(100vw - 48px)); text-align: center; }
+.mdlg.mw h3 { padding: 26px 20px 8px; text-wrap: balance; }
+.mdlg.mw .mw-lines { padding: 0 20px 8px; }
+.mdlg.mw .mw-lines p { margin: 0 0 4px; font-size: 14px; line-height: 1.45; color: var(--muted); word-break: keep-all; text-wrap: pretty; }
+.mdlg.mw .mw-lines b { color: var(--fg); font-weight: 800; }
+.mdlg.mw .md-btns { padding-top: 12px; }
+.mdlg.mw .mw-skip { color: var(--rose-ink); }
