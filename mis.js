@@ -75,9 +75,13 @@ const fill = async (auto) => {
     const code = String(r.CD_ITEM ?? "");
     return r.NM_ITEM || r.ITEM_NM || r.NM_GOODS || (byCode.get(code) || {}).name || code;
   };
-  const byCode = new Map(master.filter((m) => m.code).map((m) => [String(m.code), m]));
-  const want = new Map(); // 품목코드 → {name, q, vendor}
-  Object.keys(inp).forEach((k) => { const q = num((inp[k] || {}).o), m = byName.get(k); if (q > 0 && m && m.code) want.set(String(m.code), { name: k, q, vendor: m.vendor || "" }); });
+  // 12/5 구매팀 공지(매드식전빵 340002091 → 임시 매드깜빠뉴(통합) 340001606, 12/8 주문부터 원복): 품목 줄의 swap = { at: 날짜, code } 이면 그 날부터 그 코드로 보냄.
+  //  그리고 보낼 코드가 MIS 주문그룹에 없으면 같은 품목의 다른 코드(row.code · old · swap.code) 중 MIS에 있는 것으로 넣음(정상화 날짜가 바뀌어도 맞게). 한 품목은 한 코드에만 넣음
+  const codeNow = (m) => String(m.swap && m.swap.code && m.swap.at && TODAY >= m.swap.at ? m.swap.code : m.code);
+  const altOf = (m) => [...new Set([String(m.code), ...(m.old || []).map(String), ...(m.swap && m.swap.code ? [String(m.swap.code)] : [])])].filter((c) => c && c !== codeNow(m));
+  const byCode = new Map(master.filter((m) => m.code).map((m) => [codeNow(m), m]));
+  const want = new Map(); // 품목코드 → {name, q, vendor, alt}
+  Object.keys(inp).forEach((k) => { const q = num((inp[k] || {}).o), m = byName.get(k); if (q > 0 && m && m.code) want.set(codeNow(m), { name: k, q, vendor: m.vendor || "", alt: altOf(m) }); });
   if (!want.size) return stop(`발주앱에 오늘(${TODAY.slice(5)}) 발주수량이 없어요.`);
 
   // 주문그룹 버튼: <input value="온세물류" onclick="fn_Search('46492')">
@@ -123,7 +127,11 @@ const fill = async (auto) => {
       prog(`${grp.name} 주문그룹 여는 중`);
       let rows = await loadGroup(grp.code);
       const here = [];
-      left.forEach((w, code) => { const idx = rows.findIndex((r) => String(r.CD_ITEM) === code); if (idx >= 0) here.push({ idx, code, ...w }); });
+      left.forEach((w, code) => {
+        let idx = rows.findIndex((r) => String(r.CD_ITEM) === code);
+        if (idx < 0) for (const c of w.alt || []) { const j = rows.findIndex((r) => String(r.CD_ITEM) === c); if (j >= 0) { idx = j; byCode.set(c, byName.get(w.name)); break; } } /* 같은 품목의 다른 코드로 넣음 */
+        if (idx >= 0) here.push({ idx, code, ...w });
+      });
       here.forEach((h) => left.delete(h.code));
       // 11/28 KM "앱이 MIS를 따라가야지": 칸마다 MIS 값 · 앱 값 · 지난번 전송 때 둘이 맞춰진 값(misKnown)을 견줌
       //  MIS가 지난번 값과 다르면(오늘 처음이면 MIS에 이미 수량이 있으면) MIS에서 직접 넣은 것 → MIS를 따르고 앱 발주칸도 그 값으로(adopt)

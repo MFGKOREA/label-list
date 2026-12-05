@@ -60,5 +60,16 @@ ok(m["800001"] === 10 && inp()["품목1"].o === "10", `MIS에서 바꾼 품목1�
 ok(m["800004"] === 6, `앱에서 바꾼 품목4는 앱 값으로 (MIS ${m["800004"]})`, JSON.stringify(m));
 ok(!m["800002"], `앱에서 지운 품목2는 MIS에서도 0 (MIS ${m["800002"] ?? 0})`, JSON.stringify(m));
 ok(m["800003"] === 4 && m["999999"] === 7, "건드리지 않은 품목3 · 앱에 없는 품목은 그대로", JSON.stringify(m));
+// 3) 12/5 구매팀 공지: 매드식전빵(옛 코드) → 임시 매드깜빠뉴(통합) → 12/8 주문부터 원복. 품목 줄 swap = { at, code } · 보낼 코드가 MIS에 없으면 같은 품목의 다른 코드로
+store["master.order"].rows.push({ name: "빵", code: "800010", old: ["800011"], swap: { at: "2099-01-01", code: "800011" }, vendor: "온세물류", unit: "BOX" });
+inp()["빵"] = { s: "3", o: "2" }; master.push({ code: "800010", grp: "46492" });
+m = await send({ "46492": { ...m } });
+ok(m["800010"] === 2 && !/못 찾은/.test(store.misPush.text), `바꾸는 날 전: 임시 코드로 (800010 = ${m["800010"]})`, store.misPush.text);
+store["master.order"].rows.find((r) => r.name === "빵").swap.at = T; delete store.misKnown; inp()["빵"] = { s: "3", o: "2" }; /* 새 날처럼: 지난번 맞춘 값 없음 */
+m = await send({ "46492": { ...m, "800010": 0 } });
+ok(m["800010"] === 2 && !m["800011"] && !/못 찾은/.test(store.misPush.text), `바꾸는 날이 됐는데 MIS에 원래 코드가 아직 없으면 임시 코드로 (800010 = ${m["800010"]})`, store.misPush.text);
+master.push({ code: "800011", grp: "46492" }); delete store.misKnown; inp()["빵"] = { s: "3", o: "2" };
+m = await send({ "46492": { ...m, "800010": 0 } });
+ok(m["800011"] === 2 && !m["800010"], `바꾸는 날부터 MIS에 원래 코드가 있으면 원래 코드에만 (800011 = ${m["800011"]} · 800010 = ${m["800010"] || 0})`, JSON.stringify(m));
 console.log(`MIS 따라가기 시험 통과 ${pass} · 실패 ${fail}`);
 await b.close(); process.exit(fail ? 1 : 0);
