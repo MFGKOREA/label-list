@@ -878,7 +878,7 @@
       });
       // FOH 발주 (11/19 KM "온세물류는 똑같이 해줘 계산식 · 재고 발주 필요량 다 같은 인터페이스로" → "케일부터 한성물산까지 재고 발주카드"): master.foh 전부(발주 탭에서 숨긴 품목이어도 — 케일300g은 hide에 있었음) 발주 시트 품목과 같은 계산(수불 A 등)으로. 화면은 FOH 탭에만(it.foh)
       const hasC = new Set(items.map((r) => String(r.code || "")));
-      (((db["master.foh"] || {}).rows) || []).forEach((r) => { if (r && r.code && r.name && !hasC.has(String(r.code))) items.push({ name: r.name, code: String(r.code), group: "", vendor: r.vendor, unit: r.unit || "", spec: "", price: 0, min: 0, loc: "", off: false, shelf: null, foh: !r.boh, fohSheet: true, nw: !!r.nw }); }); // r.boh: KM이 BOH로 옮긴 품목 (11/19 레몬주스·소모품 11개)
+      (((db["master.foh"] || {}).rows) || []).forEach((r) => { if (r && r.code && r.name && !hasC.has(String(r.code))) items.push({ name: r.name, code: String(r.code), group: "", vendor: r.vendor, unit: r.unit || "", spec: "", price: 0, min: 0, loc: "", off: false, shelf: null, foh: !r.boh, fohSheet: true, nw: !!r.nw, oldCodes: Array.isArray(r.old) ? r.old.map(String) : [] }); }); // r.old: MIS에서 바뀌기 전 코드(12/5 깜빠뉴) — 입고·수불 기록은 옛 코드로도 이어 봄 · r.boh: KM이 BOH로 옮긴 품목 (11/19 레몬주스·소모품 11개)
       // 11/19 KM "입고일 2영업일 뒤 입고 X · 재고 발주만 일단": BOH에 없는 업체(롯데칠성·주류·한성물산)의 FOH 품목은 계산·입고일 추정 없이 재고·발주 칸만 (it.plain)
       const bohVs = new Set(items.filter((r) => !r.fohSheet).map((r) => r.vendor)); items.forEach((r) => { if (r.fohSheet && !bohVs.has(r.vendor)) r.plain = true; }); // 발주 시트(master.order)에 없는 업체 = 재고·발주만 (BOH로 옮긴 한성물산 품목도)
     } else if (lastLedgerMonth) {
@@ -889,7 +889,7 @@
     items.forEach((it) => {
       const key = it.group || it.name;
       const prev = byKey.get(key);
-      const codes = [...(prev ? prev.codes : []), ...(it.code ? [String(it.code)] : [])];
+      const codes = [...(prev ? prev.codes : []), ...(it.code ? [String(it.code)] : []), ...(it.oldCodes || []).filter((c) => c !== String(it.code))];
       if (!prev || (/사용중단/.test(prev.name) && !/사용중단/.test(it.name))) byKey.set(key, { ...it, key, members: [...(prev ? prev.members : []), it.name], codes });
       else { prev.members.push(it.name); prev.codes = codes; }
     });
@@ -929,7 +929,7 @@
     };
     items.forEach((it) => { it.pk = packOf(it, conv[it.code]); withCfg(it); });
     const byName = new Map(); items.forEach((it) => it.members.forEach((n) => byName.set(n, it)));
-    const byCode = new Map(); items.forEach((it) => { if (it.code) byCode.set(it.code, it); });
+    const byCode = new Map(); items.forEach((it) => { if (it.code) byCode.set(it.code, it); }); items.forEach((it) => (it.codes || []).forEach((c) => { if (!byCode.has(c)) byCode.set(c, it); })); // 옛 코드(r.old)·묶인 코드도 같은 품목으로
 
     // 수불현황 행 → 품목
     const ledgerItem = (row) => (row.code && byCode.get(row.code)) || byName.get(row.name) || (row.group && items.find((i) => i.key === row.group)) || (row.code && items.find((i) => i.code && i.code === row.code)) || (() => { const b = best(row.name, items, (i) => i.name); return b.sc >= 0.85 ? b.top : null; })();
