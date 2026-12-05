@@ -104,19 +104,25 @@ async function sweep(reason, all = false) {
   if (kill.length && reason) await log(`${reason} · 남은 자동 창 ${kill.length}개 닫음`, { quiet: true });
 }
 const own = (tabId) => lock(async () => { const { owned = [] } = await get("owned"); if (!owned.includes(tabId)) await put({ owned: [...owned, tabId].slice(-20) }); });
-const WIN_BOX = { width: 520, height: 720, left: 0, top: 0 };
+const WIN_BOX = { width: 520, height: 720, left: 0, top: 0 }; // 화면 크기를 모를 때만
+// 1.19.1 (12/5 KM "크롬 창 너무 작게 떠 · 딱 화면 절반"): 자동 창 = 주 화면 작업 영역(작업 표시줄 뺀)의 왼쪽 절반
+async function winBox() {
+  try { const ds = await chrome.system.display.getInfo(), d = ds.find((x) => x.isPrimary) || ds[0], a = d && d.workArea;
+    if (a && a.width >= 800 && a.height >= 400) return { width: Math.floor(a.width / 2), height: a.height, left: a.left, top: a.top }; } catch (e) {}
+  return WIN_BOX;
+}
 async function tidy(tabId) { // 자동 탭은 늘 최소화: 혼자 있는 창이면 그 창을, 다른 탭과 같이 있으면 따로 떼어 최소화 (탭마다 한 번만 부름)
   const tab = await chrome.tabs.get(tabId).catch(() => null); if (!tab) return;
   chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => {});
   const w = await chrome.windows.get(tab.windowId, { populate: true }).catch(() => null);
   // 1.7.2 (11/12 KM): 창이 최소화·다른 창 아래에 있으면 크롬이 그 탭을 느리게 돌려 자동 입력이 멈춤 → 작은 창을 맨 위로
-  if (w && w.tabs.length === 1) { await chrome.windows.update(w.id, { state: "normal", focused: true, ...WIN_BOX }).catch(() => {}); }
-  else await chrome.windows.create({ tabId, state: "normal", focused: true, ...WIN_BOX }).catch(() => {});
+  if (w && w.tabs.length === 1) { await chrome.windows.update(w.id, { state: "normal", focused: true, ...(await winBox()) }).catch(() => {}); }
+  else await chrome.windows.create({ tabId, state: "normal", focused: true, ...(await winBox()) }).catch(() => {});
 }
 async function openJob(kind, id, msg) {
   await sweep();
   const manual = kind === "manual";
-  const win = await chrome.windows.create({ url: GW_URL, state: "normal", focused: true, ...(manual ? {} : WIN_BOX) });
+  const win = await chrome.windows.create({ url: GW_URL, state: "normal", focused: true, ...(manual ? {} : await winBox()) });
   const tab = win.tabs[0], now = Date.now();
   chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
   const before = (await chrome.tabs.query({}).catch(() => [])).map((t) => t.id); // 이때 이미 있던 탭(사람이 띄운 MIS 탭 등)은 나중에도 안 건드림
@@ -318,7 +324,7 @@ async function watch(job, now, L) {
       const g = await probe(job.gwTab);
       if ((n.click || 1) < 2 && !g.gone && g.at === "GW" && !g.err && !g.pw) { await bump((j) => { j.n.click = 2; j.stageAt = now; }); await log(`${w} → 경영정보를 다시 누름`); await runFile(job.gwTab, "login.js", false); return; }
       if (!n.direct) {
-        const win = await chrome.windows.create({ url: MIS_URL, state: "normal", focused: true, ...WIN_BOX }).catch(() => null);
+        const win = await chrome.windows.create({ url: MIS_URL, state: "normal", focused: true, ...(await winBox()) }).catch(() => null);
         if (!win) return fail(job, `${w} · MIS 주소도 직접 못 엶`);
         const t = win.tabs[0]; chrome.tabs.update(t.id, { autoDiscardable: false }).catch(() => {});
         await own(t.id);
