@@ -1702,3 +1702,10 @@ button.bm-row:active { background: var(--fill); }
 .mdlg.mw .k-miss .mw-tag, .mdlg.mw .k-few .mw-tag { background: rgba(29, 95, 209, .1); color: #1d5fd1; }
 :root[data-theme="dark"] .mdlg.mw .k-miss .mw-tag, :root[data-theme="dark"] .mdlg.mw .k-few .mw-tag { background: rgba(122, 167, 255, .14); color: #7aa7ff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mdlg.mw .k-miss .mw-tag, :root:not([data-theme="light"]) .mdlg.mw .k-few .mw-tag { background: rgba(122, 167, 255, .14); color: #7aa7ff; } }
+/* 12/5 KM "예상재고로 다 채워줘": 빈 재고칸 한 번에 채우기 · 예상으로 채운 칸은 회색 */
+.estfill { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 4px 10px; }
+.estfill button { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 700; min-height: 40px; touch-action: manipulation; }
+.estfill button b { color: var(--accent-text); margin-left: 2px; font-variant-numeric: tabular-nums; }
+.estfill button:active { transform: scale(0.97); }
+.estfill small { color: var(--muted); font-size: 12px; }
+.stk input.isest { color: var(--muted); font-style: italic; }
