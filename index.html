@@ -596,10 +596,27 @@ li.expired .name { text-decoration: none; }
 .nt-view .tx { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
 .nt-view .tx.none { color: #9a9a9a; font-weight: 600; }
 .nt-view .go { flex: none; font-size: 14px; font-weight: 800; color: var(--brand); padding-top: 2px; }
+/* ---- 12/05 여는 움직임 (KM 시안 "ㄱ"): 윗줄→띠→숫자 카드→오늘 할 일→추가 버튼이 차례로 떠오름, 숫자는 0에서 세어 올라감 ---- */
+@keyframes lbRise { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes lbSlide { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes lbPulse { 50% { box-shadow: 0 0 0 5px rgb(239 98 83 / .18); } }
+.go-in .top, .go-in #tipBar, .go-in #pLabel .summary .sum, .go-in #todayBar, .go-in #addOpen, .go-in .listhead { animation: lbRise .6s cubic-bezier(0.23, 1, 0.32, 1) both; }
+.go-in #tipBar { animation-delay: 70ms; }
+.go-in #pLabel .summary .sum:nth-child(1) { animation-delay: 140ms; } .go-in #pLabel .summary .sum:nth-child(2) { animation-delay: 210ms; } .go-in #pLabel .summary .sum:nth-child(3) { animation-delay: 280ms; }
+.go-in #todayBar { animation-delay: 350ms; } .go-in #addOpen { animation-delay: 420ms; } .go-in .listhead { animation-delay: 480ms; }
+.go-in .todo li { animation: lbSlide .5s cubic-bezier(0.23, 1, 0.32, 1) both; animation-delay: 460ms; }
+.go-in .todo li:nth-child(2) { animation-delay: 540ms; } .go-in .todo li:nth-child(3) { animation-delay: 620ms; } .go-in .todo li:nth-child(n+4) { animation-delay: 700ms; }
+.fresh .todo .dday.exp { animation: lbPulse 1.3s ease-in-out 1.4s 2; }
+#pLabel .summary .sum[data-jump] { transition: transform .35s cubic-bezier(0.23, 1, 0.32, 1), box-shadow .35s cubic-bezier(0.23, 1, 0.32, 1); }
+#pLabel .summary .sum[data-jump]:active { transform: translateY(-3px); box-shadow: 0 10px 24px rgb(0 0 0 / .08); }
+.todo .go:active, .tipbar button:active, .sh-big:active { transform: scale(.96); }
+.todo .go, .tipbar button, .sh-big { transition: transform .16s cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) { .go-in *, .fresh * { animation: none !important; } }
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 30; max-width: 528px; margin: 0 auto; display: flex; align-items: center; gap: 10px; background: #222; color: #fff; border-radius: 14px; padding: 6px 6px 6px 16px; font-size: 14.5px; font-weight: 700; box-shadow: 0 8px 22px rgb(0 0 0 / .25); }
 .toast span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast button { flex: none; font: inherit; font-size: 14.5px; font-weight: 800; color: #8fe0bd; background: none; border: 0; padding: 10px 12px; cursor: pointer; }
 </style>
+<script>try { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("go-in", "fresh"); } catch (e) {}</script>
 </head>
 <body>
 <div class="sheet-dim" id="rowSheet" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shName">
@@ -1975,6 +1992,7 @@ li.expired .name { text-decoration: none; }
     // 숫자가 바뀌면(다른 폰에서 추가·삭제 등) 살짝 올라오며 바뀜 · 처음 그릴 땐 그대로
     [["cExp", c.exp], ["cSoon", c.soon], ["cOk", c.ok]].forEach(([k, v]) => {
       const el = $(k), was = el.textContent; el.textContent = v;
+      if (!render.done && v > 0 && document.documentElement.classList.contains("go-in")) { const t0 = performance.now() + 200; const f = (t) => { const q = Math.max(0, Math.min(1, (t - t0) / 900)); el.textContent = Math.round(v * (1 - Math.pow(1 - q, 4))); if (q < 1) requestAnimationFrame(f); }; el.textContent = 0; requestAnimationFrame(f); }
       if (render.done && was !== String(v) && el.animate && !reduceMotion()) el.animate([{ opacity: 0.25, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: EASE_OUT });
     });
     render.done = true;
@@ -3251,6 +3269,8 @@ li.expired .name { text-decoration: none; }
       hubPost({ action: "push_notice", store: STORE, text: text.slice(0, 200), token: pushSaved().token || "" }).catch(() => {});
     }, document.activeElement === $("noticeInput") ? 4000 : 0);
   }
+  setTimeout(() => document.documentElement.classList.remove("go-in"), 1600); // 여는 움직임은 처음 한 번만 (다시 그려도 안 움직이게)
+  setTimeout(() => document.documentElement.classList.remove("fresh"), 5000);
   if (!storeKnown) {
     $("storeName").textContent = "매장 선택";
     $("storeChange").hidden = true;
