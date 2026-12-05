@@ -2189,6 +2189,39 @@
   const paneCur = { files: "month", report: "hlth" }, TOP = new Set(["main", "inv", "rec", "set"]), prevOf = {};
   let curView = "main";
   const dockKeyOf = (v) => (v === "main" ? ($("pPrep").hidden ? (scope === "foh" ? "foh" : "order") : "prep") : v === "inv" ? "inv" : v === "rec" ? "rec" : "set");
+  /* 12/5 KM 시안 (codexrui 대시보드 애니메이션 참고): 화면을 열 때 보이는 카드가 위에서부터 차례로 살짝 떠오르며 나타나고, 큰 금액은 0부터 올라감.
+     한 번 열 때만 (입력·다시 그리기 때는 움직이지 않음) · 화면에 보이는 것만 16개까지 · '동작 줄이기' 설정이면 안 함 */
+  const ENTER_SEL = ".tiles > :not([hidden]), .weekwrap, .banner, .frow, .risk86, .group > .cell, .hero, .card, .rc, .st-row, .lrow, .f-row, .catpane > section, .inv-row";
+  const calmMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+  function enterIn(v) {
+    if (!v || v.hidden || calmMotion()) return;
+    const H = innerHeight; let i = 0;
+    v.querySelectorAll(ENTER_SEL).forEach((el) => {
+      if (i >= 16 || !el.offsetParent || el.closest(".rise")) return;
+      const r = el.getBoundingClientRect(); if (r.top > H || r.bottom < 0) return;
+      el.style.setProperty("--i", i++); el.classList.remove("rise"); void el.offsetWidth; el.classList.add("rise");
+      el.addEventListener("animationend", () => { el.classList.remove("rise"); el.style.removeProperty("--i"); }, { once: true });
+    });
+    v.querySelectorAll("#tileFcSum, #orderBanner, .hero-num b").forEach((el) => { if (el.offsetParent) countUp(el); });
+  }
+  /* 글자 속 1,000 넘는 숫자(쉼표 포함)를 0부터 그 값까지 0.7초 동안 올림. 그사이 화면이 다시 그려져 글자가 바뀌면 멈춤 */
+  function countUp(el) {
+    const W = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), nodes = [];
+    for (let n; (n = W.nextNode());) if (/\d{1,3}(,\d{3})+/.test(n.nodeValue)) nodes.push({ n, t: n.nodeValue });
+    if (!nodes.length) return;
+    const t0 = performance.now(), D = 700, ease = (x) => 1 - Math.pow(1 - x, 3);
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / D), e = ease(k);
+      for (const o of nodes) {
+        if (!o.n.isConnected || (o.last != null && o.n.nodeValue !== o.last)) return;
+        o.last = k < 1 ? o.t.replace(/\d{1,3}(,\d{3})+/g, (m) => Math.round(+m.replace(/,/g, "") * e).toLocaleString("en-US")) : o.t;
+        o.n.nodeValue = o.last;
+      }
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  let enterBoot = true;
   function go(dest, back) {
     const [to, cat] = String(dest).split(":");
     if (!views[to]) return;
@@ -2215,6 +2248,7 @@
     if (to === "alerts") renderAlerts();
     if (to === "set") renderSet();
     try { dockOn(dockKeyOf(to)); } catch (e) {}
+    enterIn($(views[to]));
   }
   window.__go = go;
   document.addEventListener("click", (e) => {
@@ -2519,10 +2553,13 @@
     const b = e.target.closest("[data-dock]"); if (!b) return;
     const k = b.dataset.dock;
     if (k === "order" || k === "prep" || k === "foh") {
+      const was = $("v-main").hidden ? null : dockKeyOf("main");
       if ($("v-main").hidden) go("main");
       $(k === "prep" ? "tabPrep" : "tabOrder").click();
       setScope(k === "foh" ? "foh" : "boh");
-      window.scrollTo(0, 0); dockOn(k); return;
+      window.scrollTo(0, 0); dockOn(k);
+      if (was && was !== k) requestAnimationFrame(() => enterIn($(k === "prep" ? "pPrep" : "pOrder"))); /* 발주·FOH·프랩 사이를 옮기면 아래 목록만 차례로 */
+      return;
     }
     go(k); dockOn(k);
   });
@@ -2636,6 +2673,7 @@
     }).join("");
     renderList();
     renderMis();
+    if (enterBoot && M.items.length && !$("v-main").hidden) { enterBoot = false; requestAnimationFrame(() => enterIn($("v-main"))); } /* 앱을 처음 열 때 한 번 */
     try { renderFoh(); } catch (e) {} // FOH 발주 탭이 열려 있으면 같이 (시작 때 아직 준비 전이면 건너뜀)
   }
   // ---------- MIS 자동입력 (폰 → PC) ----------

@@ -1709,3 +1709,11 @@ button.bm-row:active { background: var(--fill); }
 .estfill button:active { transform: scale(0.97); }
 .estfill small { color: var(--muted); font-size: 12px; }
 .stk input.isest { color: var(--muted); font-style: italic; }
+
+/* 12/5 KM 시안 (codexrui 대시보드 애니메이션 참고): 화면을 열 때 카드가 차례로 살짝 떠오름 (45ms 간격, 0.42초) — app.js enterIn */
+.rise { animation: rise 420ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 45ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); filter: blur(3px); } }
+/* 카드를 누르면 살짝 들어감 · PC 마우스를 올리면 살짝 뜸 */
+.tile, .misbar.mistile { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), box-shadow 160ms ease, filter 100ms; }
+@media (hover: hover) and (pointer: fine) { .tile:hover, .misbar.mistile:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0, 0, 0, .10); } }
+@media (prefers-reduced-motion: reduce) { .rise { animation: none; } .tile:hover, .misbar.mistile:hover { transform: none; } }
