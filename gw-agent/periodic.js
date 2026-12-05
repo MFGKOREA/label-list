@@ -153,6 +153,30 @@
   G.closeCfg = closeCfg;
   G.closeDue = closeDue;
   G.closeBundle = closeBundle;
+  // 1.19.0 미리 준비 창 (12/5 KM "발주전송 속도 말도 안 되게" → 켜기): 폰에서 오늘 발주 수량을 넣기 시작하면 시트 misWarm = { at, day }
+  //  → 매장 PC가 MIS 주문등록을 미리 열어 둠(창 열기·GW 로그인 약 12초를 전송 전에 끝냄). 전송이 오면 그 창이 바로 넣음.
+  //  w = misWarm, st = 확장이 둔 warmSt { failAt }, d = 가벼운 상태(misPush·salesPush), o = { tries: 30분 안 GW 로그인 시도 수, ttl, plan }
+  //  안 여는 때: 계획에 kind "warm" off: 1 · 신호가 없거나 10분 넘음 · 다른 날 · 밤(22시~08시) · 전송·매출 요청이 이미 있음 · 30분 안에 미리 열다 실패 · 로그인 시도가 남아 있음(30분 2번 제한을 진짜 전송에 남김)
+  const WARM_TTL = 10 * MIN;
+  function warmDue(now, w, st, d, o) {
+    o = o || {}; st = st || {}; d = d || {};
+    const plan = Array.isArray(o.plan) ? o.plan : [], cfg = plan.find((j) => j && j.kind === "warm");
+    if (cfg && cfg.off === 1) return { go: false, why: "계획에서 꺼짐" };
+    const ttl = (cfg && +cfg.ttlMin > 0 ? +cfg.ttlMin * MIN : 0) || o.ttl || WARM_TTL;
+    if (!w || !w.at) return { go: false, why: "발주 입력 신호 없음" };
+    const k = kst(now), day = k.toISOString().slice(0, 10), hm = k.getUTCHours() * 60 + k.getUTCMinutes();
+    if (w.day && w.day !== day) return { go: false, why: "다른 날 신호" };
+    if (now - w.at > ttl || w.at - now > 2 * MIN) return { go: false, why: "신호가 오래됨" };
+    if (hm < 8 * 60 || hm >= 22 * 60) return { go: false, why: "밤에는 미리 열지 않음" };
+    const mp = d.misPush || {}, sp = d.salesPush || {};
+    if (/^(pending|running)$/.test(mp.status || "") && mp.date === day) return { go: false, why: "전송이 이미 들어옴" };
+    if (/^(pending|running)$/.test(sp.status || "") && now - (sp.at || 0) < 6 * 60 * MIN) return { go: false, why: "매출 요청이 먼저" };
+    if (st.failAt && now - st.failAt < 30 * MIN) return { go: false, why: "30분 안에 미리 열다 못 함" };
+    if (st.usedAt && st.usedAt >= w.at) return { go: false, why: "이 신호로 이미 열었음" };
+    if ((o.tries || 0) > 0) return { go: false, why: "GW 로그인 시도가 남아 있음 (진짜 전송에 남김)" };
+    return { go: true, why: "발주 입력 중", ttl };
+  }
+  G.warmDue = warmDue; G.WARM_TTL = WARM_TTL;
   G.periodJobs = periodJobs;
   G.periodDue = periodDue;
   G.periodBundle = periodBundle;

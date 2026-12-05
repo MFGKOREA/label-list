@@ -20,13 +20,14 @@
  * 가게 키 (잠금): 이 주소는 공개 저장소에 있어서 누구나 부를 수 있음 → 스크립트 속성 APP_KEY를 넣으면
  *   읽기·쓰기 모두 k=가게 키가 맞아야 함 (앱·PC 확장은 처음 한 번 키를 물어보고 그 기기에 저장).
  *   APP_KEY가 없으면 예전처럼 열려 있음 (교체 → 기기마다 키 넣기 → APP_KEY 넣기 순서로 끊김 없이 잠금).
- *   키 없이 되는 것: GET ?api=1&status=1 → 전송 상태만 (misPush·salesPush·misAgent의 시각·상태, 품목·수량 없음)
+ *   키 없이 되는 것: GET ?api=1&status=1 → 전송 상태만 (misPush·salesPush·misAgent의 시각·상태, 품목·수량 없음). 키가 맞으면(&k=) 결과 글도
+ *   GET ?api=1&keys=a,b → 그 키들만 (12/5, 가게 키 필요)
  *   틀린 키는 1초 늦게 답해 마구 넣어 보기를 늦춤. 오류 글에 내부 정보는 안 담음.
  */
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-11-17"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-05"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -204,10 +205,15 @@ function appKey_() { return PropertiesService.getScriptProperties().getProperty(
 function authOk_(k) { const key = appKey_(); return !key || String(k || "") === key; }
 function denied_() { Utilities.sleep(1000); return json_({ ok: false, auth: true, error: "가게 키가 필요해요" }); }
 // 키 없이 보여 주는 전송 상태: 시각·상태·날짜만 (내용 없음). 시트 전체를 읽지 않고 상태 키 3개만 읽어 답이 빠름
-function status_() {
+function status_(full) {
   // 1.17.0 (시즌2 13번): gwDiag = 매장 PC가 스스로 남긴 진단 한 줄(원인 코드·복구 안내). 숫자·사람 이름은 없다
-  const all = readKeys_(["misPush", "salesPush", "misAgent", "gwDiag"]), pick = (o, ks) => { const out = {}; if (o) ks.forEach((k) => { if (o[k] != null) out[k] = o[k]; }); return out; };
-  return { misPush: pick(all.misPush, ["date", "id", "at", "status", "startAt", "doneAt", "by"]), salesPush: pick(all.salesPush, ["id", "at", "status", "startAt", "doneAt"]), misAgent: pick(all.misAgent, ["at", "mode", "grid", "ver"]), gwDiag: pick(all.gwDiag, ["at", "code", "diagMsg", "fixedBy", "ver"]) };
+  // 12/5 KM "발주전송·데이터 불러오기 속도": misWarm = 폰에서 오늘 발주를 넣기 시작한 시각(PC가 MIS 주문등록을 미리 엶, 시각만).
+  //  full(가게 키가 맞거나 잠금 없음)이면 결과 글·진행 글도 줌 → 폰이 결과를 보려고 시트 전체(2.3MB)를 받지 않아도 됨. 키 없이는 예전처럼 시각·상태만
+  const all = readKeys_(["misPush", "salesPush", "misAgent", "gwDiag", "misWarm"]), pick = (o, ks) => { const out = {}; if (o) ks.forEach((k) => { if (o[k] != null) out[k] = o[k]; }); return out; };
+  const mpK = ["date", "id", "at", "status", "startAt", "doneAt", "by"], spK = ["id", "at", "status", "startAt", "doneAt"];
+  if (full) { mpK.push("text", "prog", "progAt", "saved", "total", "adopt", "n", "tm"); spK.push("kind", "from", "to", "src", "text", "prog", "progAt", "parts", "days", "more", "chkBad", "tm"); }
+  const agK = ["at", "mode", "grid", "ver"].concat(full ? ["auto", "job", "step", "stepAt", "stage", "diag", "diagMsg"] : []); // 확장이 적는 지금 단계 (GW 로그인·MIS 여는 중)
+  return { misPush: pick(all.misPush, mpK), salesPush: pick(all.salesPush, spK), misAgent: pick(all.misAgent, agK), gwDiag: pick(all.gwDiag, ["at", "code", "diagMsg", "fixedBy", "ver"]), misWarm: pick(all.misWarm, ["at", "day"]), full: full ? 1 : 0 };
 }
 const ACTIONS_ = { set: 1, append: 1, merge: 1, restore: 1 };
 const KEY_RE_ = /^(?!(__proto__|constructor|prototype|toString|valueOf|hasOwnProperty)$)[\w.\-|:가-힣 ]{1,120}$/; // 시트 키 이름: 글자·숫자·._-|: 공백만, 120자까지
@@ -219,9 +225,14 @@ function json_(obj) {
 function doGet(e) {
   if (!e || !e.parameter || !e.parameter.api) return json_({ ok: true, data: {}, locked: !!appKey_() });
   try {
-    if (e.parameter.status) return json_({ ok: true, status: status_(), ver: ver_(), locked: !!appKey_(), build: BUILD });
+    if (e.parameter.status) return json_({ ok: true, status: status_(authOk_(e.parameter.k)), ver: ver_(), locked: !!appKey_(), build: BUILD });
     if (e.parameter.ver) return json_({ ok: true, ver: ver_() });
     if (!authOk_(e.parameter.k)) return denied_();
+    // 12/5: ?keys=a,b,c → 그 키들만 (시트 전체 2.3MB 대신). part: 1 = 일부만 줌 (옛 서버는 keys를 몰라 전체를 줌 → 받는 쪽은 둘 다 그대로 씀)
+    if (e.parameter.keys) {
+      const ks = [...new Set(String(e.parameter.keys).split(",").map((x) => x.trim()).filter((x) => KEY_RE_.test(x)))].slice(0, 60), v = ver_();
+      return json_({ ok: true, data: readKeys_(ks), ver: v, part: 1 });
+    }
     if (e.parameter.backups) return json_({ ok: true, data: { backups: backupList_() } });
     const v = ver_(), body = readAllJson_();
     return ContentService.createTextOutput('{"ok":true,"data":' + body + ',"ver":' + JSON.stringify(v) + "}").setMimeType(ContentService.MimeType.JSON);

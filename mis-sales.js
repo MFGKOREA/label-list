@@ -43,6 +43,9 @@
   const KEY = (() => { let k = ""; try { k = new URL(document.currentScript.src).searchParams.get("k") || ""; } catch (e) {} try { if (k) localStorage.setItem("orderAppKey", k); else k = localStorage.getItem("orderAppKey") || ""; } catch (e) {} return k; })();
   const withKey = (u) => u + (KEY ? "&k=" + encodeURIComponent(KEY) : "");
   const get = async () => (await (await fetch(withKey(API + "?api=1&t=" + Date.now()))).json()).data || {};
+  // 12/5 KM "데이터 불러오기 속도": 필요한 칸만 읽음(?keys=). 시트 전체(2.3MB)를 한 일에 서너 번 받던 것을 줄임. 옛 서버는 keys를 몰라 전체를 줌 → 그대로 씀
+  const getK = async (keys) => (await (await fetch(withKey(API + "?api=1&keys=" + encodeURIComponent([].concat(keys).join(",")) + "&t=" + Date.now()))).json()).data || {};
+  const dayKeys = (pre, from, to, n) => { const out = []; for (let x = from; x && to && x <= to && out.length < (n || 62); ) { out.push(pre + x); const t = new Date(x + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); x = t.toISOString().slice(0, 10); } return out; };
   // 시트 쓰기: 응답(ok)을 확인하고, 안 되면 두 번 더 (예전엔 실패해도 모르고 "저장"으로 셌음)
   const call = async (body) => {
     let err;
@@ -66,11 +69,11 @@
   };
 
   let job;
-  try { job = (await get()).salesPush; } catch (e) { window.__misSalesBusy = false; return; }
+  try { job = (await getK("salesPush")).salesPush; } catch (e) { window.__misSalesBusy = false; return; }
   if (!job || job.status !== "pending") { window.__misSalesBusy = false; return; }
   try { await merge("salesPush", { status: "running", startAt: Date.now(), by: ME }); } catch (e) { window.__misSalesBusy = false; return; }
   await sleep(1000);
-  try { const q = (await get()).salesPush || {}; if (q.by !== ME || q.id !== job.id) { window.__misSalesBusy = false; return; } } catch (e) { window.__misSalesBusy = false; return; }
+  try { const q = (await getK("salesPush")).salesPush || {}; if (q.by !== ME || q.id !== job.id) { window.__misSalesBusy = false; return; } } catch (e) { window.__misSalesBusy = false; return; }
 
   // 쓸 수 있는 시간: 요청한 지 얼마 안 됐으면(=PC가 바로 받음) 요청 시각부터 total(11분)까지, 오래된 요청(PC가 꺼져 있다 켜짐)이면 GW 로그인에 90초 썼다고 봄
   const sinceReq = Date.now() - (job.at || Date.now()), spent = sinceReq >= 0 && sinceReq < T.total ? sinceReq : 90e3;
@@ -246,7 +249,7 @@
     //  1.11.0: 같은 값을 시트 nowSales = { at, day, gross } 에도 둠 → 폰·피클·대시보드가 매출현황 화면을 다시 열지 않고 오늘 Gross를 바로 읽음 (학습엔 안 씀)
     if (job.kind === "now") { const v = got[job.to] || 0; await set("nowSales", { at: Date.now(), day: job.to, gross: v, by: "gw-agent" }).catch(() => {}); return finish(true, `${job.to.slice(5).replace("-", "/")} 지금까지 Gross ${v.toLocaleString("ko-KR")}원 (${new Date().toTimeString().slice(0, 5)} 조회 · 학습엔 안 씀)`, { now: v, nowAt: Date.now() }); }
     // 말이 안 되는 값이면 안 씀: 하루 Gross가 10만 원 미만·1억 초과, 또는 기존 값의 1/3~3배 밖
-    const all0 = (await get()) || {}, fc0 = all0.forecast || {}; // 1.18.0: 시트 전체를 한 번만 읽어 아래 마감 수집 대조에도 씀
+    const all0 = (await getK(["forecast", "closeDay", "closeChk"])) || {}, fc0 = all0.forecast || {}; // 1.18.0: 한 번만 읽어 아래 마감 수집 대조에도 씀 · 12/5: 그 칸들만
     const odd = Object.entries(got).filter(([dt, v]) => { const old = num((fc0[dt] || {}).act); return v < 1e5 || v > 1e8 || (old > 0 && (v / old > 3 || v / old < 1 / 3)); });
     if (odd.length) return finish(false, `값이 이상해서 안 넣었어요 (${odd.map(([dt, v]) => `${dt.slice(5)} ${Math.round(v / 1e4).toLocaleString("ko-KR")}만`).join(", ")}) · 칸 "${title(grossCol)}"가 맞는지 확인`);
     if (SUM_BLOCK && chk && !chk.ok) return finish(false, `합계가 달라서 안 넣었어요 (표 합계 ${Math.round(chk.table / 1e4).toLocaleString("ko-KR")}만 · 읽은 날 합 ${Math.round(chk.rows / 1e4).toLocaleString("ko-KR")}만) · MIS 화면 확인`, { chk }, true);
@@ -336,7 +339,7 @@
       const badMenuDay = (v, day) => !!(v && !(v.h && v.h.q === "002") && (v.h ? v.h.menu === "소분류" && (v.h.cols || []).some((c) => /메뉴\s*명/.test(String(c))) : day >= "2026-11-16")); // 11/16은 머리글 기록 전에 받음
       const today = !!job.today;
       const keyOf = (day) => (today ? "menuNow" : "menuDay." + day);
-      const have = await get();
+      const have = today || job.force ? {} : await getK(dayKeys("menuDay.", job.from, job.to)); // 12/5: 그 날들 칸만 (오늘 중간값·force는 안 봄)
       const days = [];
       if (today) days.push(job.to || new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10));
       else for (let x = job.from; x <= job.to; ) { if (job.force || (job.redo || []).includes(x) || !have[keyOf(x)] || badMenuDay(have[keyOf(x)], x)) days.push(x); const t = new Date(x + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); x = t.toISOString().slice(0, 10); }
@@ -588,7 +591,7 @@
       const okCurve = (c) => c && c.cum.length === ENDS.length && c.cum.every((v, i) => v >= 0 && v <= 1 && (i === 0 || v >= c.cum[i - 1] - 1e-9)) && c.cum[c.cum.length - 1] === 1;
       if (!okCurve(cur.wd)) return finish(false, "시간대별 곡선이 이상해서 안 바꿨어요 (평일)");
       step = "저장";
-      const prev = (await get()).hourShare || {};
+      const prev = (await getK("hourShare")).hourShare || {};
       const next = { ...prev, from: lo, to: hi, note: prev.note || "시간대별 매출(Gross) 누적 비율. ends[k]시까지의 누적 비율 cum[k]. wd=월~금, sat, sun", src: "GW Agent 시간대별 조회", at: Date.now() };
       ["wd","sat","sun"].forEach((k) => { if (okCurve(cur[k])) next[k] = cur[k]; });
       await set("hourShare", next);
@@ -1155,7 +1158,7 @@
       // 11/26 KM: O면 O · △면 왜 △인지 확인(△ 칸을 눌러 상세를 읽음) · X면 한글표시사항 앱(수원)에 "X" 알림
       const norm = (v) => (/^[○◯Oo]$/.test(v) ? "O" : /^[Δ△]$/.test(v) ? "△" : /^[XxＸ×]$/.test(v) ? "X" : "");
       const SEC = /FOH|BOH/i, mine = (r, g) => { const st = g.cs.filter((c) => /매장|점포/.test(title(c))).map((c) => txt(r[c.field])); return !st.length || st.some((v) => /수원|1345090/.test(v)) || !st.some((v) => v); };
-      const kvAll = (await get().catch(() => ({}))) || {}, LC = kvAll.lineCheckCfg || {}, lcSecs = LC.secs || {};
+      const kvAll = (await getK("lineCheckCfg").catch(() => ({}))) || {}, LC = kvAll.lineCheckCfg || {}, lcSecs = LC.secs || {};
       /* 11/28 KM "라인체크 알림에 조건·기능 더": 시트 lineCheckCfg = { on, time, lunch, secs, x, kinds: { chk, inp, pic }, min, names, skip, qp, okNote, skipSun }
          단계: 오늘이고 마지막 확인 시각(time) 전이면 '런치'(런치 칸만 · 사진은 안 따짐), 그 뒤·지난 날은 '마지막'(런치+디너+사진). 요청에 phase가 있으면 그대로 */
       const kstN = new Date(Date.now() + 9 * 3600e3), hmN = String(kstN.getUTCHours()).padStart(2, "0") + ":" + String(kstN.getUTCMinutes()).padStart(2, "0");
@@ -1314,7 +1317,7 @@
       const to = today ? job.to || new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) : job.to;
       const from = today ? to : job.from || (() => { const t = new Date(to + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - 27); return t.toISOString().slice(0, 10); })();
       const keyOf = (day) => (today ? "setNow" : "setDay." + day); // setDay.*는 완결된 하루만
-      const have = await get();
+      const have = today || job.force ? {} : await getK(dayKeys("setDay.", from, to, 31)); // 12/5: 그 날들 칸만
       // 첫 판(11/15 15:2x)이 treegrid 줄을 못 읽고 28일을 빈 기록 { at, rows: [] }로 남겼음 → tot 칸이 없는 예전 기록은 다시 읽음
       const fresh = (v) => v && typeof v === "object" && "tot" in v;
       const days = []; for (let x = from; x <= to && days.length < 31; ) { if (job.force || (job.redo || []).includes(x) || !fresh(have[keyOf(x)])) days.push(x); const t = new Date(x + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + 1); x = t.toISOString().slice(0, 10); }
@@ -1406,7 +1409,7 @@
   // 11/26 KM 라인체크 · 11/28 알림 설정 화면(시트 lineCheckCfg = { time, secs, skipSun }): 당일 되풀이(12·16·20시) 중 고른 시각 뒤에 도는 때마다 덧붙여 조회. 기본 20:00 · 런치 먼저 확인(lunch)을 켜면 그 시각부터도 · 일요일 쉬기는 켰을 때만
   //  12/3: 확장이 내는 되풀이 요청(periodic.js periodBundle)의 now 본체에는 today 표시가 없고 src "pc-hour"만 있음 → 예전 조건(base.today)으로는 상시 수집을 켜도 한 번도 안 덧붙었음 (시험: order-src/test/gw/e2e-today.mjs A)
   if (k0 === "now" && (base.today || base.src === "pc-hour")) {
-    const t = new Date(Date.now() + 9 * 3600e3), c = ((await get().catch(() => ({}))) || {}).lineCheckCfg || {};
+    const t = new Date(Date.now() + 9 * 3600e3), c = ((await getK("lineCheckCfg").catch(() => ({}))) || {}).lineCheckCfg || {};
     const tm = /^\d\d:\d\d$/.test(c.time || "") ? c.time : "20:00", hm = String(t.getUTCHours()).padStart(2, "0") + ":" + String(t.getUTCMinutes()).padStart(2, "0");
     const lu = /^\d\d:\d\d$/.test(c.lunch || "") ? c.lunch : "";
     if (!(c.skipSun === 1 && t.getUTCDay() === 0) && (hm >= tm || (lu && hm >= lu))) queue.push(["linecheck", { to: t.toISOString().slice(0, 10) }]);
@@ -1426,7 +1429,7 @@
       done[kind] = r;
       // 이 종류의 결과를 바로 적음 (다른 종류가 이어지더라도 폰에는 먼저 ✓가 보이게)
       const d1 = await merge("salesPush", { parts: { [kind]: { status: r.ok ? "done" : "error", doneAt: Date.now(), text: r.text, ...r.extra } }, cur: null, prog: null }).catch(() => null);
-      const q = (d1 && d1.salesPush) || (await get().catch(() => ({}))).salesPush || {};
+      const q = (d1 && d1.salesPush) || (await getK("salesPush").catch(() => ({}))).salesPush || {};
       if (q.id !== base.id) { replaced = true; break; }
       Object.keys(q.also || {}).forEach((k) => { if (RUN[k] && k !== "now" && !done[k] && !queue.some(([x]) => x === k) && q.also[k] && (!needRange(k) || (q.also[k].from && q.also[k].to))) queue.push([k, q.also[k]]); });
       // 1.18.0: 밤 값과 확정 Gross가 다른 날이 있으면 그날 메뉴 판매·Set판매현황도 이 창에서 다시 읽음 (이미 줄 선 같은 종류가 있으면 그 범위에 그날을 넣음)

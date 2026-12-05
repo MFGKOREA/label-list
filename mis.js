@@ -57,8 +57,11 @@ const fill = async (auto) => {
   // 앱 데이터
   let db;
   try {
-    const load = async () => (await fetch(API + "?api=1&t=" + Date.now() + (KEY ? "&k=" + encodeURIComponent(KEY) : ""))).json();
-    let j = await load();
+    // 12/5 속도: 필요한 칸만(keys=, 옛 서버는 전체를 줌) · 자동 대기가 확인을 기다리는 동안 미리 받아 둔 것(__misDb, 20초 안)이 있으면 그대로 씀
+    const KEYS = ["input." + TODAY, "master.foh", "master.order", "misKnown"].join(",");
+    const load = async () => (await fetch(API + "?api=1&keys=" + encodeURIComponent(KEYS) + "&t=" + Date.now() + (KEY ? "&k=" + encodeURIComponent(KEY) : ""))).json();
+    const pre = window.__misDb; window.__misDb = null;
+    let j = pre && pre.j && pre.j.ok && Date.now() - pre.at < 20e3 ? pre.j : await load();
     // 시트가 잠겨 있는데 키가 없거나 틀리면: 북마크(사람)일 땐 한 번 물어보고 저장, 자동일 땐 알림
     if (!j.ok && j.auth) { if (auto) return stop("가게 키가 필요해요 (확장 창에서 입력)"); const v = prompt("발주앱 가게 키를 입력해 주세요 (이 PC에 저장돼요)"); if (!v) return null; KEY = v.trim(); try { localStorage.setItem("orderAppKey", KEY); } catch (e) {} j = await load(); }
     if (!j.ok) return stop(j.auth ? "가게 키가 맞지 않아요" : "발주앱 데이터를 못 불러왔어요.");

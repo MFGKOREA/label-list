@@ -137,3 +137,24 @@ Forecast 탭 [메뉴 판매 불러오기] → salesPush {kind: "menu", 최근 4�
   새 `e2e-close-ext.mjs` 13(확장을 실제로 올려: 상시 수집 꺼짐에서도 요청 · 받으면 그날 끝 · 못 받으면 5분 뒤 · 계획에서 끄면 안 함 · 버전 진단 · 자동입력 끄면 안 함).
   예전 확장(1.17.11)의 auto.js로 실제 계획을 돌려도 close 항목을 집지 않음(`auto.test.mjs --ext`).
 - KM이 매장 PC에서 할 일: `gw-agent.zip`을 예전 gw-agent 폴더에 덮어쓰기 → chrome://extensions → GW Agent [새로고침] → **1.18.0** 확인. 팝업에 "마감 수집: 밤 21:10에 한 번" 줄이 보이면 됨.
+
+## 12/5 속도 (확장 1.19.0, KM "발주전송 및 데이터 불러오기 속도 진짜 말도 안 되게")
+- 잰 것(12/5 시트 사본 misPush·salesPush 시각, 읽기만): GW 전송 12/4 14:29 — PC가 집기까지 14.0초 · 넣고 저장 17.8초 · 합 32초.
+  메뉴 판매 12/4(피클 요청) — 집기 14.9초 · 조회 29.8초 · 마무리 3.3초 · 합 48초. 시트(Apps Script) 전체 읽기(2.3MB) 1.8~3.1초 · 상태만 1.2~2.2초(이 세션에서 잼).
+  가장 큰 몫은 **일마다 새 창**: GW 로그인 → 경영정보 → MIS까지 약 14초. 그다음이 시트 왕복(전체 읽기를 여러 번)과 폰이 결과를 보려고 2.3MB를 다시 받는 것.
+- 한 것:
+  1. **미리 준비 창**(KM 고름 "켜기"): 폰에서 오늘 발주 수량을 바꾸면 앱이 `misWarm {at, day}`를 적음(4분에 한 번까지, 08~22시, 전송이 이미 돌면 안 적음).
+     확장(`periodic.js warmDue`, `bg.js warmTick`)이 신호를 보면 MIS 주문등록을 미리 열어 둠. [GW 전송]이 오면 새 창 없이 그 창이 받음(id를 바꾸고 자동 대기를 바로 깨움 `__misKick`).
+     전송 없이 10분(계획 `warm.ttlMin`)이면 닫음 · 매출 요청이 오면 닫고 매출부터 · 30분 안에 미리 열다 실패했으면 안 엶 · GW 로그인 시도가 남아 있으면 안 엶(진짜 전송 몫).
+     끄기: `gw-plan.json`의 `warm` 항목에 `"off": 1` — 확장이 열기 전에 한 시간에 한 번 계획을 새로 봄(상시 수집이 꺼져 있어도 닿음). 1.6.2에서 뺀 상시 대기 창과 달리 입력 중일 때만 열고 시간이 정해져 있음.
+  2. **시트 왕복 줄이기**: Code.gs `?api=1&keys=a,b`(그 칸만, 예전 서버는 전체를 줘서 그대로 됨). `mis-agent.js`는 집기·자료 받기·화면 준비를 겹쳐 하고(받은 자료를 `mis.js`가 다시 안 읽음),
+     끝 기록(misPush done)을 먼저 보내고 misKnown은 뒤에. `mis-sales.js`는 전체 읽기 대신 필요한 칸만(salesPush·forecast·closeDay·closeChk·menuDay/setDay 그 기간·hourShare·lineCheckCfg).
+  3. **폰 결과 바로**: 새 서버 `status=1`이 글(text·prog·tm)과 확장 단계까지 줌(열쇠가 맞거나 APP_KEY가 없을 때만, 아니면 시각·상태만). 폰은 1초마다 상태만 보고, 끝났을 때만 전체를 한 번 받음.
+  4. **단계 시각 기록**: `misPush.tm`(폰 누른 뒤 초: pick·claim·data·fill·done), `misAgent.tm`(창 연 뒤 초: gw·open·mis·start·run·end, warm 1 = 미리 연 창, adopt = 누른 뒤 받기까지, prep = 미리 열어 둔 시간). 다음 실제 전송부터 어디가 느린지 숫자로 봄.
+- 시험(가짜 GW·MIS·시트, 진짜 서버로는 안 나감): 새 `e2e-warm.mjs` 22 · 새 `e2e-warmping.mjs` 7(폰: 발주 수량을 바꿀 때만 신호 · 4분에 한 번 · 전송 중이면 안 적음 · status=1에 보임) — 신호 → 11.1초에 주문등록 준비 · 전송 → 받기 0.9초 · 저장까지 6.2초(3/3) · 새 창 안 엶 · tm 남음 ·
+  같은 신호로 다시 안 엶 · 30초 계획이면 32초에 닫음 · off:1이면 안 엶 · 매출 요청이 오면 닫고 매출 창. `periodic.test.mjs` W1~W15 · `auto.test.mjs` Z1·Z2w · `codegs.mjs`(상태 전체·keys=·열쇠).
+  가짜 서버 숫자라 실제 GW·MIS 시간은 다음 전송의 tm으로 확인.
+- 기대(실제는 tm으로 확인): 집기 약 14초 → 1~3초(미리 연 창이 있을 때), 넣기 약 18초 → 약 13초, 폰 결과 2~4초 빨리.
+- KM이 할 일: ① `apps-script/order/Code.gs`를 Apps Script에 붙여 넣고 새 버전 배포(`docs/order-setup.md`) → `?api=1&status=1`에서 build "2026-12-05" 확인
+  ② `gw-agent.zip`을 gw-agent 폴더에 덮어쓰기 → chrome://extensions → GW Agent [새로고침] → **1.19.0**. 팝업에 "미리 준비 창" 줄.
+  Code.gs를 안 바꾸면 확장은 미리 준비 신호를 못 봄(상태에 misWarm이 없음) — 나머지는 예전처럼 됨.

@@ -2434,18 +2434,29 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   // 재고·발주·프랩 입력은 계산 모델을 통째로 다시 만들지 않고 채점만 다시 (입력할 때마다 느려지지 않게)
   function light(key) {
     if (/^soldout\./.test(key)) return; // 품절 기록(11/15)은 계산에 안 씀
-    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog)$/.test(key)) return; /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
+    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm)$/.test(key)) return; /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
     if (/^(prepOnhand\.|prepLog$)/.test(key)) { if (cache) cache.plan = null; return; }
     if (/^(inv\.|lineCheckCfg$|invCfg$|misKnown$)/.test(key)) return; // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
     if (/^(input\.|onhand$)/.test(key) && cache) { if (!cache.scoresStale) { cache.scoresStale = true; queueMicrotask(() => model()); } return; } /* 12/3 렉: 재고 한 칸 저장에 input·onhand 두 번 채점하던 것을 한 번으로 (다음 model() 때, 늦어도 이 일이 끝난 바로 뒤) */
     invalidate();
   }
+  // 12/5 KM "발주전송 속도 말도 안 되게" (미리 준비 창 켬): 오늘 발주 수량을 넣으면 시트 misWarm = 지금 시각 → 매장 PC(확장 1.19.0)가 MIS 주문등록을 미리 열어 둠
+  //  → [GW 전송]을 누르면 PC가 창을 열고 GW 로그인하는 시간(약 12초) 없이 바로 넣음. 4분에 한 번만(계속 넣는 동안 창이 열린 채로) · 08~22시 · 전송이 도는 중이면 안 씀. 시각만 적음(품목·수량 없음)
+  let warmSent = 0;
+  const ordSig = (r) => String((r || {}).o == null ? "" : (r || {}).o);
+  function misWarmPing() {
+    const now = Date.now(), d = new Date(), h = d.getHours() + d.getMinutes() / 60, mp = db.misPush || {};
+    if (!API || now - warmSent < 4 * 60e3 || h < 8 || h >= 22) return;
+    if (mp.date === TODAY && /pending|running/.test(mp.status || "")) return;
+    warmSent = now; setKey("misWarm", { at: now, day: TODAY });
+  }
   function setKey(key, value) {
+    if (key === "input." + TODAY && value) { const a = db[key] || {}; if (Object.keys(value).some((k) => ordSig(a[k]) !== ordSig(value[k])) || Object.keys(a).some((k) => !(k in value) && ordSig(a[k]))) setTimeout(misWarmPing, 0); }
     if (/^input\./.test(key)) { const a = db[key] || {}, b = value || {}, ch = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => rowSig(a[k]) !== rowSig(b[k])); imDrop(ch); markDirty(ch); } // 바뀐 품목만 다시 계산
     else if (/^(onhand$|prepOnhand\.|prepLog$)/.test(key)) { imDrop(true); if (key === "onhand") markDirty(true); }
     if (value === null) delete db[key]; else db[key] = value;
     lsSave(); light(key);
-    if (key !== "learnlog" && key !== "learnsnap" && !/^soldout\./.test(key)) { clearTimeout(trackT); trackT = setTimeout(() => learnTrack(), 1500); }
+    if (key !== "learnlog" && key !== "learnsnap" && key !== "misWarm" && !/^soldout\./.test(key)) { clearTimeout(trackT); trackT = setTimeout(() => learnTrack(), 1500); }
     if (API) { if (!(key in pend.base) && isObj(syncBase[key])) pend.base[key] = clone(syncBase[key]); pend.set[key] = 1; savePend(); send(key); }
     if (key === "input." + TODAY || key === "misPush") setTimeout(renderMis, 0);
     if (key === "salesPush") setTimeout(renderSales, 0);
@@ -5090,6 +5101,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         if (!(await misGapConfirm(now))) return;
         if (!(await misConfirm(now))) return;
         lbPress.mis = Date.now(); renderMis(); // 누른 즉시 막대·버튼 잠금 (시트에 적히기까지 1~2초)
+        { const ik = "input." + TODAY; for (let i = 0; i < 25 && (inflight[ik] || pend.set[ik]); i++) await new Promise((r) => setTimeout(r, 200)); } // 12/5: PC가 전송을 받자마자 발주 칸을 읽음 → 마지막 수량 저장이 시트에 닿은 뒤에 적음 (최대 5초)
         setKey("misPush", { date: TODAY, id: Date.now(), at: Date.now(), status: "pending", n: now.length });
         misFastUntil = Date.now() + 8 * 60e3; // 11/17: 단계 글을 끝까지 보이게 (결과가 나오면 바로 멈춤)
         toast(agOn ? "GW 전송했어요 · 1분 안에 결과가 떠요" : "보냈어요 · PC에서 자동 대기를 켜면 바로 넣어요");
@@ -8150,7 +8162,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   // 지금 보이는 화면을 새 데이터로 다시 그림 (입력 중인 칸이 있으면 그 화면은 건드리지 않음)
   function refreshVisible(soft) {
     // soft(10초 확인): 바뀐 키가 모두 가벼운 것(재고·발주 입력, 재고 기록, 학습 기록·PC 신호 등)이면 계산 전체를 다시 하지 않고 그 키만 반영
-    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$)/;
+    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$)/;
     if (soft === true && Array.isArray(pullKeys) && pullKeys.every((k) => LIGHT.test(k))) { if (pullKeys.some((k) => /^(input\.|onhand$|prepOnhand\.|prepLog$)/.test(k))) { imDrop(true); markDirty(true); } pullKeys.forEach((k) => light(k)); } else invalidate();
     pullKeys = null;
     const typing = (id) => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $(id).contains(a); };
@@ -8170,6 +8182,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   let polling = false, lastFull = 0, noVer = false;
   setInterval(async () => {
     if (document.hidden || polling || !API) return;
+    if (fullSt && Date.now() < misFastUntil) return; // 12/5: 전송·불러오기 중엔 아래 1초 확인이 결과까지 봄 (전체를 10초마다 받지 않음)
     polling = true;
     try {
       let need = Date.now() - lastFull > 30000 || Date.now() < misFastUntil;
@@ -8177,9 +8190,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(true); }
     } finally { polling = false; }
   }, 10000);
-  // GW 전송·Gross 불러오기를 누른 뒤 3분 동안은 2초마다 전송 상태만 가볍게 확인 → 바뀌었을 때만 전체를 받음. 결과가 나오면 바로 멈춤
+  // GW 전송·Gross 불러오기를 누른 뒤 3분 동안은 1초마다(앞 확인이 끝나면 바로) 전송 상태만 가볍게 확인 → 바뀌었을 때만 전체를 받음. 결과가 나오면 바로 멈춤
   //  옛 Apps Script(status 모름)면 3초마다 전체
-  let fastSig = "", noStatus = false;
+  //  12/5 서버(BUILD 2026-12-05)는 status에 결과 글·단계 글·PC 단계까지 줌(full) → 시트 전체(2.3MB)를 받지 않고 바로 그림. 끝났을 때만 전체를 한 번(MIS 값 옮김·매출이 계산에 들어가게)
+  let fastSig = "", noStatus = false, fullSt = false;
+  const fin = (x) => !!x && /done|error/.test(x.status || "");
   setInterval(async () => {
     if (Date.now() > misFastUntil || document.hidden || polling || !API) return;
     if (noStatus && Date.now() - lastFull < 3000) return;
@@ -8187,14 +8202,28 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     try {
       let need = true;
       if (!noStatus) try {
-        const j = await (await fetch(API + "?api=1&status=1&t=" + Date.now())).json();
-        if (j && j.status) { const mp = j.status.misPush || {}, sig = JSON.stringify([mp, j.status.salesPush, /pending|running/.test(mp.status || "") ? j.ver : 0]); need = sig !== fastSig; fastSig = sig; } else noStatus = true; /* 11/17: GW 전송 중엔 시트 버전(ver)도 봄 → PC가 적는 단계 글(misPush.prog)이 2초 안에 보이게 */
+        const j = await (await fetch(withKey(API + "?api=1&status=1&t=" + Date.now()))).json();
+        if (j && j.status && j.status.full) {
+          const st = j.status, mp = st.misPush || {}, sp = st.salesPush || {}, sig = JSON.stringify([mp, sp, st.misAgent]);
+          need = false;
+          if (sig !== fastSig) {
+            fastSig = sig;
+            const was = [db.misPush, db.salesPush];
+            fullSt = true;
+            // 방금 누른 요청(이 폰에 먼저 적힘)이 시트에 닿기 전 옛 요청이 오면 덮지 않음 (id = 누른 시각)
+            if (mp.id != null && !(db.misPush && +db.misPush.id > +mp.id)) db.misPush = db.misPush && db.misPush.id === mp.id ? { ...db.misPush, ...mp } : mp;
+            if (sp.id != null && !(db.salesPush && +db.salesPush.id > +sp.id)) db.salesPush = db.salesPush && db.salesPush.id === sp.id ? { ...db.salesPush, ...sp } : sp;
+            if (st.misAgent && st.misAgent.at) db.misAgent = { ...(db.misAgent || {}), ...st.misAgent };
+            renderMis(); if (!$("v-forecast").hidden) renderSales();
+            need = (fin(mp) && !(fin(was[0]) && was[0].doneAt === mp.doneAt)) || (fin(sp) && !(fin(was[1]) && was[1].doneAt === sp.doneAt)); // 방금 끝남 → 전체를 한 번
+          }
+        } else if (j && j.status) { const mp = j.status.misPush || {}, sig = JSON.stringify([mp, j.status.salesPush, /pending|running/.test(mp.status || "") ? j.ver : 0]); need = sig !== fastSig; fastSig = sig; } else noStatus = true; /* 11/17: GW 전송 중엔 시트 버전(ver)도 봄 → PC가 적는 단계 글(misPush.prog)이 2초 안에 보이게 */
       } catch {}
       if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(true); }
       const busy = (x) => x && /pending|running/.test(x.status);
       if (!busy(db.misPush) && !busy(db.salesPush)) misFastUntil = 0;
     } finally { polling = false; }
-  }, 2000);
+  }, 1000);
   // 앱 상태를 한 번에 (11/16 "상태 머신 헌터", 에이전트·시험용): 화면 글자를 긁지 않고 상태 낱말로 읽음. 낱말 뜻은 order-src/STATES.md
   function appState() {
     const ag = db.misAgent || {}, rk = preMode ? [] : risk86(model(), todayInput()), hl = gwHealth();

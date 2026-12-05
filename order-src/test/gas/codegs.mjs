@@ -25,6 +25,17 @@ ok(g.get({ api: "1", status: "1" }).status.misPush.status === "done", "status �
 ok(g.get({ api: "1", ver: "1" }).ver === full3.ver, "ver 정상");
 g.post({ action: "set", key: "gone", value: 1 }); g.post({ action: "set", key: "gone", value: null });
 ok(!("gone" in g.get({ api: "1" }).data), "null 저장 = 지움");
+// 12/5 속도: status에 결과 글(잠금 없거나 키 맞을 때) · misWarm · ?keys= 일부 읽기
+g.post({ action: "set", key: "misPush", value: { date: "2026-10-26", id: 2, status: "done", text: "✓ 모두 저장됐어요", saved: 3, total: 3, tm: { pick: 1 } } });
+g.post({ action: "set", key: "misWarm", value: { at: 5, day: "2026-10-26" } });
+g.post({ action: "set", key: "misAgent", value: { at: 7, mode: "ondemand", ver: "1.19.0", job: "order", step: "GW 로그인", stepAt: 6 } });
+let st = g.get({ api: "1", status: "1" }).status;
+ok(st.misPush.text === "✓ 모두 저장됐어요" && st.misPush.saved === 3 && st.misPush.tm.pick === 1 && st.misWarm.at === 5 && st.full === 1 && st.misAgent.step === "GW 로그인" && st.misAgent.stepAt === 6, "status: 잠금 없으면 결과 글·단계 시각·misWarm도");
+const nR = g.stats.readAll, part = g.get({ api: "1", keys: "misPush,input.2026-10-26,없는키,__proto__" });
+ok(part.ok && part.part === 1 && Object.keys(part.data).sort().join() === "input.2026-10-26,misPush" && part.data.misPush.id === 2 && part.ver === g.props.VER && g.stats.readAll === nR, "keys= 그 키만 (없는 키·이상한 이름은 뺌, 전체 안 읽음)");
 // 키 잠금
 g.props.APP_KEY = "K"; ok(g.get({ api: "1" }).auth === true && g.get({ api: "1", k: "K" }).ok && g.post({ action: "set", key: "x", value: 1 }).auth, "가게 키 잠금 그대로");
+st = g.get({ api: "1", status: "1" }).status;
+ok(!("text" in st.misPush) && !("step" in st.misAgent) && st.misPush.status === "done" && st.full === 0 && g.get({ api: "1", status: "1", k: "K" }).status.misPush.text === "✓ 모두 저장됐어요", "잠금: 키 없이는 status에 결과 글 없음 · 키 맞으면 있음");
+ok(g.get({ api: "1", keys: "misPush" }).auth === true && g.get({ api: "1", keys: "misPush", k: "K" }).part === 1, "잠금: keys=도 키 필요");
 console.log("readAll calls:", g.stats.readAll - n0);

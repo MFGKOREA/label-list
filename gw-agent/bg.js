@@ -132,7 +132,35 @@ async function endJob(reason) {
   await sweep();
   await log(reason);
   const { auto } = await get("auto");
-  post("misAgent", { at: Date.now(), mode: "ondemand", ver: VER, auto: auto === false ? 0 : 1, diag: DIAG.code, diagMsg: DIAG.msg });
+  // 1.19.0: 이 창이 단계마다 걸린 시각(창 연 뒤 몇 초: gw·open·mis·start·run, warm = 미리 연 창이었음) → 속도를 단계별로 봄
+  const tm = job && job.tm ? { ...job.tm, end: Math.round((Date.now() - job.openedAt) / 100) / 10, kind: job.kind, id: job.id, warm: job.warmUsed ? 1 : 0, why: String(reason || "").slice(0, 40) } : undefined;
+  post("misAgent", { at: Date.now(), mode: "ondemand", ver: VER, auto: auto === false ? 0 : 1, diag: DIAG.code, diagMsg: DIAG.msg, ...(tm ? { tm } : {}) });
+}
+// 1.19.0 미리 준비 창: 미리 연 MIS 주문등록 창의 자동 대기(mis-agent.js)를 바로 깨움 (스스로는 20초마다만 확인)
+async function kick(tabId) {
+  if (tabId == null) return false;
+  const r = await within(chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func: () => { if (typeof window.__misKick === "function") { window.__misKick(); return 1; } return 0; } })
+    .then((x) => (x || []).some((f) => f && f.result === 1), () => false), 2500, false);
+  return r;
+}
+async function warmTick(now, d) {
+  let { warmSt = {}, tries = [], planCache } = await get(["warmSt", "tries", "planCache"]);
+  const due = () => warmDue(now, d.misWarm, warmSt, d, { tries: (tries || []).filter((t) => now - t < 30 * 60e3).length, plan: Array.isArray(planCache) ? planCache : [] });
+  let r = due();
+  if (!r.go && r.why !== "계획에서 꺼짐") return false;
+  if (!(now - (warmSt.planAt || 0) < 60 * 60e3)) { // 계획(끄기·시간)은 열기 전에 한 시간에 한 번 새로 봄: 상시 수집이 꺼져 있어도 gw-plan.json의 off:1이 한 시간 안에 닿게
+    warmSt = { ...warmSt, planAt: now };
+    try { const p = await netGet(PLAN_URL + "?t=" + now, 8e3); if (Array.isArray(p)) { planCache = p; await put({ planCache: p }); } } catch (e) {}
+    r = due();
+    if (!r.go) { await put({ warmSt: { ...warmSt, msg: "미리 열지 않음: " + r.why } }); return false; }
+  }
+  if (!r.go) return false;
+  const w = d.misWarm;
+  await put({ warmSt: { ...warmSt, usedAt: w.at, at: now, msg: "발주 입력 중 → MIS 주문등록 미리 엶" } });
+  try { await openJob("order", "w" + w.at, "발주 입력 중 → MIS 주문등록 미리 열기"); }
+  catch (e) { await put({ warmSt: { ...warmSt, usedAt: w.at, at: now, failAt: now, msg: "미리 열기 못 함: 창을 못 엶" } }); return true; }
+  await mutJob((j) => { j.warm = { at: w.at, last: w.at, ttl: r.ttl }; });
+  return true;
 }
 // 안 되면 바로 폰에 알림: misPush(또는 salesPush)를 error로 올리고 창 닫음. 그새 입력이 시작됐으면 그대로 둠. 시트에 못 닿으면 다음 확인 때 다시
 async function fail(job, why) {
@@ -148,6 +176,7 @@ async function fail(job, why) {
     const sp = d.salesPush || {};
     if ("s" + sp.id === job.id && /pending|running/.test(sp.status)) await postMerge("salesPush", { status: "error", doneAt: now, text: `PC가 ${sec}초 만에 멈춤 · 멈춘 곳: ${why}`, cur: null, prog: null });
   }
+  if (job.warm) { const { warmSt = {} } = await get("warmSt"); await put({ warmSt: { ...warmSt, failAt: now, msg: "미리 열기 못 함: " + String(why).slice(0, 60) } }); }
   return endJob(`안 됨 (${why}) → 창 닫음`);
 }
 
@@ -357,6 +386,7 @@ async function tickOnce(why) {
     if (!alive.length && !extra.length) closed = job;
     else if (alive.length !== job.tabs.length || extra.length !== (job.extra || []).length) job = (await mutJob(async (j) => { const keep = async (ids) => { const out = []; for (const id of ids) if (await chrome.tabs.get(id).catch(() => null)) out.push(id); return out; }; j.tabs = await keep(j.tabs); j.extra = await keep(j.extra); })) || job;
   }
+  if (job && job.stage && !(job.tm && job.stage in job.tm)) job = (await mutJob((j) => { j.tm = j.tm || {}; if (!(j.stage in j.tm)) j.tm[j.stage] = Math.round(((j.stageAt || now) - j.openedAt) / 100) / 10; })) || job; // 1.19.0: 단계에 들어온 시각
   let d;
   try { d = await readStatus(); } catch (e) { return; } // 인터넷 끊김: 다음에
   const p = d.misPush || {}, sp = d.salesPush || {};
@@ -391,7 +421,7 @@ async function tickOnce(why) {
 
   if (!job) {
     const req = orderWaiting ? { kind: "order", id: "o" + p.id, msg: "폰 전송 받음 → GW·MIS 열기" } : salesWaiting ? { kind: "sales", id: "s" + sp.id, msg: "Gross 불러오기 받음 → GW·MIS 열기" } : null;
-    if (!req) { await periodicTick(now); if (!(await get("job")).job) await closeTick(now); if (!(await get("job")).job) await autoCheck(now, L); return; } // 1.11.0: 먼저 당일 되풀이(매시간), 1.18.0: 마감 수집(밤 한 번), 그 다음 상시 수집(1.8.0)
+    if (!req) { if (await warmTick(now, d)) return; await periodicTick(now); if (!(await get("job")).job) await closeTick(now); if (!(await get("job")).job) await autoCheck(now, L); return; } // 1.11.0: 먼저 당일 되풀이(매시간), 1.18.0: 마감 수집(밤 한 번), 그 다음 상시 수집(1.8.0)
     if (tried[req.id]) return; // 같은 요청은 한 번만 (안 되면 폰에 ⚠, 다시 누르면 새 요청)
     await put({ tried: Object.fromEntries([...Object.entries(tried), [req.id, now]].slice(-10)) });
     try { await openJob(req.kind, req.id, req.msg); }
@@ -405,6 +435,25 @@ async function tickOnce(why) {
   }
   if (job.kind === "manual") return; // [자동 창 보기]로 연 창은 사람이 닫음 (그 창에서도 MIS 자동 대기가 전송을 처리)
   const age = now - job.openedAt, where = () => (job.step || "알 수 없음") + (job.wait ? ` · 기다리던 것: ${job.wait}` : "");
+  if (job.kind === "order" && job.warm) {
+    // 1.19.0 미리 준비 창: 전송이 오면 이 창이 맡음(id를 바꾸고 자동 대기를 깨움) · 매출 요청이 오면 닫고 매출부터 · 10분 동안 전송이 없으면 닫음
+    const w = d.misWarm || {};
+    if (w.at && w.at > (job.warm.last || 0)) job = (await mutJob((j) => { if (j.warm) j.warm.last = w.at; })) || job; // 계속 넣는 중 → 열어 둔 채로
+    if (orderWaiting) {
+      const st = job.stage;
+      await mutJob((j) => { j.id = "o" + p.id; j.warm = null; j.warmUsed = 1; j.tm = { ...(j.tm || {}), adopt: Math.round((now - (p.at || now)) / 100) / 10, prep: Math.round((now - j.openedAt) / 100) / 10 }; j.openedAt = now; }); // tm: adopt = 폰 누른 뒤 이 창이 받기까지, prep = 미리 열어 둔 시간 (이 뒤 단계 시각은 받은 때부터)
+      await put({ tried: Object.fromEntries([...Object.entries(tried), ["o" + p.id, now]].slice(-10)) }); // 같은 전송은 한 번만 (예전 길과 같게)
+      await log(`미리 연 창이 전송을 받음 → 바로 넣기${st === "start" ? "" : " (MIS 여는 중)"}`);
+      if (st === "start") { const ok = await kick(job.misTab); if (!ok) await log("자동 대기를 바로 못 깨움 (20초 안에 스스로 받음)", { quiet: true }); }
+      return;
+    }
+    if (salesWaiting) return endJob("매출 요청이 들어옴 → 미리 연 창을 닫고 매출부터");
+    if (now - Math.max(job.warm.last || 0, job.openedAt) > (job.warm.ttl || WARM_TTL)) return endJob(`미리 연 창: ${Math.round((job.warm.ttl || WARM_TTL) / 60e3)}분 동안 전송이 없어 닫음`);
+    if (/^fail:/.test(why || "")) return fail(job, String(why).slice(5));
+    if (job.stage !== "start") return watch(job, now, L); // 아직 MIS로 가는 중
+    await noteWait("발주 입력 중 · MIS 주문등록을 열어 두고 전송을 기다림");
+    return;
+  }
   if (job.kind === "order") {
     const same = "o" + p.id === job.id;
     if (same && /done|error/.test(p.status) && (p.doneAt || 0) > job.openedAt) return endJob(`입력 ${p.status === "done" ? "완료" : "확인 필요"} → 창 닫음`);
@@ -703,7 +752,7 @@ chrome.alarms.onAlarm.addListener(() => { tick("alarm"); fast(); hrTick(Date.now
 let fastOn = false;
 function fast() { // 매장 시간이거나 작업 중이면 3초마다 (배경이 잠들면 30초 알람이 다시 깨움)
   if (fastOn) return; fastOn = true;
-  const step = async () => { const { job } = await get("job"); if (!busyHours() && !job) { fastOn = false; return; } await tick("fast"); setTimeout(step, 3e3); };
+  const step = async () => { const { job } = await get("job"); if (!busyHours() && !job) { fastOn = false; return; } await tick("fast"); setTimeout(step, job && !job.warm ? 1e3 : 3e3); }; // 1.19.0: 작업 창이 도는 동안은 1초마다 (단계가 넘어가는 것·결과를 바로 봄). 미리 연 창이 전송을 기다리는 동안은 3초 (시트를 덜 부름)
   setTimeout(step, 3e3);
 }
 fast();
