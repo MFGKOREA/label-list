@@ -101,7 +101,7 @@ new Function(fs.readFileSync(new URL("../photo-prep.js", import.meta.url), "utf8
 
 // 서비스워커: 화면·스크립트를 바꿀 때마다 캐시 이름을 올려야 휴대폰이 예전 사본을 열지 않는다
 const sw = fs.readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-assert.match(sw, /const CACHE = "label-list-shell-v12"/); // v12: 윗부분 한 줄·알림 띠·전달사항 접기
+assert.match(sw, /const CACHE = "label-list-shell-v13"/); // v13: 여는 움직임
 assert.match(sw, /BASE \+ "photo-prep\.js"/);
 
 async function browser() {
