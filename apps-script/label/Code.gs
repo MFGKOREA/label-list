@@ -56,7 +56,8 @@ function doPost(e) {
     if (body.action === 'save') return json_(saveItem(clean_(body.item), store));
     if (body.action === 'delete') return json_(deleteItem(String(body.id).slice(0, 40), store));
     if (body.action === 'clear') return json_(clearItems(store));
-    if (body.action === 'ocr') return json_(ocrOnly_(String(body.data || ''), String(body.color || '').slice(0, 20), !!body.trace, String(body.via || '')));
+    if (body.action === 'ocr') return json_(ocrOnly_(String(body.data || ''), String(body.color || '').slice(0, 20), !!body.trace, String(body.via || ''), store, body.keep ? String(body.id || '').slice(0, 40) : ''));
+    if (body.action === 'photo_link') return json_(photoLink_(store, String(body.id || '').slice(0, 40), String(body.file || '').slice(0, 80)));
     if (body.action === 'photo') return json_(savePhoto_(store, String(body.id || '').slice(0, 40), String(body.data || ''), !!body.ocr, String(body.color || '').slice(0, 20), !!body.trace));
     if (body.action === 'trace_save') return json_({ trace: traceSave_(store, body) });
     if (body.action === 'trace_delete') return json_({ trace: traceDelete_(store, String(body.id || '').slice(0, 40)) });
@@ -374,18 +375,24 @@ function visionOcr_(b64) {
 }
 
 // 글자 읽기만 (사진 저장과 동시에 따로 부름 → 기다리는 시간이 줄어듦). 사진은 저장하지 않는다.
-function ocrOnly_(data, color, trace, via) {
+function ocrOnly_(data, color, trace, via, store, keepId) {
   const t0 = Date.now(), t = {};
   const pic = photoPayload_(data);
-  const blob = Utilities.newBlob(pic.bytes, 'image/' + pic.kind, OCR_SRC);
-  let text = '', ocrError = '', vErr = '';
+  // keepId: 이 사진을 매장 사진으로 남김 (사진을 한 번만 올림, 12/05). 연결·공유는 photo_link 로 뒤에서
+  const blob = Utilities.newBlob(pic.bytes, 'image/' + pic.kind, keepId ? store + '_' + keepId + '.jpg' : OCR_SRC);
+  let text = '', ocrError = '', vErr = '', kept = null;
+  if (keepId) {
+    try { const c0 = Date.now(); kept = photoFolder_().createFile(blob); t.create = Date.now() - c0; }
+    catch (err) { photoFolder_.cached = null; try { kept = photoFolder_().createFile(blob); } catch (err2) { kept = null; } }
+  }
   try { text = visionOcr_(pic.b64); if (String(text).trim()) t.by = 'vision'; } catch (err) { vErr = String(err).slice(0, 200); }
   if (!t.by && via !== 'insert') {
     // 사진 파일을 만들고 그 파일을 문서로 복사해 읽는다 (11/18 매장 사진 26장: 26장 모두 읽음, 바로 올려 읽기는 10장이 '요청 많음'으로 거절)
     try {
-      const c0 = Date.now(), f = photoFolder_().createFile(blob); t.create = Date.now() - c0;
+      let f = kept;
+      if (!f) { const c0 = Date.now(); f = photoFolder_().createFile(blob); t.create = Date.now() - c0; }
       const c1 = Date.now();
-      try { text = ocrFile_(f.getId(), true); t.by = 'copy'; } finally { t.copy = Date.now() - c1; ocrLater_(f.getId()); }
+      try { text = ocrFile_(f.getId(), true); t.by = 'copy'; } finally { t.copy = Date.now() - c1; if (!kept) ocrLater_(f.getId()); }
     } catch (err) { ocrError = String(err); }
   }
   // 복사 방식이 비었을 때만 예전 방식(바이트를 바로 올려 읽기)으로 한 번 더
@@ -395,7 +402,23 @@ function ocrOnly_(data, color, trace, via) {
   let suggest = [];
   if (text && !trace) { try { suggest = suggest_(text, color); } catch (err) {} }
   t.all = Date.now() - t0;
-  return { text: text, ocrError: ocrError, suggest: suggest, t: t };
+  const out = { text: text, ocrError: ocrError, suggest: suggest, t: t };
+  if (kept) out.photo = kept.getId();
+  return out;
+}
+
+// 글자 읽기 때 남긴 사진을 매장 사진으로 연결 (공유 켜기 + 사진 시트). 사진 폴더 안의 '매장_id.jpg' 파일만 받는다
+function photoLink_(store, id, fileId) {
+  if (!id || !fileId) throw new Error('id 없음');
+  const f = DriveApp.getFileById(fileId), folderId = photoFolder_().getId();
+  let inFolder = false;
+  const ps = f.getParents();
+  while (ps.hasNext()) if (ps.next().getId() === folderId) inFolder = true;
+  if (!inFolder || f.getName() !== store + '_' + id + '.jpg') throw new Error('사진 파일이 맞지 않습니다');
+  f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  setPhoto_(store, id, fileId);
+  ocrSweep_(false);
+  return { photo: fileId };
 }
 
 function unPhoto_(store, id) {
