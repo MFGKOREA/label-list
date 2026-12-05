@@ -1379,7 +1379,23 @@ li.expired .name { text-decoration: none; }
     if (/Failed to fetch|NetworkError|Load failed|응답 오류/i.test(m)) return "인터넷이 불안정해 글자를 읽지 못했어요";
     return "서버에서 글자를 읽지 못했어요";
   }
-  async function photoOcr(data, color, trace, save) {
+  // 글자 읽기 때 남긴 사진을 매장 사진으로 연결 (실패하면 1.5초 뒤 한 번 더). 라벨 사진이면 목록 사진도 바꿈
+  const linkWait = {};
+  function linkPhoto(id, file, data, label) {
+    const go = () => hubPost({ action: "photo_link", store: STORE, id, file });
+    if (label) { localPhoto[id] = data; render(); }
+    const p = go().catch(() => new Promise((z) => setTimeout(z, 1500)).then(go)).then((d) => {
+      if (!d.photo) throw new Error("사진 저장 응답 없음");
+      if (label) { photos[id] = d.photo; savePhotos(); }
+      return d;
+    }).finally(() => { if (label) { delete localPhoto[id]; render(); } if (linkWait[id] === p) delete linkWait[id]; });
+    linkWait[id] = p;
+    return p;
+  }
+  // 사진 지우기는 연결이 끝난 뒤에 (먼저 지우면 늦게 온 연결이 사진을 되살림)
+  const unphotoAfterLink = (id) => (linkWait[id] || Promise.resolve()).catch(() => {}).then(() => hubPost({ action: "unphoto", store: STORE, id })).catch(() => {});
+  // keepId 가 있으면 사진을 한 번만 올린다: 서버가 글자를 읽으며 사진 파일을 남기고, 연결(photo_link)은 뒤에서. upP = 저장이 끝나는 약속
+  async function photoOcr(data, color, trace, save, keepId, label) {
     const norm = window.PhotoPrep && PhotoPrep.normalizeDataUrl(data);
     if (norm) data = norm;
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(data || ""))) {
@@ -1387,17 +1403,26 @@ li.expired .name { text-decoration: none; }
       return { ...s, text: "", ocrError: "이 사진 형식은 서버가 받지 않아요. JPEG로 다시 찍어 주세요", suggest: [] };
     }
     // 글자 읽기가 40초 안에 안 끝나면 이유를 남기고 휴대폰에서 읽는다
-    const ocrP = withTimeout(hubPost({ action: "ocr", store: STORE, data, color: color || "", trace: !!trace }), 40000)
+    const ocrP = withTimeout(hubPost({ action: "ocr", store: STORE, data, color: color || "", trace: !!trace, id: keepId || "", keep: !!keepId }), 40000)
       .then((o) => (o && (o.t || o.text || o.ocrError) ? o : null))
       .catch((e) => ({ text: "", ocrError: ocrFailMessage(e), suggest: [], t: { fail: 1 } }));
-    const [s, o] = await Promise.all([save(), ocrP]);
-    if (o) return { ...s, text: o.text || "", ocrError: o.ocrError || "", suggest: o.suggest || [] };
-    return { ...s, text: "", ocrError: "서버에서 글자를 읽지 못했어요", suggest: [] };
+    if (!keepId) { // 예전 길: 저장과 읽기를 동시에
+      const [s, o] = await Promise.all([save(), ocrP]);
+      if (o) return { ...s, text: o.text || "", ocrError: o.ocrError || "", suggest: o.suggest || [] };
+      return { ...s, text: "", ocrError: "서버에서 글자를 읽지 못했어요", suggest: [] };
+    }
+    const o = await ocrP;
+    const base = o ? { text: o.text || "", ocrError: o.ocrError || "", suggest: o.suggest || [] } : { text: "", ocrError: "서버에서 글자를 읽지 못했어요", suggest: [] };
+    if (o && o.photo) return { ...base, photo: o.photo, upP: linkPhoto(keepId, o.photo, data, label) };
+    // 서버가 사진을 못 남겼으면(예전 서버·실패) 예전처럼 따로 올린다
+    const upP = Promise.resolve().then(save);
+    const s = await upP.catch(() => ({}));
+    return { ...s, ...base, upP };
   }
   function dropPhoto(id) {
     if (!photos[id]) return;
     delete photos[id]; savePhotos();
-    hubPost({ action: "unphoto", store: STORE, id }).catch(() => {});
+    unphotoAfterLink(id);
   }
   function discardFormPhoto() { if (formPhotoNew && !items.some((x) => x.id === formPhotoNew)) dropPhoto(formPhotoNew); formPhotoNew = ""; }
 
@@ -1513,7 +1538,8 @@ li.expired .name { text-decoration: none; }
     const SAVE_FAIL = "사진은 저장하지 못했어요 (인터넷 확인). 날짜는 그대로 써도 되고, 사진이 필요하면 다시 찍어 주세요";
     // 이 사진이 아직 입력칸의 사진일 때만 화면에 보여 준다. 저장 실패 문구는 마지막 안내에도 남긴다
     const show = (o) => { if (!live()) return; showOcr(o); if (upFail) $("ocrE").textContent = SAVE_FAIL; };
-    uploadPhoto(id, data, false, color).then(() => {
+    let d = await photoOcr(data, color, false, () => uploadPhoto(id, data, false, color), id, true);
+    d.upP.then(() => {
       if (fresh && formPhotoNew !== id && !formSaved.has(id) && !items.some((x) => x.id === id)) dropPhoto(id); // 저장 전에 입력을 닫았으면 사진도 지움
     }).catch(() => {
       if (shot !== formShotSeq) return; // 다시 찍은 사진이 있으면 그 사진이 이 칸의 사진
@@ -1521,7 +1547,6 @@ li.expired .name { text-decoration: none; }
       if (formPhotoNew === id && !photos[id]) formPhotoNew = ""; // 먼저 찍은 사진이 저장돼 있으면 그대로 둠 (닫으면 지움)
       if (live() && !$("ocrRes").hidden) $("ocrE").textContent = SAVE_FAIL;
     });
-    let d = await photoOcr(data, color, false, async () => ({}));
     if (!live()) return;
     let text = await readText(d, data, false, () => show({ img: data, title: "휴대폰에서 날짜를 읽는 중…", note: "처음 한 번은 10초쯤 걸려요", busy: true }));
     if (!live()) return;
@@ -2684,7 +2709,7 @@ li.expired .name { text-decoration: none; }
   }
   function closeTrace(discard) {
     clearTimeout(trAutoTimer); trSaveQueued = false; trChain = false;
-    if (discard && !trSaved) trNewPhotos.forEach((k) => hubPost({ action: "unphoto", store: STORE, id: k }).catch(() => {}));
+    if (discard && !trSaved) trNewPhotos.forEach((k) => unphotoAfterLink(k));
     trCur = null; trJobs = []; renderTrace(); scrollTo(0, 0);
   }
   $("trBack").onclick = () => closeTrace(true);
@@ -2887,13 +2912,13 @@ li.expired .name { text-decoration: none; }
     if (!alive()) { trInFlight--; return; }
     trPreview[key] = shrunk.data;
     let d;
-    try { d = await photoOcr(shrunk.data, "", true, () => hubPost({ action: "photo", store: STORE, id: key, data: shrunk.data, ocr: false, trace: true })); if (!d.photo) throw new Error(); }
+    try { d = await photoOcr(shrunk.data, "", true, () => hubPost({ action: "photo", store: STORE, id: key, data: shrunk.data, ocr: false, trace: true }), key); if (!d.photo) throw new Error(); }
     catch {
       job.state = "err"; trInFlight--; renderJobs();
       if (alive()) $("trInvHint").textContent = "사진을 올리지 못했습니다. 인터넷 확인 후 다시 찍어 주세요";
       maybeAutoSave(); return;
     }
-    if (!alive()) { trInFlight--; hubPost({ action: "unphoto", store: STORE, id: key }).catch(() => {}); return; }
+    if (!alive()) { trInFlight--; unphotoAfterLink(key); return; }
     trPreview[d.photo] = shrunk.data;
     c.photos.push(key); trNewPhotos.push(key);
     const text = await readText(d, shrunk.data, true, () => { job.detail = "휴대폰에서 읽는 중"; renderJobs(); });
@@ -2937,10 +2962,10 @@ li.expired .name { text-decoration: none; }
     hint.textContent = "읽는 중…";
     trInFlight++;
     let d;
-    try { d = await photoOcr(data, "", true, () => hubPost({ action: "photo", store: STORE, id: key, data, ocr: false, trace: true })); if (!d.photo) throw new Error(); }
+    try { d = await photoOcr(data, "", true, () => hubPost({ action: "photo", store: STORE, id: key, data, ocr: false, trace: true }), key); if (!d.photo) throw new Error(); }
     catch { trInFlight--; if (trCur && trCur.id === shotId) hint.textContent = "사진을 올리지 못했습니다. 인터넷 확인 후 다시 찍어 주세요"; maybeAutoSave(); return; }
     trInFlight--;
-    if (!trCur || trCur.id !== shotId) { hubPost({ action: "unphoto", store: STORE, id: key }).catch(() => {}); maybeAutoSave(); return; }
+    if (!trCur || trCur.id !== shotId) { unphotoAfterLink(key); maybeAutoSave(); return; }
     c.photos.push(key); trNewPhotos.push(key);
     const text = await readText(d, data, true, () => { hint.textContent = "휴대폰에서 읽는 중…"; });
     const found = await traceFound(text, data);
