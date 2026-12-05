@@ -4036,12 +4036,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const raw = ((db.vendorCfg || {})[it && it.vendor]) || {};
     const set = Array.isArray(raw.days) && raw.days.length ? raw.days : null;
     const inf = set ? null : inferSched(it && it.vendor);
-    return { ...raw, days: set || (inf && inf.days) || null };
+    return { ...raw, days: set || (inf && inf.days) || null, off: Array.isArray(raw.off) ? raw.off : [] };
   };
+  // 12/5 구매팀 휴무공지(새싹농산 12/11 금 발주없음 → 12/14 월 입고없음, 12/12 토부터 정상): 시트 vendorCfg[업체].off = 발주 안 되는 날짜들.
+  //  그날은 발주일이 아님 → 그 전 발주(12/10 목 → 12/12 토 입고)가 다음 입고(12/12 토 발주 → 12/15 화)까지 버티게 계산. 휴무가 가까울 때(9일 안)만 업체별 계산으로 감
   const deliveryOf = (it, x) => addBiz(x, vcfg(it).lead || 2);
-  const isOrderDay = (it, d) => { const ds = vcfg(it).days; return !ds || ds.includes(dow(d)); };
+  const isOrderDay = (it, d) => { const c = vcfg(it); if (c.off.includes(d)) return false; const ds = c.days; return !ds || ds.includes(dow(d)); };
   const showsToday = (it) => isOrderDay(it, preMode ? pDay() : TODAY);
-  const nextOrderDay = (it, d) => { let x = d; for (let k = 0; k < 8 && !isOrderDay(it, x); k++) x = addDays(x, 1); return x; };
+  const nextOrderDay = (it, d) => { const free = !vcfg(it).days; let x = d; for (let k = 0; k < 10 && (!isOrderDay(it, x) || (free && dow(x) === 0)); k++) x = addDays(x, 1); return x; }; /* 요일을 안 정한 업체는 일요일도 건너뜀(발주 없음) */
   // 해동이 필요한 품목은 다음 발주분도 입고 다음 날부터 쓸 수 있으니 기간을 해동 일수만큼 늘림
   function orderWindowFor(it, today) { return imGet(it, "w|" + today, () => orderWindowFor0(it, today)); } // 12/3: 품목·날짜마다 한 번 (업체 설정·매출이 바뀌면 invalidate로 다시)
   function orderWindowFor0(it, today) {
@@ -4061,7 +4063,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
   function orderWindowBase(it, today) {
     const c = vcfg(it);
-    if (!c.days && !c.lead) return { ...orderWindow(today), orderDay: today, canOrder: true };
+    const offNear = c.off.some((d) => d >= today && d <= addDays(today, 9));
+    if (!c.days && !c.lead && !offNear) return { ...orderWindow(today), orderDay: today, canOrder: true };
     // 다음 발주일 주문이 다음다음 발주일 주문 입고 전까지 버텨야 함 → [오늘, 다음다음 입고)
     const o1 = nextOrderDay(it, today), o2 = nextOrderDay(it, addDays(o1, 1));
     const deliv = deliveryOf(it, o1), nextDeliv = deliveryOf(it, o2);
@@ -6906,7 +6909,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       box.appendChild(g); n += list.length;
     });
     if (offFold.length) { // 11/20: 오늘 발주일 아닌 업체 품목 — 접어 둠, 누르면 펼침
-      const vs = [...new Set(offFold.map((it) => it.vendor))].map((v) => `${shortV(v)} ${(vcfg({ vendor: v }).days || []).map((x) => DOW[x]).join("·")}`).join(" · ");
+      const vs = [...new Set(offFold.map((it) => it.vendor))].map((v) => { const c = vcfg({ vendor: v }); return `${shortV(v)} ${c.off.includes(TODAY) ? "오늘 휴무(구매팀 공지)" : (c.days || []).map((x) => DOW[x]).join("·")}`; }).join(" · ");
       const det = document.createElement("details"); det.className = "weekly offday"; det.open = offOpen;
       det.innerHTML = `<summary title="${esc(vs)}"><span class="wk-t">숨김 <small>${offFold.length}</small></span></summary>`;
       const g = document.createElement("div"); g.className = "group";
