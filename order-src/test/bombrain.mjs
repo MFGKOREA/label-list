@@ -23,7 +23,7 @@ await p.waitForTimeout(2500); const post0 = posts.length; // 처음 여는 동�
 
 // 1) 설정 줄
 await p.evaluate(() => window.__go("set")); await p.waitForTimeout(300);
-const st = await p.evaluate(() => ({ bom: document.getElementById("stBom").textContent, brain: document.getElementById("stBrain").textContent, rows: !!document.querySelector('[data-go="report:bom"]') && !!document.querySelector('[data-go="report:brain"]') }));
+const st = await p.evaluate(() => ({ bom: document.getElementById("stBom").textContent.replace(/\u00a0/g, " "), brain: document.getElementById("stBrain").textContent.replace(/\u00a0/g, " "), rows: !!document.querySelector('[data-go="report:bom"]') && !!document.querySelector('[data-go="report:brain"]') }));
 ok(st.rows && /월 · 맞음 \d+ · 조금 다름 \d+ · 크게 다름 \d+/.test(st.bom), "설정에 BOM 검증 줄: " + st.bom);
 ok(/배우는 품목 \d+\/\d+/.test(st.brain), "설정에 발주 두뇌 줄: " + st.brain);
 

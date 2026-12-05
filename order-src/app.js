@@ -2197,7 +2197,7 @@
     if (!v || v.hidden || calmMotion()) return;
     const H = innerHeight; let i = 0;
     v.querySelectorAll(ENTER_SEL).forEach((el) => {
-      if (i >= 16 || !el.offsetParent || el.closest(".rise")) return;
+      if (i >= 16 || !(el.checkVisibility ? el.checkVisibility() : el.offsetParent) || el.closest(".rise")) return; /* 접힌 '더 보기' 안은 건너뜀 */
       const r = el.getBoundingClientRect(); if (r.top > H || r.bottom < 0) return;
       el.style.setProperty("--i", i++); el.classList.remove("rise"); void el.offsetWidth; el.classList.add("rise");
       el.addEventListener("animationend", () => { el.classList.remove("rise"); el.style.removeProperty("--i"); }, { once: true });
@@ -4428,7 +4428,11 @@
   // ---------- 설정 (허브) ----------
   //  줄마다 '지금 상태' 한 줄. 손봐야 하는 줄은 빨간 표시(.st-badge)와 맨 위 '확인할 것' 카드에. 느린 계산(리포트)은 화면을 먼저 그린 뒤에
   function renderSet() {
-    const put = (id, txt, badge, soft) => { const el = $(id); if (el && txt != null) el.textContent = txt; const b = $(id + "B"); if (b) { b.hidden = !badge; b.textContent = badge || ""; b.classList.toggle("soft", !!soft); } return badge ? { id, badge } : null; }; /* soft = 급하지 않은 개수(회색) — '확인할 것'에는 안 올림 */
+    const more = $("setMore"); /* 12/5 KM "설정탭 정신없음": 열고 닫은 것을 이 기기에 기억 (처음엔 접힘) */
+    if (more && !more.dataset.ready) { more.dataset.ready = 1; try { more.open = localStorage.getItem("set-more") === "1"; } catch (e) {} more.addEventListener("toggle", () => { try { localStorage.setItem("set-more", more.open ? "1" : "0"); } catch (e) {} }); }
+    // 12/5 KM "글 정렬": 상태 글이 두 줄이 될 때 줄 첫머리에 '·'가 오거나 '조금 / 다름'처럼 말이 끊기지 않게 — 줄은 '·' 뒤에서만 바뀜
+    const keep = (t) => String(t).split(" · ").map((x) => x.replace(/ /g, "\u00a0")).join("\u00a0· ");
+    const put = (id, txt, badge, soft) => { const el = $(id); if (el && txt != null) el.textContent = keep(txt); const b = $(id + "B"); if (b) { b.hidden = !badge; b.textContent = badge || ""; b.classList.toggle("soft", !!soft); } return badge ? { id, badge } : null; }; /* soft = 급하지 않은 개수(회색) — '확인할 것'에는 안 올림 */
     $("setStore").textContent = ($("storeName") || {}).textContent || "";
     if (document.activeElement !== $("wkIn")) $("wkIn").value = Math.round(weekendPlus() * 100);
     try { renderTop(); } catch (e) {}
@@ -4449,13 +4453,15 @@
       add("report:hlth", ag.auto === 0 ? "매장 PC 자동 수집이 꺼져 있음" : `GW 상황판 ${hs}`, put("stPc", `${ago == null ? "매장 PC 신호 없음" : `매장 PC 신호 ${ago < 60 ? ago + "분" : Math.round(ago / 60) + "시간"} 전`}${ag.auto === 0 ? " · 자동 수집 꺼짐" : ""}${hs ? " · " + hs : ""}`, ag.auto === 0 || hBad ? "확인" : ""));
       const acc = $("rAcc").textContent.trim();
       put("stAcc", acc && acc !== "–" ? `이번 주 ${acc}${$("rDelta").textContent ? " · " + $("rDelta").textContent.trim() : ""}` : "채점할 기록이 아직 없어요", "");
-      put("stLearn", $("xpPct").textContent ? `데이터 학습량 ${$("xpPct").textContent}${$("learnRange").textContent ? " · " + $("learnRange").textContent : ""}` : "", "");
+      put("stLearn", $("xpPct").textContent ? `데이터 학습량 ${$("xpPct").textContent.replace(/(\d+)\.\d+%/, "$1%")}${$("learnRange").textContent ? " · " + $("learnRange").textContent : ""}` : "", "");
       const rq = $("rReqH").hidden ? 0 : parseInt($("rReqN").textContent, 10) || 0;
       try { const bs = bomSumText(); put("stBom", bs.t, bs.bad ? String(bs.bad) : "", 1); } catch (e) {}
       try { put("stBrain", brainSumText(), ""); } catch (e) {}
       put("stReq", rq ? "무게·용량을 알려 주면 더 정확해져요" : "요청할 자료가 없어요", rq ? String(rq) : "", 1);
       const on = !!API && online;
       add("files:conn", "구글 시트에 연결되지 않음", put("stConn", !API ? "시트 주소 없음 · 이 기기에만 저장 중" : on ? "구글 시트에 연결됨" : "연결되지 않음 · 이 기기에만 저장 중", on ? "" : "확인"));
+      const more = $("setMore"); /* 12/5: 접힌 '더 보기' 안에 빨간 표시가 있으면 접힌 줄에도 알림 */
+      if (more) { const nb = more.querySelectorAll(".st-badge:not([hidden]):not(.soft)").length; $("setMoreSum").textContent = (nb ? `확인 ${nb} · ` : "") + "자료 · 연결 · 리포트 9개"; $("setMoreSum").classList.toggle("bad", !!nb); }
       const box = $("setNeed"); box.hidden = !need.length;
       box.innerHTML = need.length ? `<b>확인할 것 ${need.length}</b>` + need.map((n) => `<button type="button" data-go="${n.go}"><span>${esc(n.t)}</span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>`).join("") : "";
     };
@@ -4467,7 +4473,7 @@
     const all = model().items.filter((i) => !i.ledgerOnly && !i.foh && !i.hidden);
     const hid = model().items.filter((i) => !i.ledgerOnly && i.hidden).length;
     const sum = LOCS.map(([k, t]) => `${t} ${all.filter((i) => locOf(i) === k).length}`).join(" · "), guess = all.filter((i) => !((db.itemCfg || {})[i.key] || {}).loc).length;
-    if ($("locSum")) $("locSum").textContent = sum + (guess ? ` · 추정 ${guess}` : " · 모두 확인됨") + (hid ? ` · 숨김 ${hid}` : "");
+    if ($("locSum")) $("locSum").textContent = (sum + (guess ? ` · 추정 ${guess}` : " · 모두 확인됨") + (hid ? ` · 숨김 ${hid}` : "")).split(" · ").map((x) => x.replace(/ /g, "\u00a0")).join("\u00a0· "); /* 줄은 '·' 뒤에서만 */
   }
   // 순서 다시 매김: 지금 화면 순서대로 0,1,2… (이 위치 품목만)
   const renumber = () => { if (locTab === "hide") return; [...$("locList").querySelectorAll(".lrow")].forEach((r, i) => saveLoc(r.dataset.key, { loc: locTab, ro: i })); };

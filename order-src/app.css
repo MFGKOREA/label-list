@@ -1703,7 +1703,7 @@ button.bm-row:active { background: var(--fill); }
 :root[data-theme="dark"] .mdlg.mw .k-miss .mw-tag, :root[data-theme="dark"] .mdlg.mw .k-few .mw-tag { background: rgba(122, 167, 255, .14); color: #7aa7ff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mdlg.mw .k-miss .mw-tag, :root:not([data-theme="light"]) .mdlg.mw .k-few .mw-tag { background: rgba(122, 167, 255, .14); color: #7aa7ff; } }
 /* 12/5 KM "예상재고로 다 채워줘": 빈 재고칸 한 번에 채우기 · 예상으로 채운 칸은 회색 */
-.estfill { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 4px 10px; }
+.estfill { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 10px; }
 .estfill button { border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 999px; padding: 8px 14px; font-size: 14px; font-weight: 700; min-height: 40px; touch-action: manipulation; }
 .estfill button b { color: var(--accent-text); margin-left: 2px; font-variant-numeric: tabular-nums; }
 .estfill button:active { transform: scale(0.97); }
@@ -1717,3 +1717,21 @@ button.bm-row:active { background: var(--fill); }
 .tile, .misbar.mistile { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), box-shadow 160ms ease, filter 100ms; }
 @media (hover: hover) and (pointer: fine) { .tile:hover, .misbar.mistile:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0, 0, 0, .10); } }
 @media (prefers-reduced-motion: reduce) { .rise { animation: none; } .tile:hover, .misbar.mistile:hover { transform: none; } }
+
+/* 12/5 KM "설정탭 너무 정신없음": 잘 안 쓰는 9개는 '더 보기'에 접음 — 접힌 줄은 그룹 카드와 같은 모양·같은 왼쪽 끝 */
+.st-more { margin-top: 22px; }
+.st-more > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; border-radius: 16px; background: var(--surface); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.st-more > summary::-webkit-details-marker { display: none; }
+.st-more > summary > span { font-size: 15px; font-weight: 700; }
+.st-more > summary > small { flex: 1 1 auto; min-width: 0; text-align: right; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-more > summary > small.bad { color: var(--rose-ink); font-weight: 700; }
+.st-more > summary .chev { flex: 0 0 auto; color: var(--muted); opacity: .7; transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.st-more[open] > summary .chev { transform: rotate(90deg); }
+.st-more[open] > summary { margin-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .st-more > summary .chev { transition: none; } }
+/* 12/5 KM "전체적 시각적으로 글 정렬":
+   ① Forecast 칸이 옆 그룹웨어 칸 높이로 늘어나면 금액이 위에 떠 있고 아래가 비었음 → 금액을 칸 아래로 내려 옆 칸의 [GW 전송] 단추와 아래 끝을 맞춤
+   ② 발주 안내의 '매출 합계' 줄이 혼자 오른쪽에 붙어 있었음 → 안내 글과 같은 왼쪽에서 시작하고 금액만 오른쪽 끝 (표의 숫자 정렬과 같게) */
+.tile[data-go="forecast"] { grid-template-rows: auto auto 1fr; }
+.tile[data-go="forecast"] .v { align-self: end; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; padding-bottom: 2px; }
+.banner .bsum { flex: 1 0 100%; justify-content: space-between; margin-left: 0; margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--line); }
