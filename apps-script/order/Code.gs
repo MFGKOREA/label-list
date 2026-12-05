@@ -243,6 +243,10 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  { // 12/5 스스로 배포: 잠금(쓰기 줄) 밖에서 — 배포하는 몇 초 동안 저장을 막지 않게
+    let b0 = {}; try { b0 = JSON.parse(e.postData.contents); } catch (err) {}
+    if (b0.action === "self_update") return authOk_(b0.k) ? json_(selfUpdate_()) : denied_();
+  }
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -288,4 +292,45 @@ function doPost(e) {
     try { SpreadsheetApp.flush(); } catch (err) { /* 반영 실패는 다음 줄에서 잠금만 풂 */ }
     lock.releaseLock();
   }
+}
+
+// ---- 스스로 배포 (12/5 KM "Apps Script 코드 바꾸기 너가 고쳐") ----
+// 저장소 main 의 apps-script/order/Code.gs(GitHub Pages)를 받아 이 프로젝트 Code 파일을 바꾸고, 새 버전을 만들어 기존 배포(같은 주소)에 올림.
+// 저장소에 올라간 코드만 배포하므로 누가 불러도 main 그대로일 뿐 (1분에 한 번까지, APP_KEY가 있으면 키도 맞아야 함).
+// 처음 한 번(사람): 프로젝트 설정 → GCP 프로젝트를 mg-label(121073203096)로 · appsscript.json 에 oauthScopes · 편집기에서 setupSelfUpdate 실행(권한 허용) → 로그 "스스로 배포 준비 완료"
+// 되돌리기: 배포 → 배포 관리 → 연필 → 이전 버전 → 배포 (주소 그대로)
+const SELF_DEPLOY_ID = "AKfycbw56Q_Q3m0ZyZSHlAlRru2MZZ4-Lqj4tvfXFOfhH_YLi4HOiLn9Cj2yEbARK9LTk00t5Q";
+const SELF_SRC = "https://mfgkorea.github.io/label-list/apps-script/order/Code.gs";
+
+function selfUpdate_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get("self_update")) return { ok: false, error: "1분 뒤에 다시" };
+  cache.put("self_update", "1", 60);
+  const src = UrlFetchApp.fetch(SELF_SRC + "?t=" + Date.now(), { muteHttpExceptions: true });
+  if (src.getResponseCode() !== 200) return { ok: false, error: "저장소 코드를 못 받음 " + src.getResponseCode() };
+  const code = src.getContentText();
+  if (code.indexOf("function doPost") < 0 || code.indexOf("function selfUpdate_") < 0 || code.indexOf("const SHEET = \"kv\"") < 0) return { ok: false, error: "받은 코드가 이상함 (발주 시트 코드가 아님)" };
+  const api = "https://script.googleapis.com/v1/projects/" + ScriptApp.getScriptId();
+  const H = { Authorization: "Bearer " + ScriptApp.getOAuthToken() };
+  const call = (path, method, body) => {
+    const res = UrlFetchApp.fetch(api + path, { method: method || "get", headers: H, contentType: "application/json", payload: body ? JSON.stringify(body) : undefined, muteHttpExceptions: true });
+    const d = JSON.parse(res.getContentText() || "{}");
+    if (res.getResponseCode() >= 300) throw new Error(path + " " + res.getResponseCode() + " " + JSON.stringify(d).slice(0, 300));
+    return d;
+  };
+  try {
+    const cur = call("/content");
+    if (!cur.files.some((f) => f.type === "SERVER_JS" && f.name === "Code")) throw new Error("Code 파일을 못 찾음");
+    const files = cur.files.map((f) => (f.type === "SERVER_JS" && f.name === "Code" ? { name: f.name, type: f.type, source: code } : { name: f.name, type: f.type, source: f.source }));
+    call("/content", "put", { files: files });
+    const ver = call("/versions", "post", { description: "자동 배포 " + new Date().toISOString() });
+    call("/deployments/" + SELF_DEPLOY_ID, "put", { deploymentConfig: { versionNumber: ver.versionNumber, manifestFileName: "appsscript", description: "자동 배포 v" + ver.versionNumber } });
+    return { ok: true, version: ver.versionNumber };
+  } catch (err) { return { ok: false, error: String(err.message || err).slice(0, 400) }; }
+}
+
+// 편집기에서 한 번 실행: 권한을 받고, 배포를 읽을 수 있는지 확인
+function setupSelfUpdate() {
+  const res = UrlFetchApp.fetch("https://script.googleapis.com/v1/projects/" + ScriptApp.getScriptId() + "/deployments/" + SELF_DEPLOY_ID, { headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  Logger.log(res.getResponseCode() === 200 ? "스스로 배포 준비 완료" : "아직 안 됨: " + res.getResponseCode() + " " + res.getContentText().slice(0, 300));
 }

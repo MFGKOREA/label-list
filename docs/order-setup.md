@@ -17,6 +17,16 @@
 주소가 그대로라 앱·PC 확장은 손대지 않아도 됩니다. **[새 배포]는 누르지 마세요**(주소가 바뀌어 앱·확장이 옛 코드를 계속 부릅니다).
 바뀌었는지는 웹 앱 주소 끝에 `?api=1&status=1`을 붙여 열어 `build`가 새 날짜인지 봅니다.
 
+**스스로 배포 켜기** (12/5, 한 번만 — 그다음부터는 클로드 코드가 저장소에 올린 코드를 같은 주소로 바로 배포)
+1. 새 `Code.gs` 붙여 넣고 저장 (스스로 배포 코드 `selfUpdate_`·`setupSelfUpdate`가 들어 있음)
+2. 톱니(프로젝트 설정) → "편집기에서 'appsscript.json' 매니페스트 파일 표시" 체크 → `appsscript.json`의 맨 위 `{` 바로 아래에 한 줄 넣고 저장(다른 줄은 그대로):
+   `"oauthScopes": ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/script.external_request", "https://www.googleapis.com/auth/script.scriptapp", "https://www.googleapis.com/auth/script.projects", "https://www.googleapis.com/auth/script.deployments"],`
+3. 톱니 → Google Cloud Platform(GCP) 프로젝트 → 프로젝트 변경 → `121073203096`(mg-label, 매장모음과 같은 곳 · Apps Script API가 이미 켜져 있음)
+4. 위 함수 칸에서 `setupSelfUpdate` 실행 → 권한 허용("확인되지 않은 앱"이면 고급 → 이동) → 실행 로그 "스스로 배포 준비 완료"
+5. 배포 → 배포 관리 → 연필 → 새 버전 → 배포 (이번 한 번만 손으로)
+- 클로드 코드가 부르는 법: `POST {"action":"self_update"}` (APP_KEY가 있으면 `k`도) → `{ok:true, version}`. 1분에 한 번까지, 저장소 main 코드만.
+- 되돌리기: 배포 관리 → 연필 → 이전 버전 → 배포.
+
 시트에는 `kv`라는 탭이 자동으로 생기고, 앱 데이터가 여기에 저장됩니다. 이 탭은 직접 고치지 마세요.
 
 ## 2. 앱에 시트 연결하기
