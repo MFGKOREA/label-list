@@ -1158,7 +1158,7 @@
       // 11/26 KM: O면 O · △면 왜 △인지 확인(△ 칸을 눌러 상세를 읽음) · X면 한글표시사항 앱(수원)에 "X" 알림
       const norm = (v) => (/^[○◯Oo]$/.test(v) ? "O" : /^[Δ△]$/.test(v) ? "△" : /^[XxＸ×]$/.test(v) ? "X" : "");
       const SEC = /FOH|BOH/i, mine = (r, g) => { const st = g.cs.filter((c) => /매장|점포/.test(title(c))).map((c) => txt(r[c.field])); return !st.length || st.some((v) => /수원|1345090/.test(v)) || !st.some((v) => v); };
-      const kvAll = (await getK("lineCheckCfg").catch(() => ({}))) || {}, LC = kvAll.lineCheckCfg || {}, lcSecs = LC.secs || {};
+      const kvAll = (await getK(["lineCheckCfg"].concat(Array.from({ length: 31 }, (_, b) => "lineCheck." + new Date(Date.parse(day + "T00:00:00Z") - b * 864e5).toISOString().slice(0, 10)))).catch(() => ({}))) || {}, LC = kvAll.lineCheckCfg || {}, lcSecs = LC.secs || {};
       /* 11/28 KM "라인체크 알림에 조건·기능 더": 시트 lineCheckCfg = { on, time, lunch, secs, x, kinds: { chk, inp, pic }, min, names, skip, qp, okNote, skipSun }
          단계: 오늘이고 마지막 확인 시각(time) 전이면 '런치'(런치 칸만 · 사진은 안 따짐), 그 뒤·지난 날은 '마지막'(런치+디너+사진). 요청에 phase가 있으면 그대로 */
       const kstN = new Date(Date.now() + 9 * 3600e3), hmN = String(kstN.getUTCHours()).padStart(2, "0") + ":" + String(kstN.getUTCMinutes()).padStart(2, "0");
