@@ -2000,3 +2000,14 @@ button.bm-row:active { background: var(--fill); }
 #orderList .c-meta > span, #orderList .fld > span, #orderList .c-meta .incnote, #orderList .c-meta .boxnote { line-height: 16px; }
 #orderList .need .m-up, #orderList .need .m-down { animation-duration: 180ms; }
 @media (prefers-reduced-motion: reduce) { #orderList .c-bot .samebtn:active, #orderList button:active { transform: none; } }
+/* 12/6 16차 독립 평가(86) 반영 18차
+   67 사전발주 '0'·'–' 칸은 '충분'처럼 조용히(테두리만 + 회색 16/700) — 크고 진한 숫자는 진짜 사전발주 필요량에만
+   68 이름 버튼: 누르는 자리 44px는 ::after 로(초점 테두리가 글자만 감싸 아래 줄을 가리지 않음)
+   69 마우스 화면: 숫자 칸에 올리면 바탕 한 단계 진하게 */
+#orderList .need.prebox:not(.has) { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+#orderList .need.prebox:not(.has) b { font-size: 16px; font-weight: 700; }
+#orderList .nmbtn { padding: 0; margin: 0; }
+#orderList .nmbtn::after { content: ""; position: absolute; inset: -11px 0; }
+@media (hover: hover) and (pointer: fine) {
+  #orderList .fld:not(:focus-within):not(.ro):hover { background: color-mix(in srgb, var(--fill-2) 75%, var(--line)); }
+}
