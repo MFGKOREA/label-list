@@ -3084,7 +3084,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const ev = eventTagged(d), p = fc * fcBias(d).k, a = fcBlendB() > 0 ? dataBase(d, ev) : null, k = nearWx(d, p, a);
     return k < 0.999 ? `발주 날씨 ${Math.round((k - 1) * 100)}%` : "";
   };
-  const dfWhyText = (d) => [dfWhy(d).parts.filter((p) => Math.abs(p.p) >= 1 || p.name).map((p) => (Math.abs(p.p) >= 1 ? `${p.t} ${p.p > 0 ? "+" : ""}${p.p}%` : p.t)).join(" · "), nearNote(d)].filter(Boolean).join(" · "); // 11/19 KM "한파 행사 비 글씨 잘려 보여": 행사 이름은 아래 행사 줄에 있으니 "행사"만, 길면 두 줄
+  const WX_HIDE = /^(비|한파)$/; /* 12/6 KM "비 한파 안보이게만": 글씨만 숨김, 계산(dfWhy.k·발주 날씨 보정)은 그대로 */
+  const dfWhyText = (d) => [dfWhy(d).parts.filter((p) => !WX_HIDE.test(p.t) && (Math.abs(p.p) >= 1 || p.name)).map((p) => (Math.abs(p.p) >= 1 ? `${p.t} ${p.p > 0 ? "+" : ""}${p.p}%` : p.t)).join(" · ")].filter(Boolean).join(" · "); // 11/19 KM "한파 행사 비 글씨 잘려 보여": 행사 이름은 아래 행사 줄에 있으니 "행사"만, 길면 두 줄
   const dfcHTML = (d, de) => {
     const w = dfWhyText(d);
     return `<span class="dfc" title="같은 요일·공휴일 실제 매출로 낸 예상 + 이번 주 Forecast 트렌드 절반 반영${w ? " · " + w : ""}">${de ? (Math.round(de / 1e4) * 1e4).toLocaleString("ko-KR") : "–"}${w ? `<small>${esc(w)}</small>` : ""}</span>`;
