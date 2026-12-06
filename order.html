@@ -1967,6 +1967,29 @@ button.bm-row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) { #orderList .need.m-fade { animation: none !important; } }
 @media (min-width: 390px) { #orderList .c-meta .warnnote { white-space: pre-line; } }
 #orderList .nmbtn { display: inline-block; max-width: 100%; padding: 11px 0; margin: -11px 0; vertical-align: top; } /* 누르는 자리 44px, 모양·줄 높이 그대로 */
+/* 12/6 13차 독립 평가(71, 대비 상한 걸림) 반영 15차
+   56 결과 칸 아래 글(사전발주 필요량 등)은 투명도 없이 이름표 회색(#686868, 5:1) — 숫자만 연두
+   57 경고 칸도 누르면 초점 번짐이 보임, 경고 빨강은 한 가지(--rose-strong)
+   58 390 아래 [어제와 같음] 자리를 두 번 비우던 것(26px 빈 띠) 없앰, 예상 줄·[어제와 같음] 간격 4px
+   59 사전발주 예상 재고 숫자 16/700 + 단위 작게, 약한 경고에 [맞아요] */
+:root { --rose-halo: rgba(184, 50, 31, .16); }
+:root[data-theme="dark"] { --rose-halo: rgba(255, 120, 100, .2); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rose-halo: rgba(255, 120, 100, .2); } }
+#orderList .need > span:not(.lack) { opacity: 1; }
+#orderList .need.prebox > span { color: var(--label-ink); }
+#orderList .fld.warn { box-shadow: 0 0 0 2px var(--rose-strong) !important; }
+#orderList .fld.warn:focus-within { box-shadow: 0 0 0 2px var(--rose-strong), 0 0 0 5px var(--rose-halo) !important; background: var(--surface); }
+@media (max-width: 389.98px) { #orderList .cell:has(.samebtn:not([hidden])) .c-bot:not(.pre) { margin-bottom: 0; } }
+#orderList .c-bot .samebtn { top: calc(100% + 4px); }
+#orderList .c-bot .estchip, #orderList .stk .estfilled { top: calc(3px - var(--est-row)); }
+#orderList .c-bot.pre .fld.ro b { font-size: 16px; font-weight: 700; }
+#orderList .c-bot.pre .fld.ro b small { font-size: 12px; font-weight: 600; margin-left: 2px; }
+#orderList .c-meta .warnok { position: relative; margin-left: 4px; padding: 1px 8px; border: 1px solid var(--sold-line); border-radius: 999px; background: var(--surface); color: var(--fg); font-size: 12px; font-weight: 700; line-height: normal; white-space: nowrap; touch-action: manipulation; vertical-align: baseline; }
+#orderList .c-meta .warnok::after { content: ""; position: absolute; inset: -12px -6px; }
+#orderList .c-meta .warnok:active { background: var(--fill-2); }
+@media (min-width: 390px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { margin-top: calc(3px - var(--est-row)); } }
+#orderList .need .sr-only { color: var(--fg); } /* 안 보이는 글이지만 대비 검사에서 걸리지 않게 */
+#orderList .need.prebox { color: var(--label-ink); }
 
 </style>
 </head>
@@ -5942,7 +5965,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
       const e = pc.e, sv = pc.sv, r = c0.none ? null : pc.r, gap = !!(e && e.unk);
-      const sShow = gap ? "입고 확인" : isFinite(pc.sD) ? r1(pc.sD / (it.box || 1)) + (it.box ? it.boxLabel : esc(unit)) : "–";
+      const sShow = gap ? "입고 확인" : isFinite(pc.sD) ? r1(pc.sD / (it.box || 1)) + `<small>${esc(it.box ? it.boxLabel : unit)}</small>` : "–"; /* 12/6 단위는 숫자 옆 작게 */
       const q = r && !r.none ? r.orderQty : null;
       d.innerHTML = top + `<div class="c-bot pre"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${gap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${inc0 ? incHtml(it, d0, unit) : ""}${!w0.canOrder ? `<span class="boxnote">${DOW[dow(d0)]}요일 발주 없음</span>` : ""}</span>` +
         `<span class="fld ro${e ? " est" : ""}"><span>${DOW[dow(w0.deliv)]} 예상 재고</span><b>${sShow}</b></span>` +
@@ -6006,7 +6029,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       if (!jw) { si.removeAttribute("aria-invalid"); if (n) { si.setAttribute("aria-describedby", ids.filter((x) => x !== n.id).join(" ")); n.remove(); } return; }
       si.setAttribute("aria-invalid", "true");
       if (!n) { n = document.createElement("span"); n.className = "boxnote warnnote"; n.id = "wn" + ++estSeq; const m = d.querySelector(".c-meta"), v0 = m && m.firstElementChild; if (v0 && !v0.className) v0.after(n); else if (m) m.prepend(n); /* 숨긴 업체 이름 뒤에 (앞에 두면 업체 이름이 드러남) */ si.setAttribute("aria-describedby", [n.id, ...ids].join(" ")); }
-      n.textContent = `${jw.when} ${jw.b} →\n오늘 ${jw.a} 맞나요?`; /* 좁은 왼쪽 칸에선 화살표 뒤에서 줄바꿈 */
+      n.textContent = `${jw.when} ${jw.b} →\n오늘 ${jw.a} 맞나요?`;
+      if (!jw.hard) { const ok = document.createElement("button"); ok.type = "button"; ok.className = "warnok"; ok.textContent = "맞아요"; ok.addEventListener("click", () => { jumpOk.add(it.key + "|" + v.s); jumpWarn.delete(it.key); setWarn(null); si.focus(); }); n.append(" ", ok); } /* 12/6 약한 경고에도 답할 길: [맞아요]면 이 값은 다시 안 물음 */ /* 좁은 왼쪽 칸에선 화살표 뒤에서 줄바꿈 */
     };
     si.addEventListener("input", () => { jumpWarn.delete(it.key); setWarn(null); });
     if (jumpWarn.get(it.key) === v.s) { const jw0 = jumpOf(it, num(v.s)); if (jw0) setWarn(jw0); else jumpWarn.delete(it.key); } /* 12/6 목록을 다시 그려도 약한 급변 경고(3~4배)는 남김 — 이 화면을 연 동안만 */

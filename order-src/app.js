@@ -3428,7 +3428,7 @@
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
       const e = pc.e, sv = pc.sv, r = c0.none ? null : pc.r, gap = !!(e && e.unk);
-      const sShow = gap ? "입고 확인" : isFinite(pc.sD) ? r1(pc.sD / (it.box || 1)) + (it.box ? it.boxLabel : esc(unit)) : "–";
+      const sShow = gap ? "입고 확인" : isFinite(pc.sD) ? r1(pc.sD / (it.box || 1)) + `<small>${esc(it.box ? it.boxLabel : unit)}</small>` : "–"; /* 12/6 단위는 숫자 옆 작게 */
       const q = r && !r.none ? r.orderQty : null;
       d.innerHTML = top + `<div class="c-bot pre"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${gap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${inc0 ? incHtml(it, d0, unit) : ""}${!w0.canOrder ? `<span class="boxnote">${DOW[dow(d0)]}요일 발주 없음</span>` : ""}</span>` +
         `<span class="fld ro${e ? " est" : ""}"><span>${DOW[dow(w0.deliv)]} 예상 재고</span><b>${sShow}</b></span>` +
@@ -3492,7 +3492,8 @@
       if (!jw) { si.removeAttribute("aria-invalid"); if (n) { si.setAttribute("aria-describedby", ids.filter((x) => x !== n.id).join(" ")); n.remove(); } return; }
       si.setAttribute("aria-invalid", "true");
       if (!n) { n = document.createElement("span"); n.className = "boxnote warnnote"; n.id = "wn" + ++estSeq; const m = d.querySelector(".c-meta"), v0 = m && m.firstElementChild; if (v0 && !v0.className) v0.after(n); else if (m) m.prepend(n); /* 숨긴 업체 이름 뒤에 (앞에 두면 업체 이름이 드러남) */ si.setAttribute("aria-describedby", [n.id, ...ids].join(" ")); }
-      n.textContent = `${jw.when} ${jw.b} →\n오늘 ${jw.a} 맞나요?`; /* 좁은 왼쪽 칸에선 화살표 뒤에서 줄바꿈 */
+      n.textContent = `${jw.when} ${jw.b} →\n오늘 ${jw.a} 맞나요?`;
+      if (!jw.hard) { const ok = document.createElement("button"); ok.type = "button"; ok.className = "warnok"; ok.textContent = "맞아요"; ok.addEventListener("click", () => { jumpOk.add(it.key + "|" + v.s); jumpWarn.delete(it.key); setWarn(null); si.focus(); }); n.append(" ", ok); } /* 12/6 약한 경고에도 답할 길: [맞아요]면 이 값은 다시 안 물음 */ /* 좁은 왼쪽 칸에선 화살표 뒤에서 줄바꿈 */
     };
     si.addEventListener("input", () => { jumpWarn.delete(it.key); setWarn(null); });
     if (jumpWarn.get(it.key) === v.s) { const jw0 = jumpOf(it, num(v.s)); if (jw0) setWarn(jw0); else jumpWarn.delete(it.key); } /* 12/6 목록을 다시 그려도 약한 급변 경고(3~4배)는 남김 — 이 화면을 연 동안만 */

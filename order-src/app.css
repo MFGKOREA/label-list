@@ -1947,3 +1947,26 @@ button.bm-row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) { #orderList .need.m-fade { animation: none !important; } }
 @media (min-width: 390px) { #orderList .c-meta .warnnote { white-space: pre-line; } }
 #orderList .nmbtn { display: inline-block; max-width: 100%; padding: 11px 0; margin: -11px 0; vertical-align: top; } /* 누르는 자리 44px, 모양·줄 높이 그대로 */
+/* 12/6 13차 독립 평가(71, 대비 상한 걸림) 반영 15차
+   56 결과 칸 아래 글(사전발주 필요량 등)은 투명도 없이 이름표 회색(#686868, 5:1) — 숫자만 연두
+   57 경고 칸도 누르면 초점 번짐이 보임, 경고 빨강은 한 가지(--rose-strong)
+   58 390 아래 [어제와 같음] 자리를 두 번 비우던 것(26px 빈 띠) 없앰, 예상 줄·[어제와 같음] 간격 4px
+   59 사전발주 예상 재고 숫자 16/700 + 단위 작게, 약한 경고에 [맞아요] */
+:root { --rose-halo: rgba(184, 50, 31, .16); }
+:root[data-theme="dark"] { --rose-halo: rgba(255, 120, 100, .2); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rose-halo: rgba(255, 120, 100, .2); } }
+#orderList .need > span:not(.lack) { opacity: 1; }
+#orderList .need.prebox > span { color: var(--label-ink); }
+#orderList .fld.warn { box-shadow: 0 0 0 2px var(--rose-strong) !important; }
+#orderList .fld.warn:focus-within { box-shadow: 0 0 0 2px var(--rose-strong), 0 0 0 5px var(--rose-halo) !important; background: var(--surface); }
+@media (max-width: 389.98px) { #orderList .cell:has(.samebtn:not([hidden])) .c-bot:not(.pre) { margin-bottom: 0; } }
+#orderList .c-bot .samebtn { top: calc(100% + 4px); }
+#orderList .c-bot .estchip, #orderList .stk .estfilled { top: calc(3px - var(--est-row)); }
+#orderList .c-bot.pre .fld.ro b { font-size: 16px; font-weight: 700; }
+#orderList .c-bot.pre .fld.ro b small { font-size: 12px; font-weight: 600; margin-left: 2px; }
+#orderList .c-meta .warnok { position: relative; margin-left: 4px; padding: 1px 8px; border: 1px solid var(--sold-line); border-radius: 999px; background: var(--surface); color: var(--fg); font-size: 12px; font-weight: 700; line-height: normal; white-space: nowrap; touch-action: manipulation; vertical-align: baseline; }
+#orderList .c-meta .warnok::after { content: ""; position: absolute; inset: -12px -6px; }
+#orderList .c-meta .warnok:active { background: var(--fill-2); }
+@media (min-width: 390px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { margin-top: calc(3px - var(--est-row)); } }
+#orderList .need .sr-only { color: var(--fg); } /* 안 보이는 글이지만 대비 검사에서 걸리지 않게 */
+#orderList .need.prebox { color: var(--label-ink); }
