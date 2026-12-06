@@ -101,6 +101,6 @@ t("Z3 오늘 이미 했으면 안 함 / 자정 넘으면 어제 것은 안 함",
   t("W11 30분 안 GW 로그인 시도가 남아 있음 → 안 엶 (2번 제한을 진짜 전송에 남김)", wd(W, {}, {}, { tries: 1 }), (r) => !r.go && /로그인/.test(r.why));
   t("W12 계획 off: 1 → 안 엶 · ttlMin 5 → 5분", [wd(W, {}, {}, { plan: [{ kind: "warm", off: 1 }] }), wd(W, {}, {}, { plan: [{ kind: "warm", ttlMin: 5 }] })], (r) => !r[0].go && r[1].go && r[1].ttl === 5 * 60e3);
   t("W13 발주 시간대(12:30~14:45)에도 엶 (발주 때문에 여는 창)", warmDue(ms(`${T}T13:00`), { at: ms(`${T}T12:59`), day: T }, {}, {}), (r) => r.go);
-  t("W14 실제 계획의 warm 항목 → 켜짐·10분", wd(W, {}, {}, { plan: SHIPPED }), (r) => r.go && r.ttl === 10 * 60e3);
+  t("W14 실제 계획의 warm 항목 → 꺼짐(12/6 KM \"미리 준비 창 X\")", wd(W, {}, {}, { plan: SHIPPED }), (r) => !r.go && /꺼짐/.test(r.why));
   t("W15 warm은 당일 되풀이 항목이 아님", periodJobs(SHIPPED), (r) => !r.some((j) => j.kind === "warm")); }
 console.log(`${pass}/${n} 통과`); process.exit(pass === n ? 0 : 1);

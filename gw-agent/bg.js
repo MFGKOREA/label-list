@@ -510,14 +510,14 @@ async function tickOnce(why) {
 //  hr.js(hr.pljec.cloud에 들어가는 스크립트)가 읽어서 보내 주면 시트 kv의 hrStatus에 적고 탭을 닫는다.
 //  사람이 쓰는 창 뒤에 탭 하나를 열어 조용히 읽는다(창을 띄우지 않음). 발주·매출 자동 창이 도는 중이면 양보.
 const HR_URL = "https://hr.pljec.cloud/";
-const HR = { mins: [5], from: 9 * 60, to: 22 * 60 + 30, gap: 50 * 60e3, late: 70 * 60e3, // 1.17.8 (11/20 KM "매장 크롬 너무 자주 띄우지 말자"): 15분마다 → 1시간에 한 번(:05)
+const HR = { mins: [10], /* 1.19.2 (12/6 KM "매 시간 + 10분") */ from: 9 * 60, to: 22 * 60 + 30, gap: 50 * 60e3, late: 70 * 60e3, // 1.17.8 (11/20 KM "매장 크롬 너무 자주 띄우지 말자"): 15분마다 → 1시간에 한 번(:05)
   budget: 4 * 60e3, errGap: 15 * 60e3, loginGap: 60 * 60e3 };
 function hrDue(now, st) {
   const d = new Date(now), hm = d.getHours() * 60 + d.getMinutes();
   if (hm < HR.from || hm > HR.to) return false; // 영업시간 밖에는 쉼
   if (st.fg && now - (st.at || 0) >= 60e3) return true; // 숨은 탭에서 화면이 안 그려졌을 때: 1분 뒤 화면에 보이게 한 번
   if (now - (st.at || 0) < HR.gap) return false;
-  if (HR.mins.indexOf(d.getMinutes()) >= 0) return true; // 매시 :05
+  if (HR.mins.indexOf(d.getMinutes()) >= 0) return true; // 매시 :10 (1.19.2)
   return now - (st.at || 0) > HR.late; // 밀린 차례는 18분이 지나면 따라잡음
 }
 async function hrWindowId() { // 사람이 보는 보통 창에 뒤 탭으로 (최소화된 창이면 다른 창)

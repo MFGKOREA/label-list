@@ -73,7 +73,7 @@ const odd = Array.isArray(SHIPPED) ? SHIPPED.filter((j) => !(j && ((KNOWN.has(j.
 { const CP = SHIPPED.filter((j) => j && j.kind === "close");
   t("Z0 실제 계획의 마감 수집 항목: 하나 · key 없음 · 라인체크는 꺼 둠(알림은 KM 확인 뒤)", CP, (r) => r.length === 1 && !r[0].key && r[0].linecheck !== 1 && /^\d\d:\d\d$/.test(r[0].at)); }
 { const WP = SHIPPED.filter((j) => j && j.kind === "warm");
-  t("Z1 실제 계획의 미리 준비 창 항목: 하나 · key 없음 · 켜짐(KM 12/5 켜기) · 10분", WP, (r) => r.length === 1 && !r[0].key && r[0].off !== 1 && +r[0].ttlMin === 10);
+  t("Z1 실제 계획의 미리 준비 창 항목: 하나 · key 없음 · 꺼짐(12/6 KM \"미리 준비 창 X\") · 10분", WP, (r) => r.length === 1 && !r[0].key && r[0].off === 1 && +r[0].ttlMin === 10);
   t("Z2w warm 항목은 할 일(jobs)로 안 집음 (key 없음, 예전 확장과 같음)", P(base(N), N, { pc: true }, PLAN.concat(WP)), (r) => r.act === "none"); }
 /* 1.18.0 아침 대조: 밤에 읽은 날(closeDay)은 확정값과 견주려고 아침에 Gross를 한 번 더 읽음 (collect.py와 같은 규칙) */
 { const CPLAN = PLAN.concat([{ id: "close-1", kind: "close", at: "21:10", verify: 1 }]);
