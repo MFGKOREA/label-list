@@ -1884,3 +1884,19 @@ button.bm-row:active { background: var(--fill); }
 :root[data-theme="dark"] #orderList .fld > span { color: var(--muted); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #orderList .fld > span { color: var(--muted); } }
 #orderList .c-name .odtag { font-size: 12px; background: var(--fill-2); color: var(--muted); vertical-align: 1px; }
+/* 12/6 6차 독립 평가(83점) 반영 8차
+   ㊲ 알림일 뿐인 왼쪽 글(반영 ±N%, 박스 환산, 업체 메모)은 회색 — 빨강은 '입고 확인 필요'·'수지'·'단위' 같은 진짜 문제만
+   ㊳ 예상으로 채운 재고에서 나온 발주필요: 꽉 찬 연두 대신 점선 연두 테두리(세지 않은 숫자로 바로 발주하지 않게). 숫자·계산은 그대로
+   ㊴ 품목 이름이 한 글자만 다음 줄로 넘어가지 않게(text-wrap: balance)
+   ㊵ [어제와 같음]은 재고 칸 왼쪽 끝에 맞춤(왼쪽 글 자리로 삐져나가지 않게), 칸 이름표 색 토큰 */
+:root { --label-ink: #686868; }
+:root[data-theme="dark"] { --label-ink: var(--muted); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --label-ink: var(--muted); } }
+#orderList .fld > span { color: var(--label-ink); }
+#orderList .c-meta .boxnote.info { color: var(--muted); font-weight: 600; }
+#orderList .cell:has(input.isest) .need.buy { background: transparent; color: var(--accent-text); box-shadow: none; outline: 1.5px dashed var(--accent-text); outline-offset: -1.5px; }
+#orderList .c-name { text-wrap: balance; }
+#orderList .c-bot .samebtn { left: 0; transform: none; }
+#orderList .c-bot .samebtn:active { transform: scale(.95); }
+/* ㊶ 375폭 이상: 왼쪽 글을 예상 줄 높이부터 시작(이름과 숫자 칸 사이 왼쪽 빈 띠 없앰). 숫자 칸 자리는 그대로 */
+@media (min-width: 375px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { align-self: start; margin-top: calc(4px - var(--est-row)); padding-top: 4px; } }
