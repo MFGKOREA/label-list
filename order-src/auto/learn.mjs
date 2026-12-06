@@ -30,8 +30,28 @@ const r = await page.evaluate(() => {
   const hitOf = (l) => { const z = l.filter((x) => x.pF != null && isFinite(x.actual) && isFinite(x.e)); if (!z.length) return null; const hit = z.filter((x) => Math.abs(x.pF - x.actual) <= Math.max(x.u || 1, 0.1 * Math.abs(x.e))).length, ae = z.reduce((t, x) => t + Math.abs(x.pF - x.actual), 0), se = z.reduce((t, x) => t + Math.abs(x.e), 0); return { n: z.length, hit: hit / z.length * 100, wape: se ? ae / se * 100 : null }; };
   const sc = (M.scores || []).filter((s) => !s.src), rng = (a, b) => sc.filter((s) => s.end > a && s.end <= b);
   // 살펴볼 품목: 최근 14일에 3번 넘게 채점됐고 오차가 한쪽으로만 쏠린 것 (주간 점검이 원인을 봄)
-  const by = {}; rng(add(T, -14), T).forEach((s) => { if (s.pF == null || !isFinite(s.actual)) return; const o = (by[s.key] = by[s.key] || { name: s.name, n: 0, bias: 0, abs: 0, e: 0 }); o.n++; o.bias += s.pF - s.actual; o.abs += Math.abs(s.pF - s.actual); o.e += Math.abs(s.e || 0); });
-  const watch = Object.values(by).filter((o) => o.n >= 3 && o.abs > 0 && Math.abs(o.bias) / o.abs >= 0.8 && o.abs / Math.max(o.e, 1) > 0.25).sort((a, b) => b.abs / Math.max(b.e, 1) - a.abs / Math.max(a.e, 1)).slice(0, 6).map((o) => ({ name: o.name, n: o.n, dir: o.bias > 0 ? "예상 사용이 실제보다 많음" : "예상 사용이 실제보다 적음", rel: Math.round(o.abs / Math.max(o.e, 1) * 100) }));
+  const by = {}; rng(add(T, -14), T).forEach((s) => { if (s.pF == null || !isFinite(s.actual)) return; const o = (by[s.key] = by[s.key] || { key: s.key, name: s.name, n: 0, bias: 0, abs: 0, e: 0 }); o.n++; o.bias += s.pF - s.actual; o.abs += Math.abs(s.pF - s.actual); o.e += Math.abs(s.e || 0); });
+  const watch = Object.values(by).filter((o) => o.n >= 3 && o.abs > 0 && Math.abs(o.bias) / o.abs >= 0.8 && o.abs / Math.max(o.e, 1) > 0.25).sort((a, b) => b.abs / Math.max(b.e, 1) - a.abs / Math.max(a.e, 1)).slice(0, 6).map((o) => ({ name: o.name, n: o.n, dir: o.bias > 0 ? "예상 사용이 실제보다 많음" : "예상 사용이 실제보다 적음", rel: Math.round(o.abs / Math.max(o.e, 1) * 100), key: o.key, over: o.bias > 0 }));
+  // 12/6 KM "한쪽으로 쏠린다 싶으면 판매량 추이를 봐": 쏠린 품목마다 그 품목을 쓰는 메뉴의 판매(메뉴 × 레시피)를 최근 2주 ↔ 그 전 2주로 견줌.
+  //  하루 사용(메뉴 역산)과 Gross 100만원당 사용, 많이 쓰는 메뉴 2개의 주간 판매 수. 메뉴 판매가 없는 날은 뺌
+  const sell = watch.map((w) => {
+    const it = M.items.find((i) => i.key === w.key); if (!it) return null;
+    const half = [{ u: 0, g: 0, nd: 0 }, { u: 0, g: 0, nd: 0 }], per = new Map();
+    for (let k = 1; k <= 28; k++) {
+      const d = add(T, -k), h = k <= 14 ? 1 : 0, rows = C.dayRowsOf("menuDay." + d); if (!rows.length) continue;
+      half[h].nd++; half[h].g += C.dayGross(d, true).v;
+      rows.forEach((x) => { const z = M.resolveMenu(x.m, x.c); if (!z || z.skip || !z.recipe) return; const v = (M.perMenu(z.recipe, d).acc.get(it.key) || 0) * n(x.q) * (z.mult || 1); if (!v) return;
+        half[h].u += v; const o = per.get(x.m) || { u: 0, q: [0, 0] }; o.u += v; o.q[h] += n(x.q) * (z.mult || 1); per.set(x.m, o); });
+    }
+    if (!half[0].nd || !half[1].nd) return { name: w.name, none: true };
+    const day = half.map((x) => x.u / x.nd), per1m = half.map((x) => (x.g > 0 ? x.u / (x.g / 1e6) : 0));
+    if (!(day[0] + day[1] > 0)) return { name: w.name, none: true, unit: it.pk.stock || "" };
+    const k = day[0] > 0 ? day[1] / day[0] : null, kg = per1m[0] > 0 ? per1m[1] / per1m[0] : null;
+    const top = [...per].sort((a, b) => b[1].u - a[1].u).slice(0, 2).map(([m, o]) => ({ m, q: o.q.map((x, i) => x / Math.max(1, half[i].nd) * 7) }));
+    const up = kg != null && kg >= 1.15, dn = kg != null && kg <= 0.87;
+    const why = w.over ? (dn ? "판매 줄어 설명됨" : "판매는 " + (up ? "늘었는데도" : "그대로인데") + " 많이 잡힘 → 레시피·로스·세기 확인") : (up ? "판매 늘어 설명됨" : "판매는 " + (dn ? "줄었는데도" : "그대로인데") + " 모자람 → 레시피·로스·세기 확인");
+    return { name: w.name, unit: it.pk.stock || "", day, k, kg, top, why };
+  }).filter(Boolean);
   const cnt = (o) => ({ s: Object.values(o || {}).filter((v) => v && v.s !== "" && v.s != null && !v.est).length, o: Object.values(o || {}).filter((v) => v && +v.o > 0).length });
   const noFc = []; for (let i = 0; i < 7; i++) { const d = add(T, i); if (!(n((fc[d] || {}).fc) > 0)) noFc.push(d); }
   const ag = db.misAgent || {};
@@ -42,7 +62,7 @@ const r = await page.evaluate(() => {
   const up = trend.filter((x) => x.tau >= 1.2).sort((a, b) => b.tau - a.tau).slice(0, 5), down = trend.filter((x) => x.tau <= 0.8).sort((a, b) => a.tau - b.tau).slice(0, 5);
   return { T, Y, r86, up, down, dowY: new Date(Y + "T00:00:00Z").getUTCDay(), ratioY: ratio(Y), hasFcY: n((fc[Y] || {}).fc) > 0, menuY: !!db["menuDay." + Y], menuDays: Object.keys(db).filter((k) => /^menuDay\.\d/.test(k)).length,
     mape7: mape(add(T, -7), Y), mape7p: mape(add(T, -14), add(T, -8)), hit7: hitOf(rng(add(T, -7), T)), hit7p: hitOf(rng(add(T, -14), add(T, -7))), hit28: hitOf(rng(add(T, -28), T)),
-    watch, cntY: cnt(db["input." + Y]), cntT: cnt(db["input." + T]), noFc, bias: C.fcBias().label, pcAgoMin: ag.at ? Math.round((Date.now() - ag.at) / 60000) : null, pcVer: ag.ver || null, logIds: (db.learnlog || []).map((e) => e.id) };
+    watch, sell, cntY: cnt(db["input." + Y]), cntT: cnt(db["input." + T]), noFc, bias: C.fcBias().label, pcAgoMin: ag.at ? Math.round((Date.now() - ag.at) / 60000) : null, pcVer: ag.ver || null, logIds: (db.learnlog || []).map((e) => e.id) };
 });
 await close();
 const DOW = "일월화수목금토", md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`, pc = (x) => (x == null ? "–" : Math.round(x) + "%");
@@ -52,6 +72,7 @@ console.log(`Forecast 오차(하루 평균): 최근 7일 ${r.mape7 ? pc(r.mape7.
 console.log(`예상 재고 적중 / WAPE: 최근 7일 ${r.hit7 ? pc(r.hit7.hit) + " / " + pc(r.hit7.wape) + " (" + r.hit7.n + "쌍)" : "–"} · 그 전 7일 ${r.hit7p ? pc(r.hit7p.hit) + " / " + pc(r.hit7p.wape) + " (" + r.hit7p.n + "쌍)" : "–"} · 28일 ${r.hit28 ? pc(r.hit28.hit) + " / " + pc(r.hit28.wape) + " (" + r.hit28.n + "쌍)" : "–"}`);
 console.log(`살펴볼 품목(한쪽으로 쏠린 오차): ${r.watch.length ? r.watch.map((w) => `${w.name}(${w.n}번, ${w.dir}, 재고 대비 ${w.rel}%)`).join(" · ") : "없음"}`);
 const q1 = (x) => (Math.round(x * 10) / 10).toString();
+if (r.sell.length) console.log(`쏠린 품목 판매 추이(메뉴 × 레시피, 최근 2주 ÷ 그 전 2주): ${r.sell.map((x) => x.none ? `${x.name} 메뉴 연결 없음(판매로 못 봄 → 세기·다른 품목 따라 쓰는지 확인)` : `${x.name} 하루 ${q1(x.day[0])}→${q1(x.day[1])}${x.unit}(Gross당 ×${x.kg != null ? x.kg.toFixed(2) : "–"}; ${x.top.map((t) => `${t.m} 주 ${Math.round(t.q[0])}→${Math.round(t.q[1])}개`).join(", ")}) → ${x.why}`).join(" · ")}`);
 console.log(`${r.r86.some((x) => x.night) ? "내일" : "오늘"} 86 위험(센 값·예상 포함): ${r.r86.length ? r.r86.length + "개 · " + r.r86.slice(0, 8).map((x) => `${x.name} ${x.when}(${x.est ? "예상 " : ""}재고 ${q1(x.have)}${x.unit}·${q1(x.short)} 부족)`).join(" · ") : "없음"}`);
 console.log(`메뉴 추세(최근 28일 ÷ 지난 수불 달, 앱엔 반만 반영): 늘어남 ${r.up.length ? r.up.map((x) => `${x.name} ×${x.tau.toFixed(2)}`).join(" · ") : "없음"} / 줄어듦 ${r.down.length ? r.down.map((x) => `${x.name} ×${x.tau.toFixed(2)}`).join(" · ") : "없음"}`);
 console.log(`Forecast 빈 날(오늘부터 7일): ${r.noFc.length ? r.noFc.map(md).join(", ") : "없음"} · PC 마지막 신호 ${r.pcAgoMin == null ? "없음" : r.pcAgoMin + "분 전"} · 확장 ${r.pcVer || "?"}`);
