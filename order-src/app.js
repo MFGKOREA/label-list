@@ -2185,12 +2185,12 @@
   const CK = '<svg class="ck" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.4 4.9 9 9.8 3.4"/></svg>';
   // 필요량 칸 다시 그리기: 발주완료·충분으로 바뀌면 톡 튀어나오고(체크가 그려짐), 같은 칸에서 숫자만 바뀌면 위/아래로 굴러서 바뀜
   function swapNeed(box, html) {
-    const old = box.firstElementChild, oc = old ? old.className.replace(/\s*\bm-pop\b/g, "") : ""; /* 12/6 지난 톡 표시는 빼고 비교 — 치는 동안 같은 상태면 다시 톡 하지 않게 */
+    const old = box.firstElementChild, oc = old ? old.className.replace(/\s*\bm-(pop|fade)\b/g, "") : ""; /* 12/6 지난 톡 표시는 빼고 비교 — 치는 동안 같은 상태면 다시 톡 하지 않게 */
     const ot = old ? [...old.children].filter((x) => x.tagName !== "EM").map((x) => x.textContent) : [];
     box.innerHTML = html;
     const nw = box.firstElementChild;
     if (!old || !nw || calm()) return;
-    if (nw.className !== oc) { if (/\b(done|enough)\b/.test(nw.className)) nw.classList.add("m-pop"); return; }
+    if (nw.className !== oc) { nw.classList.add(/\b(done|enough)\b/.test(nw.className) ? "m-pop" : "m-fade"); return; } /* 12/6 다른 상태 바뀜도 160ms 옅게 */
     if (box.closest(".cell")?.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; /* 12/6 치는 동안은 숫자 굴림 없이 바로 */
     const kids = [...nw.children].filter((x) => x.tagName !== "EM");
     kids.forEach((el, i) => {
@@ -3423,7 +3423,7 @@
     // 품절 기록 (11/15 KM "2주안 기획들 실행해", 3번): 86 위험·검색한 품목·0을 센 품목·이미 기록한 품목에만 [품절 기록] → soldout.날짜 = {품목: "18:12"}.
     //  다시 누르면 지움. 품절 횟수를 재야 86 알림 효과("품절 −50%")를 볼 수 있음. 계산에는 아직 안 씀
     const soldMap = () => db["soldout." + TODAY] || {}, showSold = !preMode && (!!soldMap()[it.key] || !!rk86 || !!($("q") && $("q").value.trim()) || (counted(v) && num(v.s) === 0));
-    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
+    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${cardName(it) !== it.name ? `<button type="button" class="nmbtn" aria-expanded="false">${esc(cardName(it))}</button>` : esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
     // 사전발주 ON: 예상 재고와 사전발주 필요량 두 칸만
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
@@ -3491,13 +3491,14 @@
       f.classList.toggle("warn", !!jw);
       if (!jw) { si.removeAttribute("aria-invalid"); if (n) { si.setAttribute("aria-describedby", ids.filter((x) => x !== n.id).join(" ")); n.remove(); } return; }
       si.setAttribute("aria-invalid", "true");
-      if (!n) { n = document.createElement("span"); n.className = "boxnote warnnote"; n.id = "wn" + ++estSeq; const m = d.querySelector(".c-meta"); if (m) m.prepend(n); si.setAttribute("aria-describedby", [n.id, ...ids].join(" ")); }
-      n.textContent = `${jw.when} ${jw.b} → 오늘 ${jw.a} 맞나요?`;
+      if (!n) { n = document.createElement("span"); n.className = "boxnote warnnote"; n.id = "wn" + ++estSeq; const m = d.querySelector(".c-meta"), v0 = m && m.firstElementChild; if (v0 && !v0.className) v0.after(n); else if (m) m.prepend(n); /* 숨긴 업체 이름 뒤에 (앞에 두면 업체 이름이 드러남) */ si.setAttribute("aria-describedby", [n.id, ...ids].join(" ")); }
+      n.textContent = `${jw.when} ${jw.b} →\n오늘 ${jw.a} 맞나요?`; /* 좁은 왼쪽 칸에선 화살표 뒤에서 줄바꿈 */
     };
-    si.addEventListener("input", () => setWarn(null));
+    si.addEventListener("input", () => { jumpWarn.delete(it.key); setWarn(null); });
+    if (jumpWarn.get(it.key) === v.s) { const jw0 = jumpOf(it, num(v.s)); if (jw0) setWarn(jw0); else jumpWarn.delete(it.key); } /* 12/6 목록을 다시 그려도 약한 급변 경고(3~4배)는 남김 — 이 화면을 연 동안만 */
     d.addEventListener("change", (ev) => {
       // 급변 확인 (jumpOf, 11/15 KM "둘 다 넣기"): 4배 넘게 튀면 저장 전에 한 번 묻고, 3~4배는 예전처럼 알림만. 같은 값은 한 번만 물음
-      const jw = jumpOf(it, num(v.s)); setWarn(jw && !jumpOk.has(it.key + "|" + v.s) ? jw : null);
+      const jw = jumpOf(it, num(v.s)), jwOn = jw && !jumpOk.has(it.key + "|" + v.s); setWarn(jwOn ? jw : null); if (jwOn && !jw.hard) jumpWarn.set(it.key, v.s); else jumpWarn.delete(it.key);
       if (jw && ev.target === si) {
         if (jw.hard && !jumpOk.has(it.key + "|" + v.s)) {
           if (!confirm(`${it.name}\n${jw.when} ${jw.b} → 오늘 ${jw.a} (4배 넘게 차이)\n\n${jw.a} 맞나요?\n맞으면 [확인], 다시 넣으려면 [취소]`)) {
@@ -3537,7 +3538,7 @@
   // 급변 확인 (11/15 KM "둘 다 넣기"): 직전에 센 재고(3일 안) + 그 사이 입고보다 4배 넘게 많거나, 1/4 아래로 줄었는데 예상 사용량으론 설명이 안 되면
   //  저장 전에 "44 맞나요?"를 한 번 물음(hard). 3~4배는 예전처럼 알림만(soft).
   //  근거: 10/19~11/14 재고 기록 1,564건 중 앞뒤보다 4배 넘게 튄 값 11건(냉동사각어묵 4→44→5 등). 하나가 그 품목 사용량 학습을 몇 주 흔듦
-  const jumpOk = new Set(); // "맞아요" 한 값(품목|값)은 다시 안 물음
+  const jumpOk = new Set(), jumpWarn = new Map(); // "맞아요" 한 값(품목|값)은 다시 안 물음
   function jumpOf(it, a) {
     if (!isFinite(a) || preMode) return null;
     for (let k = 1; k <= 3; k++) {
@@ -4533,7 +4534,7 @@
   let shortCnt = null;
   const shortNm = (n) => String(n).replace(/^냉동[_\s]*/, "").replace(/\((?![^)]*\d)[^)]*\)/g, "").replace(/_.*$/, "").trim() || String(n);
   const cardName = (it) => { if (!shortCnt) { shortCnt = new Map(); model().items.filter((i) => !i.ledgerOnly).forEach((i) => shortCnt.set(shortNm(i.name), (shortCnt.get(shortNm(i.name)) || 0) + 1)); } const s = shortNm(it.name); return shortCnt.get(s) > 1 ? it.name : s; };
-  document.addEventListener("click", (e) => { const n = e.target.closest(".c-name[data-full]"); if (!n || n.dataset.full === n.dataset.short || !n.firstChild) return; const full = n.firstChild.nodeValue === n.dataset.short; n.firstChild.nodeValue = full ? n.dataset.full : n.dataset.short; });
+  document.addEventListener("click", (e) => { const n = e.target.closest(".c-name[data-full]"); if (!n || n.dataset.full === n.dataset.short || !n.firstChild) return; const b = n.querySelector(".nmbtn"), t = b ? b.firstChild : n.firstChild; if (!t) return; const full = t.nodeValue === n.dataset.short; t.nodeValue = full ? n.dataset.full : n.dataset.short; if (b) b.setAttribute("aria-expanded", String(full)); }); /* 12/6 줄인 이름은 버튼(키보드·화면 읽기로도 펼침) */
   // 12/5 KM "예상재고로 다 채워줘": 카드 재고칸 위 "예상 N"과 같은 값(재고칸 단위). 예상이 없거나 입고를 모르면 null
   function estFillVal(it) {
     const l0 = logOn(it, TODAY), e0 = estStock(it, TODAY, null, l0 ? isMeat(l0.t, it) : it.thaw > 0 && new Date().getHours() < MEAT_H);

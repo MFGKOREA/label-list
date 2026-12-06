@@ -1926,3 +1926,24 @@ button.bm-row:active { background: var(--fill); }
 @media (max-width: 480px) { #orderList .c-bot .fld input { font-size: 16px; } }
 @keyframes m-up { from { transform: translateY(30%); opacity: 0; } }
 @keyframes m-down { from { transform: translateY(-30%); opacity: 0; } }
+/* 12/6 12차 독립 평가(81.5) 반영 14차
+   52 약한 급변 경고(3~4배)는 목록을 다시 그려도 남음(이 화면을 연 동안), 경고 줄이 숨긴 업체 이름을 드러내지 않음
+   53 줄인 품목 이름은 버튼(키보드·화면 읽기로 펼침, aria-expanded) — 모양은 그대로
+   54 사전발주 카드도 같은 규칙: 390 아래 왼쪽 글은 아래 줄, 필요량 칸은 '예상 재고에서 나온 발주필요'와 같은 점선 연두(진한 회색 #4d4d4d 없앰), 예상 재고 칸 점선은 회색 4.9:1
+   55 결과 칸 글자 위아래 가운데, 필요량 회색 숫자 굵기 700, 상태가 바뀌면 160ms 옅게 */
+#orderList .nmbtn { all: unset; cursor: pointer; overflow-wrap: anywhere; word-break: keep-all; }
+#orderList .nmbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+@media (max-width: 389.98px) {
+  #orderList .c-bot.pre { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 8px; column-gap: 8px; }
+  #orderList .c-bot.pre > .c-meta { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px; padding-left: 6px; }
+  #orderList .c-bot.pre > .c-meta > span { white-space: nowrap; }
+}
+#orderList .need.prebox.has { background: var(--fill-2); color: var(--accent-text); outline: 1.5px dashed var(--accent-text); outline-offset: -1.5px; }
+#orderList .fld.est { outline-color: var(--muted); }
+#orderList .need > b { line-height: 1.1; }
+#orderList .need.none b { font-weight: 700; }
+#orderList .need.m-fade { animation: m-fade 160ms ease-out; }
+@keyframes m-fade { from { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #orderList .need.m-fade { animation: none !important; } }
+@media (min-width: 390px) { #orderList .c-meta .warnnote { white-space: pre-line; } }
+#orderList .nmbtn { display: inline-block; max-width: 100%; padding: 11px 0; margin: -11px 0; vertical-align: top; } /* 누르는 자리 44px, 모양·줄 높이 그대로 */
