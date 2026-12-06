@@ -3423,7 +3423,7 @@
     // 품절 기록 (11/15 KM "2주안 기획들 실행해", 3번): 86 위험·검색한 품목·0을 센 품목·이미 기록한 품목에만 [품절 기록] → soldout.날짜 = {품목: "18:12"}.
     //  다시 누르면 지움. 품절 횟수를 재야 86 알림 효과("품절 −50%")를 볼 수 있음. 계산에는 아직 안 씀
     const soldMap = () => db["soldout." + TODAY] || {}, showSold = !preMode && (!!soldMap()[it.key] || !!rk86 || !!($("q") && $("q").value.trim()) || (counted(v) && num(v.s) === 0));
-    const top = `<div class="c-top"><span class="c-name" role="heading" aria-level="2" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</span>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
+    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
     // 사전발주 ON: 예상 재고와 사전발주 필요량 두 칸만
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
@@ -3485,19 +3485,28 @@
       const rows = [...document.querySelectorAll("#orderList .cell[data-key]")], nx = rows[rows.indexOf(d) + 1];
       jump(nx ? { key: nx.dataset.key, f: 0 } : null);
     }));
-    si.addEventListener("input", () => { si.parentElement.classList.remove("warn"); si.removeAttribute("aria-invalid"); });
+    /* 12/6 급변 경고: 빨간 테두리만 남던 것 → 이유를 카드에 한 줄(왼쪽 글 맨 앞, 화면 읽기 설명), 맞다고 하거나 고치면 지움 */
+    const setWarn = (jw) => {
+      const f = si.parentElement, ids = (si.getAttribute("aria-describedby") || "").split(" ").filter(Boolean); let n = d.querySelector(".warnnote");
+      f.classList.toggle("warn", !!jw);
+      if (!jw) { si.removeAttribute("aria-invalid"); if (n) { si.setAttribute("aria-describedby", ids.filter((x) => x !== n.id).join(" ")); n.remove(); } return; }
+      si.setAttribute("aria-invalid", "true");
+      if (!n) { n = document.createElement("span"); n.className = "boxnote warnnote"; n.id = "wn" + ++estSeq; const m = d.querySelector(".c-meta"); if (m) m.prepend(n); si.setAttribute("aria-describedby", [n.id, ...ids].join(" ")); }
+      n.textContent = `${jw.when} ${jw.b} → 오늘 ${jw.a} 맞나요?`;
+    };
+    si.addEventListener("input", () => setWarn(null));
     d.addEventListener("change", (ev) => {
       // 급변 확인 (jumpOf, 11/15 KM "둘 다 넣기"): 4배 넘게 튀면 저장 전에 한 번 묻고, 3~4배는 예전처럼 알림만. 같은 값은 한 번만 물음
-      const jw = jumpOf(it, num(v.s)); si.parentElement.classList.toggle("warn", !!jw); if (jw) si.setAttribute("aria-invalid", "true"); else si.removeAttribute("aria-invalid");
+      const jw = jumpOf(it, num(v.s)); setWarn(jw && !jumpOk.has(it.key + "|" + v.s) ? jw : null);
       if (jw && ev.target === si) {
         if (jw.hard && !jumpOk.has(it.key + "|" + v.s)) {
           if (!confirm(`${it.name}\n${jw.when} ${jw.b} → 오늘 ${jw.a} (4배 넘게 차이)\n\n${jw.a} 맞나요?\n맞으면 [확인], 다시 넣으려면 [취소]`)) {
             // 취소: 저장하지 않고 칸을 저장된 값으로 되돌린 뒤 다시 넣게 함
-            si.value = (inp[it.key] || {}).s ?? ""; live(); si.parentElement.classList.remove("warn"); si.removeAttribute("aria-invalid");
+            si.value = (inp[it.key] || {}).s ?? ""; live(); setWarn(null);
             setTimeout(() => { orderFocus = null; si.focus(); si.select(); }, 0);
             return;
           }
-          jumpOk.add(it.key + "|" + v.s);
+          jumpOk.add(it.key + "|" + v.s); setWarn(null);
         } else if (!jw.hard) toast(`⚠ ${jw.msg}. 숫자 확인해 주세요`, 5000);
       }
       const was = pinRank(it, win, inp[it.key]), was86 = !preMode && !!risk1(it, inp[it.key]);

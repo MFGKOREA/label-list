@@ -1910,9 +1910,19 @@ button.bm-row:active { background: var(--fill); }
 #orderList .c-name { min-width: min(100%, calc(var(--nmw, 5) * 1em + 2px)); }
 #orderList .c-top .c-tags { margin-left: auto; }
 #orderList .fld input::placeholder { color: var(--label-ink); }
-#orderList .c-meta .soldbtn { border-color: #949494; }
-:root[data-theme="dark"] #orderList .c-meta .soldbtn { border-color: #6a6a6a; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #orderList .c-meta .soldbtn { border-color: #6a6a6a; } }
 #orderList .cell:has(input.isest) .need.buy { background: var(--fill-2); }
 #orderList .c-bot .samebtn b { font-weight: 700; }
 @media (max-width: 389.98px) { #orderList .c-bot:not(.pre) > .c-meta { align-items: center; } #orderList .c-bot:not(.pre) > .c-meta .soldbtn { margin-top: 0; } }
+/* 12/6 11차 독립 평가(83) 반영 13차
+   ㊿ 급변 경고: 빨간 테두리에 이유 한 줄(왼쪽 글 맨 앞 '어제 33 → 오늘 9999 맞나요?'), [확인]하거나 고치면 둘 다 지움
+   51 품목 이름은 진짜 제목(h2), 숫자 칸은 좁은 화면이면 마우스 화면도 16px(6자리 안 넘침), 품절 기록 테두리 토큰, 숫자 굴림 거리 55 → 30% */
+:root { --sold-line: #949494; }
+:root[data-theme="dark"] { --sold-line: #6a6a6a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sold-line: #6a6a6a; } }
+#orderList .c-meta .soldbtn, :root[data-theme="dark"] #orderList .c-meta .soldbtn { border-color: var(--sold-line); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #orderList .c-meta .soldbtn { border-color: var(--sold-line); } }
+#orderList h2.c-name { margin: 0; }
+#orderList .c-meta .warnnote { color: var(--rose-strong); font-weight: 700; flex-basis: 100%; }
+@media (max-width: 480px) { #orderList .c-bot .fld input { font-size: 16px; } }
+@keyframes m-up { from { transform: translateY(30%); opacity: 0; } }
+@keyframes m-down { from { transform: translateY(-30%); opacity: 0; } }
