@@ -1873,7 +1873,7 @@ button.bm-row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   #orderList .rise, .need.m-pop, .need.m-pop .ck path, .need .m-up, .need .m-down { animation: none !important; }
 }
-#orderList .stk .estfill { position: absolute; left: 0; top: calc(2px - var(--est-row)); padding: 4px 0 4px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
+#orderList .stk .estfill { position: absolute; left: 0; top: calc(4px - var(--est-row)); pointer-events: none; padding: 4px 0 4px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
 #orderList .c-bot .fld { padding: 4px 6px; }
 #orderList .fld input { letter-spacing: -0.04em; }
 .c-meta .soldbtn:active { background: var(--fill-2); }
@@ -1911,6 +1911,8 @@ button.bm-row:active { background: var(--fill); }
 @media (min-width: 375px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { align-self: start; margin-top: calc(4px - var(--est-row)); padding-top: 4px; } }
 /* 12/6 7차 독립 평가(90점) 반영 9차: 포션 글자 진하게(3.7 → 4.5:1 이상), 품목 이름은 제목(화면 읽기로 품목마다 건너뛰기), 예상 줄 다시 읽힘, 숫자 칸 6자리 여유, 안 쓰는 색 규칙·튀는 곡선 지움, 등장 기다림 최대 0.16초 */
 #orderList .need em.por { opacity: 1; }
+/* 12/6 8차 독립 평가(89.5) 반영 10차: '예상으로 채움'을 '예상 N'과 같은 높이(눌리지 않던 2px 띠 없앰), 화면 읽기 이름 = 보이는 이름, 경고 테두리 번쩍임은 바로(그림자 전환 없음) */
+#orderList .cell.flash { transition: none; }
 
 </style>
 </head>
@@ -5910,6 +5912,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})" aria-describedby="nb${estSeq}"></label>` +
       `<span class="needbox" id="nb${estSeq}">${draw()}</span></div>`;
     const [si, ii] = d.querySelectorAll("input");
+    { /* 12/6 화면 읽기 이름 = 화면에 보이는 짧은 이름 + 칸 이름표('등심270g 재고 EA'). aria-label(전체 이름)은 시험·검색용으로 둠 */ const q = estSeq, nm = d.querySelector(".c-name"), [l1, l2] = [si, ii].map((x) => x && x.parentElement.firstElementChild); if (nm && l1 && l2) { nm.id = "nm" + q; l1.id = "l1" + q; l2.id = "l2" + q; si.setAttribute("aria-labelledby", `nm${q} l1${q}`); ii.setAttribute("aria-labelledby", `nm${q} l2${q}`); } }
     const sb = d.querySelector(".soldbtn");
     if (sb) {
       const paint = () => { const t = soldMap()[it.key]; sb.classList.toggle("on", !!t); sb.setAttribute("aria-pressed", String(!!t)); sb.textContent = t ? `품절 ${t} · 취소` : "품절 기록"; };

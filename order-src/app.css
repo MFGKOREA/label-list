@@ -1853,7 +1853,7 @@ button.bm-row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   #orderList .rise, .need.m-pop, .need.m-pop .ck path, .need .m-up, .need .m-down { animation: none !important; }
 }
-#orderList .stk .estfill { position: absolute; left: 0; top: calc(2px - var(--est-row)); padding: 4px 0 4px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
+#orderList .stk .estfill { position: absolute; left: 0; top: calc(4px - var(--est-row)); pointer-events: none; padding: 4px 0 4px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
 #orderList .c-bot .fld { padding: 4px 6px; }
 #orderList .fld input { letter-spacing: -0.04em; }
 .c-meta .soldbtn:active { background: var(--fill-2); }
@@ -1891,3 +1891,5 @@ button.bm-row:active { background: var(--fill); }
 @media (min-width: 375px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { align-self: start; margin-top: calc(4px - var(--est-row)); padding-top: 4px; } }
 /* 12/6 7차 독립 평가(90점) 반영 9차: 포션 글자 진하게(3.7 → 4.5:1 이상), 품목 이름은 제목(화면 읽기로 품목마다 건너뛰기), 예상 줄 다시 읽힘, 숫자 칸 6자리 여유, 안 쓰는 색 규칙·튀는 곡선 지움, 등장 기다림 최대 0.16초 */
 #orderList .need em.por { opacity: 1; }
+/* 12/6 8차 독립 평가(89.5) 반영 10차: '예상으로 채움'을 '예상 N'과 같은 높이(눌리지 않던 2px 띠 없앰), 화면 읽기 이름 = 보이는 이름, 경고 테두리 번쩍임은 바로(그림자 전환 없음) */
+#orderList .cell.flash { transition: none; }
