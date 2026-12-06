@@ -1788,3 +1788,9 @@ button.bm-row:active { background: var(--fill); }
   :root:not([data-theme="light"]) #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(118, 172, 149, .18); }
 }
 @media (prefers-reduced-motion: reduce) { #orderList .cell, #orderList .cell[data-need]::after, #orderList .fld { transition: none; } }
+/* 12/6 KM "엑셀로 뽑아서 쓰거든": 프랩 탭 [엑셀로 저장] — 안내 줄 아래 한 줄 */
+.prepx { margin: -6px 0 12px; }
+.prepx button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--accent-text); font-size: 14px; font-weight: 800; touch-action: manipulation; }
+.prepx button small { color: var(--muted); font-size: 12px; font-weight: 600; }
+.prepx button:active { transform: scale(0.97); }
+.prepx button:disabled { opacity: .6; }
