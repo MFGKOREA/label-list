@@ -2191,6 +2191,7 @@
     const nw = box.firstElementChild;
     if (!old || !nw || calm()) return;
     if (nw.className !== oc) { if (/\b(done|enough)\b/.test(nw.className)) nw.classList.add("m-pop"); return; }
+    if (box.closest(".cell")?.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return; /* 12/6 치는 동안은 숫자 굴림 없이 바로 */
     const kids = [...nw.children].filter((x) => x.tagName !== "EM");
     kids.forEach((el, i) => {
       if (ot[i] == null || el.textContent === ot[i]) return;
@@ -3322,7 +3323,7 @@
   }
   // 사전발주: 고른 날이 앞날이면 오늘 센 품목도 그날까지 예상, 오늘이면 안 센 품목만 예상
   /* 12/6 화면 읽기: 카드 140개마다 알림 칸을 두면 시끄러움 → 하나만, 고친 카드의 결과만 읽음 */
-  let sayT = 0; const sayNeed = (name, box) => { clearTimeout(sayT); sayT = setTimeout(() => { let r = document.getElementById("needLive"); if (!r) { r = document.createElement("div"); r.id = "needLive"; r.className = "sr-only"; r.setAttribute("aria-live", "polite"); document.body.append(r); } r.textContent = box && box.isConnected ? `${name} ${box.innerText.replace(/\s+/g, " ").trim()}` : ""; }, 700); }; /* 치는 동안은 기다렸다가 마지막 결과만 */
+  let sayT = 0; const sayNeed = (name, box) => { const msg = box ? `${name} ${box.innerText.replace(/\s+/g, " ").trim()}` : ""; clearTimeout(sayT); sayT = setTimeout(() => { let r = document.getElementById("needLive"); if (!r) { r = document.createElement("div"); r.id = "needLive"; r.className = "sr-only"; r.setAttribute("aria-live", "polite"); document.body.append(r); } r.textContent = msg; }, 700); }; /* 글은 친 순간 잡아 둠 — Enter로 목록이 다시 그려져도 읽힘 */ /* 치는 동안은 기다렸다가 마지막 결과만 */
   let estSeq = 0;
   const estFor = (it, v) => (!preMode ? null : pDay() === TODAY && counted(v) ? null : estStock(it, pDay()));
   // 맨 위 "발주 필요" 칸 순서: 0 발주필요 → 1 부족·여유(한 묶음) → 3 발주완료(맨 아래), -1 = 위로 안 올림
@@ -3447,9 +3448,9 @@
     d.innerHTML = top + lastLine +
       `<div class="c-bot"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${estGap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${balGap ? `<span class="boxnote" title="시작재고+입고−사용−로스가 기말−미충족과 맞지 않습니다">수지</span>` : ""}${unitGap ? `<span class="boxnote" title="묶음 올림이 리드타임 사용량과 안전재고를 못 덮습니다">단위</span>` : ""}${it.packN ? `<span class="boxnote">재고는 ${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}으로<br>1${it.boxLabel === "PK" ? "박스" : esc(it.pk.order || unit)} = ${it.packN}${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}</span>` : it.box ? `<span class="boxnote">재고는 박스로<br>1박스 = ${it.box}${esc(unit === "PK" ? "팩" : unit)}</span>` : ""}${incHtml(it, TODAY, unit)}${c0 && !c0.none && c0.famAdd >= 0.05 ? `<span class="famnote" title="가족 행사일 웰컴 만다린 샐러드 몫">가족 행사 +${r1(c0.famAdd)}${esc(unit)}</span>` : ""}<span class="incnote wipnote"${wipTxt() ? "" : " hidden"}>${wipTxt()}</span><span class="boxnote cutnote"${cutTxt() ? "" : " hidden"}>${esc(cutTxt())}</span>${vc.days && vc.note ? `<span class="boxnote">${esc(vc.note)}</span>` : ""}${it.thaw ? `<span class="boxnote thawnote">해동 ${it.thaw}일</span>` : ""}${it.useK !== 1 ? `<span class="boxnote">반영 ${it.useK > 1 ? "+" : ""}${Math.round((it.useK - 1) * 100)}%</span>` : ""}${showSold ? '<button type="button" class="soldbtn" aria-pressed="false">품절 기록</button>' : ""}</span>` +
       // 재고칸 + 그 위 예상 재고 상자 (11/15 KM "예상 재고는 원래 위치에서 진하게") + 그 아래 작은 [어제와 같음 N] (11/19 KM "카드 재고칸 아래로 작게": 오늘 안 셌고 어제 센 값이 있을 때만, 누르면 그 값이 들어가 저장)
-      (() => { const estId = "es" + (++estSeq); return `<div class="stk">${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" id="${estId}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(pe.why) : ""}">${estTxt}</span>` : ""}<label class="fld"><span>재고 ${it.box ? esc(it.boxLabel) : esc(unit)}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.s)}"${v.est ? ' class="isest" title="예상 재고로 채운 값 (센 값을 넣으면 검정)"' : ""} aria-label="${esc(it.name)} 재고(${it.box ? it.boxLabel : esc(unit)})"${estTxt ? ` aria-describedby="${estId}"` : ""}></label>${sameBtn}</div>`; })() +
-      `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})"></label>` +
-      `<span class="needbox">${draw()}</span></div>`;
+      (() => { const sq = ++estSeq, estId = "es" + sq, efId = "ef" + sq; return `<div class="stk">${v.est ? `<span class="estfill" id="${efId}">예상으로 채움</span>` : ""}${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" id="${estId}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(pe.why) : ""}">${estTxt}</span>` : ""}<label class="fld"><span>재고 ${it.box ? esc(it.boxLabel) : esc(unit)}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.s)}"${v.est ? ' class="isest" title="예상 재고로 채운 값 (센 값을 넣으면 검정)"' : ""} aria-label="${esc(it.name)} 재고(${it.box ? it.boxLabel : esc(unit)})"${estTxt || v.est ? ` aria-describedby="${[v.est ? efId : "", estTxt ? estId : "", "nb" + estSeq].filter(Boolean).join(" ")}"` : ` aria-describedby="nb${estSeq}"`}></label>${sameBtn}</div>`; })() +
+      `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})" aria-describedby="nb${estSeq}"></label>` +
+      `<span class="needbox" id="nb${estSeq}">${draw()}</span></div>`;
     const [si, ii] = d.querySelectorAll("input");
     const sb = d.querySelector(".soldbtn");
     if (sb) {
@@ -3463,7 +3464,7 @@
       });
     }
     const live = () => { v.s = si.value.trim(); if (v.mis && ii.value.trim() !== String(v.o ?? "")) { v.mis = 0; const t = d.querySelector(".mis-tag"); if (t) t.remove(); } v.o = ii.value.trim(); swapNeed(d.querySelector(".needbox"), draw()); sayNeed(it.name, d.querySelector(".needbox")); const wn = d.querySelector(".wipnote"); if (wn) { const t = wipTxt(); wn.textContent = t; wn.hidden = !t; } const cn = d.querySelector(".cutnote"); if (cn) { const t = cutTxt(); cn.textContent = t; cn.hidden = !t; } const e1 = estFor(it, v); si.parentElement.classList.toggle("est", !!e1); si.parentElement.firstElementChild.textContent = (e1 ? "예상 " : "재고 ") + (it.box ? it.boxLabel : unit); }; /* 12/6 단위는 칸 이름표에 (메타의 단위 한 줄 뺌) */
-    si.addEventListener("input", () => { si._typed = 1; if (v.est) { delete v.est; si.classList.remove("isest"); si.removeAttribute("title"); } }); /* 12/6 예상으로 채운 칸에 센 값을 넣으면 바로 검정 (같은 숫자를 넣어도 센 값) */
+    si.addEventListener("input", () => { si._typed = 1; if (v.est) { delete v.est; si.classList.remove("isest"); si.removeAttribute("title"); const ef = d.querySelector(".estfill"); if (ef) { si.setAttribute("aria-describedby", (si.getAttribute("aria-describedby") || "").split(" ").filter((x) => x !== ef.id).join(" ")); ef.remove(); } } }); /* 12/6 예상으로 채운 칸에 센 값을 넣으면 바로 검정 (같은 숫자를 넣어도 센 값) */
     si.addEventListener("input", live); ii.addEventListener("input", live);
     si.addEventListener("input", () => { const sb = d.querySelector(".samebtn"); if (sb) sb.hidden = si.value.trim() !== ""; });
     d.querySelector(".samebtn")?.addEventListener("click", (e) => { si.value = e.currentTarget.dataset.s; si.dispatchEvent(new Event("input", { bubbles: true })); si.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -3483,15 +3484,15 @@
       const rows = [...document.querySelectorAll("#orderList .cell[data-key]")], nx = rows[rows.indexOf(d) + 1];
       jump(nx ? { key: nx.dataset.key, f: 0 } : null);
     }));
-    si.addEventListener("input", () => si.parentElement.classList.remove("warn"));
+    si.addEventListener("input", () => { si.parentElement.classList.remove("warn"); si.removeAttribute("aria-invalid"); });
     d.addEventListener("change", (ev) => {
       // 급변 확인 (jumpOf, 11/15 KM "둘 다 넣기"): 4배 넘게 튀면 저장 전에 한 번 묻고, 3~4배는 예전처럼 알림만. 같은 값은 한 번만 물음
-      const jw = jumpOf(it, num(v.s)); si.parentElement.classList.toggle("warn", !!jw);
+      const jw = jumpOf(it, num(v.s)); si.parentElement.classList.toggle("warn", !!jw); if (jw) si.setAttribute("aria-invalid", "true"); else si.removeAttribute("aria-invalid");
       if (jw && ev.target === si) {
         if (jw.hard && !jumpOk.has(it.key + "|" + v.s)) {
           if (!confirm(`${it.name}\n${jw.when} ${jw.b} → 오늘 ${jw.a} (4배 넘게 차이)\n\n${jw.a} 맞나요?\n맞으면 [확인], 다시 넣으려면 [취소]`)) {
             // 취소: 저장하지 않고 칸을 저장된 값으로 되돌린 뒤 다시 넣게 함
-            si.value = (inp[it.key] || {}).s ?? ""; live(); si.parentElement.classList.remove("warn");
+            si.value = (inp[it.key] || {}).s ?? ""; live(); si.parentElement.classList.remove("warn"); si.removeAttribute("aria-invalid");
             setTimeout(() => { orderFocus = null; si.focus(); si.select(); }, 0);
             return;
           }
