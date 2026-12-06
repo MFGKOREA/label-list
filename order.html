@@ -1886,7 +1886,7 @@ button.bm-row:active { background: var(--fill); }
 
     <div id="pPrep" hidden>
       <div class="banner" id="prepBanner"></div>
-      <div class="prepx"><button type="button" id="prepXlsx"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>엑셀로 저장 <small>오늘부터 7일 프랩 시트</small></button></div>
+      <div class="prepx"><button type="button" id="prepXlsx"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>엑셀로 저장 <small>월~일 프랩 시트</small></button></div>
       <div class="group" id="prepList"></div>
     </div>
   </section>
@@ -7351,8 +7351,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
 
   // ---------- 프랩 시트 엑셀 저장 (12/6 KM "엑셀로 뽑아서 쓰거든") ----------
-  //  오늘부터 7일: 주간 요약 1장 + 날짜마다 1장. 예상·만들 양은 프랩 탭과 같은 계산(prepEntries · prepTarget · prepRpu).
-  //  날짜 시트의 '만들 양'은 엑셀 수식이라 재고만 적으면 바로 나옴. 엑셀 도구(ExcelJS)는 처음 누를 때만 내려받음.
+  //  엑셀 도구(ExcelJS)는 처음 누를 때만 내려받음.
   const XLJS = "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js";
   let xljsP = null;
   const loadExcelJS = () => window.ExcelJS ? Promise.resolve(window.ExcelJS) : (xljsP = xljsP || new Promise((ok, fail) => {
@@ -7368,93 +7367,114 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       if (!ex) return { name, code, section, shelf, note: "", u: "", e: null, t: null, st: 0.1, base: null, bu: "" };
       const dd = prepDisp(ex.unit, ex.e); if (ex.label && dd.f === 1) dd.u = ex.label;
       const st = ex.step > 1 || ex.unit === "EA" ? (ex.step || 1) : /^(g|cc)$/.test(dd.u) ? 1 : 0.1;
-      return { name, code, section, shelf, note: ex.note || "", u: dd.u, e: +prepRpu(ex.e / dd.f, dd.u), eRaw: ex.e / dd.f, t: prepTarget(ex, shelf) / dd.f, st, base: ex.e, bu: ex.label || ex.unit };
+      return { name, code, section, shelf, note: ex.note || "", u: dd.u, e: +prepRpu(ex.e / dd.f, dd.u), eRaw: ex.e / dd.f, eDay: (ex.eDay || ex.e) / dd.f, t: prepTarget(ex, shelf) / dd.f, st, base: ex.e, bu: ex.label || ex.unit };
     });
     return { g, rows };
   }
+  // KM 프랩 시트 틀(12/6 KM "내 프랩시트 틀로" · "그래 저거를 최첨단으로"): 월~일 한 장, 날마다 ON HAND · PREP · ASAP.
+  //  HOT / COLD 나눔·보관 Pan·주말(목~일) 빨강은 KM 시트 그대로. PREP 은 수식: 재고(ON HAND) 비면 그날 목표, 적으면 만들 양(0이면 '충분').
+  //  ASAP 은 재고가 그날 쓸 양보다 적으면 ●. 숫자는 프랩 탭과 같은 계산(prepXRows).
   async function exportPrepXlsx() {
     const btn = $("prepXlsx"); if (btn) { btn.disabled = true; btn.dataset.t = btn.dataset.t || btn.innerHTML; btn.textContent = "엑셀 만드는 중…"; }
     try {
       const EJ = await loadExcelJS(), M = model();
-      const days = Array.from({ length: 7 }, (_, i) => addDays(TODAY, i)), data = days.map((d) => ({ d, ...prepXRows(M, d) }));
-      const F = "맑은 고딕", INK = "FF3F7A62", ACC = "FF76AC95", SOFT = "FFE6F1EC", LINE = "FFE3E6E4", MUT = "FF8A8F8C";
-      const fnt = (size = 10, bold = false, argb = "FF222222", ex = {}) => ({ name: F, size, bold, color: { argb }, ...ex });
+      const w0 = dow(TODAY), mon = addDays(TODAY, w0 === 0 ? 1 : w0 === 6 ? 2 : 1 - w0); /* 토·일엔 다음 주, 평일엔 이번 주 월요일부터 */
+      const days = Array.from({ length: 7 }, (_, i) => addDays(mon, i)), data = days.map((d) => ({ d, ...prepXRows(M, d) }));
+      const F = "맑은 고딕", RED = "FFFF0000", GRN = "FF00B050", HEAD = "FFB8CCE4", INK = "FF1F6B4F";
+      const fnt = (size, bold = false, argb = "FF000000", ex = {}) => ({ name: F, size, bold, color: { argb }, ...ex });
       const fill = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
-      const bot = { bottom: { style: "thin", color: { argb: LINE } } };
-      const md = (d) => `${+d.slice(5, 7)}.${+d.slice(8, 10)}`, lab = (d) => `${d.slice(5, 7)}.${d.slice(8, 10)} ${DOW[dow(d)]}`;
+      const mid = { horizontal: "center", vertical: "middle" };
       const wb = new EJ.Workbook(); wb.creator = "발주앱";
-      // 주간 요약
-      const S = wb.addWorksheet("주간 요약", { properties: { tabColor: { argb: INK } }, views: [{ state: "frozen", xSplit: 3, ySplit: 6, showGridLines: false }],
-        pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "5:6" } });
-      S.headerFooter.oddFooter = "&C&8주간 프랩 예상 · &P / &N";
-      S.columns = [6.5, 24, 6.5, ...days.map(() => 8.5), 9].map((width) => ({ width }));
-      S.getCell("A1").value = "PREP SHEET · WEEKLY"; S.getCell("A1").font = fnt(9, true, ACC);
-      S.getCell("A2").value = `${md(days[0])} – ${md(days[6])} 프랩 예상`; S.getCell("A2").font = fnt(18, true); S.getRow(2).height = 30;
-      S.getCell("A3").value = "날짜 시트(아래 탭)를 그날 아침에 열어 재고만 적으세요  ·  색이 진할수록 많이 만드는 날"; S.getCell("A3").font = fnt(9, false, MUT);
-      const sh = ["번호", "프랩", "단위", ...days.map((d) => `${+d.slice(8, 10)}일 ${DOW[dow(d)]}`), "합계"], NC = sh.length, LC = S.getColumn(NC - 1).letter;
-      sh.forEach((h, j) => { const c = S.getCell(5, j + 1); c.value = h; c.font = fnt(9.5, true, "FFFFFFFF"); c.fill = fill(INK); c.alignment = { horizontal: j === 1 ? "left" : "center", vertical: "middle", indent: j === 1 ? 1 : 0 }; });
-      S.getRow(5).height = 24;
-      S.getCell(6, 2).value = "Forecast (백만 원)"; S.getCell(6, 2).font = fnt(9, true, MUT);
-      data.forEach((x, k) => { const c = S.getCell(6, 4 + k); c.value = Math.round(x.g.v) || null; c.numFmt = '0.0,,"M"'; c.font = fnt(9, true, MUT); });
-      S.getCell(6, NC).value = { formula: `SUM(D6:${LC}6)` }; S.getCell(6, NC).numFmt = '0.0,,"M"'; S.getCell(6, NC).font = fnt(9, true, MUT);
-      for (let j = 1; j <= NC; j++) { S.getCell(6, j).fill = fill("FFF6F8F7"); S.getCell(6, j).border = bot; }
-      const secRow = (ws, r, txt, n) => { ws.mergeCells(r, 1, r, n); const c = ws.getCell(r, 1); c.value = txt; c.font = fnt(10, true, INK); c.fill = fill(SOFT); c.alignment = { vertical: "middle", indent: 1 }; ws.getRow(r).height = 21; };
-      let r = 6, sec = null;
-      data[0].rows.forEach((x, i) => {
-        if (x.section !== sec) { sec = x.section; secRow(S, ++r, sec ? `${sec} LINE` : "기타", NC); }
-        r++; const intU = /^(g|cc)$/.test(x.bu);
-        S.getCell(r, 1).value = x.code; S.getCell(r, 2).value = x.name; S.getCell(r, 3).value = x.bu;
-        data.forEach((y, k) => { const v = y.rows[i] && y.rows[i].base; const c = S.getCell(r, 4 + k); c.value = v == null ? null : Math.round(v * (intU ? 1 : 10)) / (intU ? 1 : 10); c.numFmt = intU ? "0" : "0.0"; c.font = fnt(10.5); });
-        const t = S.getCell(r, NC); t.value = { formula: `SUM(D${r}:${LC}${r})` }; t.numFmt = intU ? "0" : "0.0"; t.font = fnt(10.5, true, INK);
-        S.getCell(r, 1).font = fnt(9, true, MUT); S.getCell(r, 2).font = fnt(10.5, true); S.getCell(r, 3).font = fnt(9, false, MUT);
-        for (let j = 1; j <= NC; j++) { const c = S.getCell(r, j); c.border = bot; c.alignment = { horizontal: j === 2 ? "left" : j === 1 || j === 3 ? "center" : "right", vertical: "middle", indent: j === 2 ? 1 : 0 }; }
-        S.addConditionalFormatting({ ref: `D${r}:${LC}${r}`, rules: [{ type: "colorScale", cfvo: [{ type: "min" }, { type: "max" }], color: [{ argb: "FFFFFFFF" }, { argb: "FF9CC9B5" }] }] });
-        S.getRow(r).height = 20;
-      });
-      // 날짜 시트
-      data.forEach(({ d, g, rows }) => {
-        const we = dow(d) === 0 || dow(d) === 6;
-        const ws = wb.addWorksheet(lab(d), { properties: { tabColor: { argb: we ? "FFE0A458" : ACC } }, views: [{ state: "frozen", ySplit: 5, showGridLines: false, zoomScale: 110 }],
-          pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, printTitlesRow: "5:5", margins: { left: 0.35, right: 0.35, top: 0.45, bottom: 0.5, header: 0.2, footer: 0.25 } } });
-        ws.headerFooter.oddFooter = `&C&8${lab(d)} 프랩  ·  &P / &N`;
-        ws.columns = [6.5, 24, 34, 7, 6.5, 9, 9.5, 10.5, 6].map((width) => ({ width }));
-        ws.getCell("A1").value = "PREP SHEET"; ws.getCell("A1").font = fnt(9, true, ACC);
-        ws.getCell("A2").value = `${+d.slice(5, 7)}월 ${+d.slice(8, 10)}일 (${DOW[dow(d)]}) 프랩`; ws.getCell("A2").font = fnt(18, true); ws.getRow(2).height = 30;
-        ws.getCell("F2").value = "Forecast"; ws.getCell("F2").font = fnt(9, false, MUT); ws.getCell("F2").alignment = { horizontal: "right", vertical: "bottom" };
-        ws.mergeCells("G2:I2"); ws.getCell("G2").value = `${won(g.v)}원${g.src === "fc" ? "" : " (추정)"}`; ws.getCell("G2").font = fnt(14, true, INK); ws.getCell("G2").alignment = { horizontal: "right", vertical: "bottom" };
-        ws.getCell("A3").value = "재고만 적으면 만들 양이 자동으로 나와요  ·  다 만들면 완료 칸에 ✓"; ws.getCell("A3").font = fnt(9, false, MUT);
-        ws.getRow(4).height = 6;
-        ["번호", "프랩", "기준 · Yield", "보관", "단위", "예상", "재고", "만들 양", "완료"].forEach((h, j) => { const c = ws.getCell(5, j + 1); c.value = h; c.font = fnt(9.5, true, "FFFFFFFF"); c.fill = fill(INK); c.alignment = { horizontal: j === 1 || j === 2 ? "left" : "center", vertical: "middle", indent: j === 1 || j === 2 ? 1 : 0 }; });
-        ws.getRow(5).height = 24;
-        let r = 5, sec = null; const first = 6;
-        rows.forEach((x) => {
-          if (x.section !== sec) { sec = x.section; secRow(ws, ++r, sec ? `${sec} LINE` : "기타", 9); }
-          r++; const nf = x.st >= 1 ? "0" : "0.0";
-          [x.code, x.name, x.note, x.shelf || null, x.u, x.e].forEach((v, j) => { ws.getCell(r, j + 1).value = v === "" ? null : v; });
-          ws.getCell(r, 4).numFmt = '0"일"'; ws.getCell(r, 6).numFmt = nf;
-          const gC = ws.getCell(r, 7); gC.fill = fill("FFFFFBEA"); gC.font = fnt(11, true); gC.dataValidation = { type: "decimal", operator: "greaterThanOrEqual", formulae: [0], allowBlank: true, showErrorMessage: true, error: "0 이상 숫자만 넣어 주세요" };
-          const hC = ws.getCell(r, 8);
-          hC.value = x.t == null ? "–" : { formula: `IF(G${r}="","",IF(${+x.t.toFixed(6)}-G${r}<=${+x.eRaw.toFixed(6)}*0.03,"충분",CEILING(${+x.t.toFixed(6)}-G${r}-0.000001,${x.st})))` };
-          hC.numFmt = nf; hC.font = fnt(12, true, INK);
-          const iC = ws.getCell(r, 9); iC.dataValidation = { type: "list", formulae: ['"✓"'], allowBlank: true }; iC.font = fnt(12, true, ACC);
-          ws.getCell(r, 1).font = fnt(9, true, MUT); ws.getCell(r, 2).font = fnt(11, true); ws.getCell(r, 3).font = fnt(8.5, false, MUT);
-          ws.getCell(r, 4).font = fnt(9, false, MUT); ws.getCell(r, 5).font = fnt(9, false, MUT); ws.getCell(r, 6).font = fnt(11);
-          for (let j = 1; j <= 9; j++) { const c = ws.getCell(r, j); c.border = bot; c.alignment = { horizontal: ({ 1: "center", 2: "left", 3: "left", 4: "center", 5: "center", 9: "center" })[j] || "right", vertical: "middle", wrapText: j === 2 || j === 3, indent: j === 2 || j === 3 ? 1 : 0 }; }
-          ws.getRow(r).height = x.note.length > 46 || x.name.length > 12 ? 40 : x.note.length > 30 ? 30 : 24;
+      const ws = wb.addWorksheet("Prep", { properties: { tabColor: { argb: INK } }, views: [{ state: "frozen", xSplit: 4, ySplit: 4, zoomScale: 70 }] });
+      ws.columns = [8.8, 39.2, 2.2, 12.6, ...Array(21).fill(10.4), 12.6, 39.2, 8.8].map((width) => ({ width }));
+      const DC = days.map((_, k) => 5 + 3 * k), ZC = 26, NCOL = 28;
+      const set = (r, c, v, font, ex = {}) => { const x = ws.getCell(r, c); x.value = v; if (font) x.font = font; Object.assign(x, ex); return x; };
+      const bd = (r, c, sides) => { const x = ws.getCell(r, c); x.border = { ...(x.border || {}), ...sides }; };
+      const box = (r1, c1, r2, c2, style) => { const s = { style };
+        for (let c = c1; c <= c2; c++) { bd(r1, c, { top: s }); bd(r2, c, { bottom: s }); }
+        for (let r = r1; r <= r2; r++) { bd(r, c1, { left: s }); bd(r, c2, { right: s }); } };
+      const grid = (r1, r2) => { for (let r = r1; r <= r2; r++) for (let c = 1; c <= NCOL; c++) { const t = { style: "thin" }; bd(r, c, { top: t, bottom: t, left: t, right: t }); } };
+      const weRed = (d) => [4, 5, 6, 0].includes(dow(d)); /* KM 시트: 목·금·토·일 머리 빨강 */
+      const ymd = (d) => `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
+      const storeT = (($("storeName") || {}).textContent || "").replace(/^MG\s*/, "").trim();
+      const title = `${storeT || "MG"} Prep Sheet`;
+      const header = (r0, top) => {
+        ws.mergeCells(r0, 1, r0 + 2, 3); set(r0, 1, top ? title : { formula: "A1", result: title }, fnt(20, true), { alignment: { ...mid, wrapText: true } });
+        ["요일", "날짜", "FORCAST"].forEach((t, i) => { set(r0 + i, 4, t, fnt(14, true), { alignment: mid }); set(r0 + i, ZC, t, fnt(14, true), { alignment: mid }); });
+        ws.mergeCells(r0, 27, r0 + 2, 28); set(r0, 27, { formula: "A1", result: title }, fnt(20, true), { alignment: { ...mid, wrapText: true } });
+        data.forEach(({ d, g }, k) => {
+          const c = DC[k], fc = num(((db.forecast || {})[d] || {}).fc), fv = isFinite(fc) ? fc : Math.round(g.v) || null;
+          for (let i = 0; i < 3; i++) ws.mergeCells(r0 + i, c, r0 + i, c + 2);
+          const cell = (i) => ws.getCell(1 + i, c).address;
+          const v = [DOW[dow(d)], ymd(d), fv];
+          v.forEach((x, i) => set(r0 + i, c, top ? x : { formula: cell(i), result: x }, fnt(22, i === 0, i === 0 && weRed(d) ? "FFFFFFFF" : i === 2 && !isFinite(fc) ? "FF7F7F7F" : "FF000000", i === 2 && !isFinite(fc) ? { italic: true } : {}), { alignment: mid }));
+          ws.getCell(r0 + 2, c).numFmt = "#,##0";
+          if (weRed(d)) ws.getCell(r0, c).fill = fill(RED);
+          if (top && !isFinite(fc)) ws.getCell(r0 + 2, c).note = "점장 Forecast 가 아직 없어 앱 데이터 예상(같은 요일 실적)으로 채움";
         });
-        const last = r;
-        ws.addConditionalFormatting({ ref: `H${first}:H${last}`, rules: [
-          { type: "expression", priority: 2, formulae: [`AND(ISNUMBER(H${first}),H${first}>0)`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: ACC } }, font: { bold: true, color: { argb: "FFFFFFFF" } } } },
-          { type: "expression", priority: 3, formulae: [`H${first}="충분"`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: SOFT } }, font: { bold: true, color: { argb: INK } } } }] });
-        ws.addConditionalFormatting({ ref: `A${first}:H${last}`, rules: [{ type: "expression", priority: 1, formulae: [`$I${first}="✓"`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: "FFF2F4F3" } }, font: { strike: true, color: { argb: "FFB5BAB7" } } } }] });
-        ws.getCell(last + 2, 1).value = "· 예상 = 앱이 Forecast로 계산한 양. 보관 2일 이상인 소스는 보관 기간 절반만큼 합친 양"; ws.getCell(last + 2, 1).font = fnt(8.5, false, MUT);
-        ws.getCell(last + 3, 1).value = "· 만들 양 = 오늘 쓸 양(보관 2일 이상은 + 내일 아침 반나절치) − 재고, 단위대로 올림. 앱 프랩 탭과 같은 계산"; ws.getCell(last + 3, 1).font = fnt(8.5, false, MUT);
+        const h = r0 + 3; ws.mergeCells(h, 1, h, 2); ws.mergeCells(h, 27, h, 28);
+        [[1, "프랩명"], [4, "보관 Pan"], [ZC, "보관 Pan"], [27, "프랩명"]].forEach(([c, t]) => set(h, c, t, fnt(11, true), { alignment: mid }));
+        DC.forEach((c) => ["ON HAND", "PREP", "ASAP"].forEach((t, i) => set(h, c + i, t, fnt(10, true), { alignment: mid })));
+        for (let c = 1; c <= NCOL; c++) ws.getCell(h, c).fill = fill(HEAD);
+        [1, 2, 3].forEach((i) => ws.getRow(r0 + i - 1).height = 30.95); ws.getRow(h).height = 30;
+        grid(r0, h); box(r0, 1, r0 + 2, 3, "thick"); box(r0, 27, r0 + 2, 28, "thick"); box(r0, 1, h, NCOL, "thick");
+        DC.forEach((c) => box(r0, c, h, c + 2, "medium"));
+      };
+      // 줄: master.prep 순서 그대로, 구역(HOT·COLD …)마다 머리 다시
+      const secs = []; data[0].rows.forEach((x, i) => { const s = x.section || "기타"; if (!secs.length || secs[secs.length - 1].s !== s) secs.push({ s, idx: [] }); secs[secs.length - 1].idx.push(i); });
+      const secFill = (s) => (/HOT/i.test(s) ? RED : /COLD/i.test(s) ? GRN : "FFBFBFBF");
+      let r = 1, breaks = [], cfOn = [];
+      secs.forEach(({ s, idx }, si) => {
+        if (si) { ws.getRow(r).height = 11.25; breaks.push(r - 1); r++; }
+        header(r, si === 0); r += 4;
+        const r1 = r, hgt = /COLD/i.test(s) ? 38.45 : 42.95;
+        idx.forEach((i) => {
+          const x0 = data[0].rows[i];
+          set(r, 2, [x0.code, x0.name].filter(Boolean).join(" "), fnt(16, true), { alignment: { horizontal: "right", vertical: "middle", shrinkToFit: true } });
+          const pan = (M.prepSheet[i] || {}).pan || "";
+          set(r, 4, pan || null, fnt(14, false, RED), { alignment: { ...mid, shrinkToFit: true } });
+          set(r, ZC, { formula: `D${r}&""`, result: pan }, fnt(14, false, RED), { alignment: { ...mid, shrinkToFit: true } });
+          set(r, 27, { formula: `B${r}&""`, result: ws.getCell(r, 2).value }, fnt(16, true), { alignment: { horizontal: "left", vertical: "middle", shrinkToFit: true } });
+          // 한 줄은 한 단위로: 어느 날이 kg·L 이면 그 줄 전부 큰 단위
+          const vs = data.map((y) => y.rows[i]), us = new Set(vs.filter((v) => v && v.t != null).map((v) => v.u));
+          const big = us.has("kg") && us.has("g") ? "kg" : us.has("L") && us.has("cc") ? "L" : null;
+          vs.forEach((v, k) => {
+            const c = DC[k], on = ws.getCell(r, c), pc = ws.getCell(r, c + 1), ac = ws.getCell(r, c + 2);
+            [on, pc, ac].forEach((x) => { x.alignment = mid; x.font = fnt(13, x === pc, x === ac ? RED : "FF000000"); });
+            if (!v || v.t == null) return;
+            const f = big && v.u !== big ? 1000 : 1, u = big || v.u, st = f > 1 ? 0.1 : v.st, nf = st >= 1 ? "0" : "0.0", uq = u.replace(/"/g, "");
+            const t = +(v.t / f).toFixed(6), e = +(v.eRaw / f).toFixed(6), eD = +(v.eDay / f).toFixed(6), a = on.address;
+            pc.value = { formula: `IF(${a}="",IF(${t}<=0.000001,"",CEILING(${t}-0.000001,${st})),IF(${t}-${a}<=${e}*0.03,0,CEILING(${t}-${a}-0.000001,${st})))` };
+            pc.numFmt = `${nf}"${uq}";-${nf}"${uq}";"충분"`;
+            on.numFmt = `General"${uq}"`;
+            on.dataValidation = { type: "decimal", operator: "greaterThanOrEqual", formulae: [0], allowBlank: true, showErrorMessage: true, errorTitle: "ON HAND", error: `0 이상 숫자만 (${uq})` };
+            ac.value = { formula: `IF(OR(${a}="",${eD}<=0),"",IF(${a}<${eD},"●",""))` };
+          });
+          ws.getRow(r).height = hgt; r++;
+        });
+        const r2 = r - 1;
+        ws.mergeCells(r1, 1, r2, 1); set(r1, 1, s, fnt(16, true), { alignment: { ...mid, textRotation: 255 }, fill: fill(secFill(s)) });
+        ws.mergeCells(r1, 28, r2, 28); set(r1, 28, s, fnt(16, true), { alignment: { ...mid, textRotation: 255 }, fill: fill(secFill(s)) });
+        grid(r1, r2); box(r1, 1, r2, NCOL, "thick"); DC.forEach((c) => box(r1, c, r2, c + 2, "medium")); box(r1, ZC, r2, ZC, "medium");
+        cfOn.push([r1, r2]);
       });
+      const last = r - 1;
+      // 만들 것 = 연두 바탕 굵게, 재고 넣은 칸 = 옅은 노랑 (화면에서만 눈에 띄게, 인쇄도 옅음)
+      DC.forEach((c) => cfOn.forEach(([a, b]) => {
+        const L = (cc) => ws.getColumn(cc).letter, on = `${L(c)}${a}`, p = `${L(c + 1)}${a}`;
+        ws.addConditionalFormatting({ ref: `${L(c + 1)}${a}:${L(c + 1)}${b}`, rules: [{ type: "expression", priority: 1, formulae: [`AND(${on}<>"",ISNUMBER(${p}),${p}>0)`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: "FFE2F0D9" } }, font: { bold: true, color: { argb: INK } } } }] });
+        ws.addConditionalFormatting({ ref: `${L(c)}${a}:${L(c)}${b}`, rules: [{ type: "expression", priority: 2, formulae: [`${on}<>""`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: "FFFFF9E5" } } } }] });
+      }));
+      breaks.forEach((b) => ws.getRow(b).addPageBreak()); /* 구역마다 한 장. 배율 35% (KM 시트는 38%, 마지막 줄이 3장째로 넘쳐서 낮춤) ('맞춤'이면 엑셀이 나누기를 무시) */
+      ws.pageSetup = { paperSize: 9, orientation: "landscape", scale: 35, fitToPage: false, horizontalCentered: true, verticalCentered: true,
+        printArea: `A1:AB${last}`, margins: { left: 0.25, right: 0.25, top: 0.25, bottom: 0.3, header: 0, footer: 0.1 } };
+      ws.headerFooter.oddFooter = `&R&8발주앱 · ${ymd(days[0])}~${ymd(days[6])} · &P/&N`;
       const buf = await wb.xlsx.writeBuffer();
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       a.download = `PrepSheet_${days[0].slice(5).replace("-", "")}-${days[6].slice(5).replace("-", "")}.xlsx`; document.body.appendChild(a); a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-      toast(`프랩 시트 저장 · ${md(days[0])}~${md(days[6])} 7일`);
+      const md = (d) => `${+d.slice(5, 7)}.${+d.slice(8, 10)}`;
+      toast(`프랩 시트 저장 · ${md(days[0])}(월)~${md(days[6])}(일)`);
     } catch (e) { toast(String((e && e.message) || e)); }
     finally { if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; } }
   }
