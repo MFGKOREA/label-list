@@ -1797,6 +1797,12 @@ button.bm-row:active { background: var(--fill); }
   :root:not([data-theme="light"]) #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(118, 172, 149, .18); }
 }
 @media (prefers-reduced-motion: reduce) { #orderList .fld { transition: none; } }
+/* 12/6 KM "스킬 최대한 활용해봐" — oh-my-design 점검(위계·색·숫자) 2차
+   ⑦ '충분'은 할 일이 없는 칸이라 가장 조용하게: 연두 바탕 → 테두리만 + 회색 글자, 밑줄 '필요 0EA'는 같은 말이라 뺌 (발주·프랩 탭 같이)
+   ⑧ 숫자 칸은 고정폭 숫자(tabular-nums) → 줄마다 자릿수가 위아래로 맞음 */
+.need.enough { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+#orderList .need.enough span { display: none; }
+#orderList .fld input, #orderList .fld b, #orderList .need b, #orderList .estchip { font-variant-numeric: tabular-nums; }
 /* 12/6 KM "엑셀로 뽑아서 쓰거든": 프랩 탭 [엑셀로 저장] — 안내 줄 아래 한 줄 */
 .prepx { margin: -6px 0 12px; }
 .prepx button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--accent-text); font-size: 14px; font-weight: 800; touch-action: manipulation; }
