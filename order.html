@@ -418,8 +418,6 @@ html, body { overflow-x: hidden; }
 .legend-row .chip { justify-self: start; }
 /* 사용방법: 발주 칸·표시 예시 칩 */
 .chip.t-buy { background: var(--accent); color: var(--accent-ink); }
-.chip.t-short { background: #e2e2e2; color: var(--fg); }
-.chip.t-spare { background: #e5ede7; color: #46624f; }
 .chip.t-ok { background: var(--ok-bg); color: var(--ok-ink); }
 .chip.t-est { background: var(--fill-2); color: var(--muted); }
 .chip.t-pre { background: #4d4d4d; color: #fff; }
@@ -566,12 +564,6 @@ html, body { overflow-x: hidden; }
 .ostate.closed { color: var(--c-act); }
 
 /* 재고 단계: 필요량에 가까울수록 톤을 낮춤 (발주필요 검정 → 부족 연회색 → 여유 테두리 → 충분 연두) */
-.need.buy.t-short { background: #e2e2e2; color: var(--fg); }
-.need.buy.t-spare { background: #e5ede7; color: #46624f; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .need.buy.t-spare, :root:not([data-theme="light"]) .chip.t-spare { background: #1c2520; color: #9cc3a8; } :root:not([data-theme="light"]) .chip.t-short { background: #2a2a2a; } }
-:root[data-theme="dark"] .need.buy.t-spare { background: #1c2520; color: #9cc3a8; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .need.buy.t-short { background: #3a3a3a; } }
-:root[data-theme="dark"] .need.buy.t-short { background: #3a3a3a; }
 
 /* 사전발주 ON */
 .sect.sect-need { align-items: center; min-height: 26px; }
@@ -644,9 +636,9 @@ button:not(:disabled):active { transform: scale(0.97); filter: brightness(0.96);
 .need { overflow: hidden; }
 .need.done b { display: inline-flex; align-items: center; gap: 3px; }
 .need .ck { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.need.m-pop { animation: m-pop 340ms cubic-bezier(.34, 1.56, .64, 1); }
-.need.m-pop .ck path { stroke-dasharray: 12; stroke-dashoffset: 12; animation: m-draw 240ms 140ms ease-out forwards; }
-@keyframes m-pop { from { transform: scale(.88); opacity: .5; } }
+.need.m-pop { animation: m-pop 180ms cubic-bezier(.2, .8, .2, 1); }
+.need.m-pop .ck path { stroke-dasharray: 12; stroke-dashoffset: 12; animation: m-draw 160ms 60ms ease-out forwards; }
+@keyframes m-pop { from { transform: scale(.96); opacity: .6; } } /* 12/6 튀는 곡선 뺌(DNA) */
 @keyframes m-draw { to { stroke-dashoffset: 0; } }
 .need .m-up { animation: m-up 220ms cubic-bezier(.2, .8, .2, 1); }
 .need .m-down { animation: m-down 220ms cubic-bezier(.2, .8, .2, 1); }
@@ -1818,10 +1810,7 @@ button.bm-row:active { background: var(--fill); }
 #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--focus-ring), 0 0 0 5px var(--focus-halo); }
 #orderList .need.done:not(.low) { background: var(--surface); color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
 #orderList .need.buy { box-shadow: none; }
-.need.m-pop { animation: m-pop 180ms cubic-bezier(.2, .8, .2, 1); }
-.need.m-pop .ck path { animation: m-draw 160ms 60ms ease-out forwards; }
-@keyframes m-pop { from { transform: scale(.96); opacity: .6; } }
-#orderList .rise { animation-name: rise-calm; animation-duration: 220ms; animation-delay: calc(var(--i, 0) * 20ms); }
+#orderList .rise { animation-name: rise-calm; animation-duration: 220ms; animation-delay: calc(min(var(--i, 0), 8) * 20ms); }
 @keyframes rise-calm { from { opacity: 0; transform: translateY(6px); } }
 #orderList .c-bot .estchip:not(.gap) { right: auto; background: none; padding: 4px 0 4px 6px; text-align: left; font-weight: 700; }
 #orderList .c-bot .samebtn { font-size: 12px; }
@@ -1884,9 +1873,9 @@ button.bm-row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   #orderList .rise, .need.m-pop, .need.m-pop .ck path, .need .m-up, .need .m-down { animation: none !important; }
 }
-#orderList .stk .estfill { position: absolute; left: 0; top: calc(4px - var(--est-row)); padding: 4px 0 4px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
+#orderList .stk .estfill { position: absolute; left: 0; top: calc(2px - var(--est-row)); padding: 4px 0 4px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
 #orderList .c-bot .fld { padding: 4px 6px; }
-#orderList .fld input { letter-spacing: -0.02em; }
+#orderList .fld input { letter-spacing: -0.04em; }
 .c-meta .soldbtn:active { background: var(--fill-2); }
 .toast { word-break: keep-all; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -1920,6 +1909,8 @@ button.bm-row:active { background: var(--fill); }
 #orderList .c-bot .samebtn:active { transform: scale(.95); }
 /* ㊶ 375폭 이상: 왼쪽 글을 예상 줄 높이부터 시작(이름과 숫자 칸 사이 왼쪽 빈 띠 없앰). 숫자 칸 자리는 그대로 */
 @media (min-width: 375px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { align-self: start; margin-top: calc(4px - var(--est-row)); padding-top: 4px; } }
+/* 12/6 7차 독립 평가(90점) 반영 9차: 포션 글자 진하게(3.7 → 4.5:1 이상), 품목 이름은 제목(화면 읽기로 품목마다 건너뛰기), 예상 줄 다시 읽힘, 숫자 칸 6자리 여유, 안 쓰는 색 규칙·튀는 곡선 지움, 등장 기다림 최대 0.16초 */
+#orderList .need em.por { opacity: 1; }
 
 </style>
 </head>
@@ -5890,7 +5881,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     // 품절 기록 (11/15 KM "2주안 기획들 실행해", 3번): 86 위험·검색한 품목·0을 센 품목·이미 기록한 품목에만 [품절 기록] → soldout.날짜 = {품목: "18:12"}.
     //  다시 누르면 지움. 품절 횟수를 재야 86 알림 효과("품절 −50%")를 볼 수 있음. 계산에는 아직 안 씀
     const soldMap = () => db["soldout." + TODAY] || {}, showSold = !preMode && (!!soldMap()[it.key] || !!rk86 || !!($("q") && $("q").value.trim()) || (counted(v) && num(v.s) === 0));
-    const top = `<div class="c-top"><span class="c-name" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</span>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
+    const top = `<div class="c-top"><span class="c-name" role="heading" aria-level="3" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</span>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
     // 사전발주 ON: 예상 재고와 사전발주 필요량 두 칸만
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
@@ -5931,7 +5922,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       });
     }
     const live = () => { v.s = si.value.trim(); if (v.mis && ii.value.trim() !== String(v.o ?? "")) { v.mis = 0; const t = d.querySelector(".mis-tag"); if (t) t.remove(); } v.o = ii.value.trim(); swapNeed(d.querySelector(".needbox"), draw()); sayNeed(cardName(it), d.querySelector(".needbox")); const wn = d.querySelector(".wipnote"); if (wn) { const t = wipTxt(); wn.textContent = t; wn.hidden = !t; } const cn = d.querySelector(".cutnote"); if (cn) { const t = cutTxt(); cn.textContent = t; cn.hidden = !t; } const e1 = estFor(it, v); si.parentElement.classList.toggle("est", !!e1); si.parentElement.firstElementChild.textContent = (e1 ? "예상 " : "재고 ") + (it.box ? it.boxLabel : unit); }; /* 12/6 단위는 칸 이름표에 (메타의 단위 한 줄 뺌) */
-    si.addEventListener("input", () => { si._typed = 1; if (v.est) { delete v.est; si.classList.remove("isest"); si.removeAttribute("title"); const ef = d.querySelector(".estfill"); if (ef) { si.setAttribute("aria-describedby", (si.getAttribute("aria-describedby") || "").split(" ").filter((x) => x !== ef.id).join(" ")); ef.remove(); } } }); /* 12/6 예상으로 채운 칸에 센 값을 넣으면 바로 검정 (같은 숫자를 넣어도 센 값) */
+    si.addEventListener("input", () => { si._typed = 1; if (v.est) { delete v.est; si.classList.remove("isest"); si.removeAttribute("title"); const ef = d.querySelector(".estfill"); if (ef) { const ec = d.querySelector(".estchip"); si.setAttribute("aria-describedby", [ec && ec.id, ...(si.getAttribute("aria-describedby") || "").split(" ").filter((x) => x && x !== ef.id && (!ec || x !== ec.id))].filter(Boolean).join(" ")); ef.remove(); } /* 다시 보이는 예상 줄을 설명으로 되돌림 */ } }); /* 12/6 예상으로 채운 칸에 센 값을 넣으면 바로 검정 (같은 숫자를 넣어도 센 값) */
     si.addEventListener("input", live); ii.addEventListener("input", live);
     si.addEventListener("input", () => { const sb = d.querySelector(".samebtn"); if (sb) sb.hidden = si.value.trim() !== ""; });
     d.querySelector(".samebtn")?.addEventListener("click", (e) => { si.value = e.currentTarget.dataset.s; si.dispatchEvent(new Event("input", { bubbles: true })); si.dispatchEvent(new Event("change", { bubbles: true })); });
