@@ -1853,7 +1853,7 @@ button.bm-row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   #orderList .rise, .need.m-pop, .need.m-pop .ck path, .need .m-up, .need .m-down { animation: none !important; }
 }
-#orderList .stk .estfill { position: absolute; left: 0; top: calc(4px - var(--est-row)); pointer-events: none; padding: 4px 0 4px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
+#orderList .stk .estfilled { position: absolute; left: 0; top: calc(4px - var(--est-row)); pointer-events: none; padding: 4px 0 4px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
 #orderList .c-bot .fld { padding: 4px 6px; }
 #orderList .fld input { letter-spacing: -0.04em; }
 .c-meta .soldbtn:active { background: var(--fill-2); }
@@ -1893,3 +1893,11 @@ button.bm-row:active { background: var(--fill); }
 #orderList .need em.por { opacity: 1; }
 /* 12/6 8차 독립 평가(89.5) 반영 10차: '예상으로 채움'을 '예상 N'과 같은 높이(눌리지 않던 2px 띠 없앰), 화면 읽기 이름 = 보이는 이름, 경고 테두리 번쩍임은 바로(그림자 전환 없음) */
 #orderList .cell.flash { transition: none; }
+/* 12/6 9차 독립 평가(87.5) 반영 11차
+   ㊷ '예상으로 채움' 줄: 위 도구줄(.estfill)과 이름이 겹쳐 8px 밀려 점선에 닿던 것 → 이름 따로(.estfilled), '예상 N'과 같은 높이
+   ㊸ 발주완료·충분 '톡'이 치는 동안 매번 다시 나던 것 → 상태가 바뀔 때만
+   ㊹ 375폭 아래 아래 줄 글도 이름표·예상 줄과 같은 왼쪽 선(6px)
+   ㊺ 발주완료 글 크기 한 가지(14): 덜 보낸 발주도 14, '부족'은 굵기·순서·색으로 앞에 */
+@media (max-width: 374.98px) { #orderList .c-bot:not(.pre) > .c-meta { padding-left: 6px; } }
+#orderList .need.done.low b { font-size: 14px; font-weight: 600; }
+#orderList .need.done.low .lack { font-weight: 800; }
