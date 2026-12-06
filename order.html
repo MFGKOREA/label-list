@@ -1782,21 +1782,16 @@ button.bm-row:active { background: var(--fill); }
    (12/6 oh-my-design 점검 반영: 왼쪽 색 띠·그라데이션 뺌 — 상태는 오른쪽 칸 하나로만 보여 줌, 넣은 칸 바탕은 한 단계 옅게)
    ⑥ 해동 = 회색 글자 (빨강·하늘색 꼬리표 대신)
    12/6 KM "색깔 너무 과하면 더 거북한 거 알지": 색은 발주필요(진한 연두)·발주완료(초록 테두리)·문제(빨강)에만. 나머지는 원래 회색·검정 */
-#orderList .group { box-shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 6px 20px -10px rgba(16, 24, 20, .12); }
-#orderList .fld { transition: background-color 160ms ease, box-shadow 160ms ease; }
-#orderList .fld:focus-within { background: var(--surface); box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(118, 172, 149, .22); }
+#orderList .group { box-shadow: var(--group-shadow); }
 #orderList .need.buy { background: var(--accent-text); color: #fff; box-shadow: 0 2px 8px -3px rgba(31, 74, 56, .45); } /* 흰 글자 대비 5.0:1 (연두 #76ac95 위는 2.6:1) */
 #orderList .need.done.low { background: var(--rose); }
 #orderList .c-meta .thawnote { color: var(--muted); font-weight: 700; } /* 해동은 알림일 뿐 문제가 아님 → 빨강 대신 회색 */
 :root[data-theme="dark"] #orderList .group { box-shadow: inset 0 0 0 1px var(--line); }
 :root[data-theme="dark"] #orderList .need.buy { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
-:root[data-theme="dark"] #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(118, 172, 149, .18); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) #orderList .group { box-shadow: inset 0 0 0 1px var(--line); }
   :root:not([data-theme="light"]) #orderList .need.buy { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
-  :root:not([data-theme="light"]) #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(118, 172, 149, .18); }
 }
-@media (prefers-reduced-motion: reduce) { #orderList .fld { transition: none; } }
 /* 12/6 KM "스킬 최대한 활용해봐" — oh-my-design 점검(위계·색·숫자) 2차
    ⑦ '충분'은 할 일이 없는 칸이라 가장 조용하게: 연두 바탕 → 테두리만 + 회색 글자, 밑줄 '필요 0EA'는 같은 말이라 뺌 (발주·프랩 탭 같이)
    ⑧ 숫자 칸은 고정폭 숫자(tabular-nums) → 줄마다 자릿수가 위아래로 맞음 */
@@ -1820,9 +1815,7 @@ button.bm-row:active { background: var(--fill); }
    ⑯ 360폭 아래: 업체·입고예정 글을 숫자 칸 아래 줄로 → 칸이 넓어지고 글이 칸 밑에 깔리지 않음 */
 #orderList .need.buy > span, #orderList .need.buy b small, #orderList .need.need-idle > span, #orderList .need.need-idle b small { opacity: 1; }
 #orderList .need.done.low { color: var(--rose-strong); }
-#orderList .fld { transition: background-color 160ms ease; }
-@media (prefers-reduced-motion: reduce) { #orderList .fld { transition: none; } }
-#orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent-text), 0 0 0 5px rgba(63, 122, 98, .16); }
+#orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--focus-ring), 0 0 0 5px var(--focus-halo); }
 #orderList .need.done:not(.low) { background: var(--surface); color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
 #orderList .need.buy { box-shadow: none; }
 .need.m-pop { animation: m-pop 180ms cubic-bezier(.2, .8, .2, 1); }
@@ -1833,17 +1826,10 @@ button.bm-row:active { background: var(--fill); }
 #orderList .c-bot .estchip:not(.gap) { right: auto; background: none; padding: 3px 0 3px 8px; text-align: left; font-weight: 700; }
 #orderList .c-bot .samebtn { font-size: 12px; }
 @media (min-width: 375px) { #orderList .c-bot:not(.pre) { gap: 8px; } }
-@media (max-width: 359.98px) {
-  #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 86px; row-gap: 8px; }
-  #orderList .c-bot:not(.pre) > .c-meta { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 2px; }
-  #orderList .c-bot:not(.pre) > .c-meta > span { white-space: nowrap; }
-  #orderList .c-bot:not(.pre):has(.samebtn:not([hidden])) { row-gap: 34px; }
-}
 :root[data-theme="dark"] #orderList .need.done:not(.low) { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent); }
-:root[data-theme="dark"] #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(118, 172, 149, .18); }
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) #orderList .need.done:not(.low) { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent); }
-  :root:not([data-theme="light"]) #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(118, 172, 149, .18); }
 }
 /* ⑰ 덜 보낸 발주(발주완료·부족): '✓ 발주완료'가 주인공이면 다 된 줄 알고 지나침 → 부족 숫자가 위·크게, 체크 표시 없음 */
 #orderList .need.done.low .ck { display: none; }
@@ -1862,14 +1848,14 @@ button.bm-row:active { background: var(--fill); }
    ㉔ 375폭 이상: 재고 칸 62 → 66px (5자리 '1234.5'까지 안 잘림)
    ㉕ 숫자 굴림의 흐림(blur) 뺌(모양·투명도만), 예상 줄 위아래 4px 여유, 카드 안 버튼 초점 테두리 진한 연두, 빈칸 '–' 더 진하게
    ㉖ 입고예정 글자 초록도 같은 연두 가족(--accent-text) — 어두운 화면에서 초록 두 가지가 나란히 보이던 것 */
-:root { --rose-strong: #b8321f; }
-:root[data-theme="dark"] { --rose-strong: var(--rose-ink); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rose-strong: var(--rose-ink); } }
+:root { --rose-strong: #b8321f; --focus-ring: var(--accent-text); --focus-halo: rgba(63, 122, 98, .16); --group-shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 6px 20px -10px rgba(16, 24, 20, .12); }
+:root[data-theme="dark"] { --rose-strong: var(--rose-ink); --focus-ring: var(--accent); --focus-halo: rgba(118, 172, 149, .18); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rose-strong: var(--rose-ink); --focus-ring: var(--accent); --focus-halo: rgba(118, 172, 149, .18); } }
 #orderList .cell[data-need="idle"] .need b { font-size: 16px; font-weight: 700; color: var(--muted); }
 #orderList .cell[data-need="idle"] .need b small { color: var(--muted); }
 #orderList .stk input.isest { font-style: normal; color: var(--muted); }
 #orderList .fld:has(input.isest) { box-shadow: inset 0 0 0 1.5px var(--muted); background: transparent; }
-#orderList .fld:has(input.isest):focus-within { box-shadow: 0 0 0 2px var(--accent-text), 0 0 0 5px rgba(63, 122, 98, .16); background: var(--surface); }
+#orderList .fld:has(input.isest):focus-within { box-shadow: 0 0 0 2px var(--focus-ring), 0 0 0 5px var(--focus-halo); background: var(--surface); }
 @media (max-width: 374.98px) {
   #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 86px; row-gap: 8px; }
   #orderList .c-bot:not(.pre) > .c-meta { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 2px; }
@@ -1879,16 +1865,31 @@ button.bm-row:active { background: var(--fill); }
 @media (min-width: 375px) { #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) 66px 62px 86px; } }
 @keyframes m-up { from { transform: translateY(55%); opacity: 0; } }
 @keyframes m-down { from { transform: translateY(-55%); opacity: 0; } }
-#orderList .cell:has(.estchip) .c-bot { margin-top: 28px; }
-#orderList .cell:has(.estchip) .c-last + .c-bot { margin-top: 32px; }
-#orderList .c-bot .estchip { top: -25px; }
-#orderList button:focus-visible { outline-color: var(--accent-text); }
+#orderList { --est-row: 28px; }
+#orderList .cell:has(.estchip) .c-bot { margin-top: var(--est-row); }
+#orderList .cell:has(.estchip) .c-last + .c-bot { margin-top: calc(var(--est-row) + 4px); }
+#orderList .c-bot .estchip { top: calc(4px - var(--est-row)); }
+#orderList button:focus-visible { outline-color: var(--focus-ring); }
 #orderList .fld input::placeholder { opacity: .85; }
 #orderList .c-meta .incnote { color: var(--accent-text); }
 /* ㉗ 예상으로 채운 칸: 테두리는 점선(아직 센 값이 아님), 위 '예상 N' 줄은 칸 안 숫자와 같은 말이라 숨김(자리는 그대로) */
 #orderList .fld:has(input.isest) { box-shadow: none; outline: 1.5px dashed var(--muted); outline-offset: -1.5px; }
 #orderList .fld:has(input.isest):focus-within { outline: none; }
 #orderList .stk:has(input.isest) .estchip { visibility: hidden; }
+/* 12/6 3차 독립 평가(80점) 반영 5차
+   ㉘ 동작 줄이기 설정이면 카드 움직임 모두 끔(뒤에 둔 규칙이 앞의 '끔'을 덮지 않게 맨 끝에 다시)
+   ㉙ 예상으로 채운 칸: 위 '예상 N' 자리에 회색 '예상으로 채움' (빈 줄로 두지 않음, 칸이 흔들리지 않게 자리는 그대로)
+   ㉚ 숫자 칸 좌우 안쪽 8 → 6px, 숫자 사이 조금 좁게: 390폭 발주 칸에서 '1234.5'(6자)까지 보임
+   ㉛ 품절 기록 버튼 누를 때 바탕, 알림(토스트) 글자가 낱말 중간에서 안 끊기게 */
+@media (prefers-reduced-motion: reduce) {
+  #orderList .rise, .need.m-pop, .need.m-pop .ck path, .need .m-up, .need .m-down { animation: none !important; }
+}
+#orderList .stk:has(input.isest)::before { content: "예상으로 채움"; position: absolute; left: 0; top: calc(4px - var(--est-row)); padding: 3px 0 3px 8px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
+#orderList .c-bot .fld { padding-left: 6px; padding-right: 6px; }
+#orderList .fld input { letter-spacing: -0.02em; }
+.c-meta .soldbtn:active { background: var(--fill-2); }
+.toast { word-break: keep-all; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 </style>
 </head>
@@ -5757,6 +5758,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     preMemo.set(mk, out); return out;
   }
   // 사전발주: 고른 날이 앞날이면 오늘 센 품목도 그날까지 예상, 오늘이면 안 센 품목만 예상
+  /* 12/6 화면 읽기: 카드 140개마다 알림 칸을 두면 시끄러움 → 하나만, 고친 카드의 결과만 읽음 */
+  const sayNeed = (name, box) => { let r = document.getElementById("needLive"); if (!r) { r = document.createElement("div"); r.id = "needLive"; r.className = "sr-only"; r.setAttribute("aria-live", "polite"); document.body.append(r); } r.textContent = box ? `${name} ${box.innerText.replace(/\s+/g, " ").trim()}` : ""; };
   const estFor = (it, v) => (!preMode ? null : pDay() === TODAY && counted(v) ? null : estStock(it, pDay()));
   // 맨 위 "발주 필요" 칸 순서: 0 발주필요 → 1 부족·여유(한 묶음) → 3 발주완료(맨 아래), -1 = 위로 안 올림
   const pinRank = (it, win, v) => imGet(it, "pin|" + (preMode ? "P" + pDay() : "") + "|" + rowSig(v), () => pinRank0(it, v)); // 12/3: 품목·입력 값마다 한 번
@@ -5882,7 +5885,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       // 재고칸 + 그 위 예상 재고 상자 (11/15 KM "예상 재고는 원래 위치에서 진하게") + 그 아래 작은 [어제와 같음 N] (11/19 KM "카드 재고칸 아래로 작게": 오늘 안 셌고 어제 센 값이 있을 때만, 누르면 그 값이 들어가 저장)
       (() => `<div class="stk">${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(pe.why) : ""}">${estTxt}</span>` : ""}<label class="fld"><span>${v.est ? "예상" : "재고"} ${it.box ? esc(it.boxLabel) : esc(unit)}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.s)}"${v.est ? ' class="isest" title="예상 재고로 채운 값 (센 값을 넣으면 검정)"' : ""} aria-label="${esc(it.name)} 재고(${it.box ? it.boxLabel : esc(unit)})"></label>${sameBtn}</div>`)() +
       `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})"></label>` +
-      `<span class="needbox" role="status">${draw()}</span></div>`;
+      `<span class="needbox">${draw()}</span></div>`;
     const [si, ii] = d.querySelectorAll("input");
     const sb = d.querySelector(".soldbtn");
     if (sb) {
@@ -5895,7 +5898,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         toast(m[it.key] ? `${it.name} 품절 ${m[it.key]} 기록` : `${it.name} 품절 기록 지움`);
       });
     }
-    const live = () => { v.s = si.value.trim(); if (v.mis && ii.value.trim() !== String(v.o ?? "")) { v.mis = 0; const t = d.querySelector(".mis-tag"); if (t) t.remove(); } v.o = ii.value.trim(); swapNeed(d.querySelector(".needbox"), draw()); const wn = d.querySelector(".wipnote"); if (wn) { const t = wipTxt(); wn.textContent = t; wn.hidden = !t; } const cn = d.querySelector(".cutnote"); if (cn) { const t = cutTxt(); cn.textContent = t; cn.hidden = !t; } const e1 = estFor(it, v); si.parentElement.classList.toggle("est", !!e1); si.parentElement.firstElementChild.textContent = (e1 ? "예상 " : "재고 ") + (it.box ? it.boxLabel : unit); }; /* 12/6 단위는 칸 이름표에 (메타의 단위 한 줄 뺌) */
+    const live = () => { v.s = si.value.trim(); if (v.mis && ii.value.trim() !== String(v.o ?? "")) { v.mis = 0; const t = d.querySelector(".mis-tag"); if (t) t.remove(); } v.o = ii.value.trim(); swapNeed(d.querySelector(".needbox"), draw()); sayNeed(it.name, d.querySelector(".needbox")); const wn = d.querySelector(".wipnote"); if (wn) { const t = wipTxt(); wn.textContent = t; wn.hidden = !t; } const cn = d.querySelector(".cutnote"); if (cn) { const t = cutTxt(); cn.textContent = t; cn.hidden = !t; } const e1 = estFor(it, v); si.parentElement.classList.toggle("est", !!e1); si.parentElement.firstElementChild.textContent = (e1 ? "예상 " : "재고 ") + (it.box ? it.boxLabel : unit); }; /* 12/6 단위는 칸 이름표에 (메타의 단위 한 줄 뺌) */
+    si.addEventListener("input", () => { si._typed = 1; if (v.est) { delete v.est; si.classList.remove("isest"); si.removeAttribute("title"); } }); /* 12/6 예상으로 채운 칸에 센 값을 넣으면 바로 검정 (같은 숫자를 넣어도 센 값) */
     si.addEventListener("input", live); ii.addEventListener("input", live);
     si.addEventListener("input", () => { const sb = d.querySelector(".samebtn"); if (sb) sb.hidden = si.value.trim() !== ""; });
     d.querySelector(".samebtn")?.addEventListener("click", (e) => { si.value = e.currentTarget.dataset.s; si.dispatchEvent(new Event("input", { bubbles: true })); si.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -5937,7 +5941,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       const rc = isFinite(s2) ? calc(it, win, s2, inc) : null;
       const rec = { ...(all[it.key] || {}), s: v.s, o: v.o, r: rc && !rc.none ? rc.orderQty : "" };
       if (isFinite(num(v.s))) { if ((all[it.key] || {}).s !== v.s || !rec.t) rec.t = localStamp(); } else delete rec.t; // 센 시각 (재고 기록이 지워져도 남게)
-      if ((all[it.key] || {}).s !== v.s) delete rec.est; // 손으로 고치면 예상 재고 표시는 뗌
+      if ((all[it.key] || {}).s !== v.s || si._typed) delete rec.est; // 손으로 고치면(같은 숫자라도) 예상 재고 표시는 뗌
       if (e2) { rec.pre = e2.from; rec.es = +e2.v.toFixed(2); } else { delete rec.pre; delete rec.es; } // 사전발주 기록
       if (v.s === "" && v.o === "" && !num(rec.i)) delete all[it.key]; else all[it.key] = rec;
       setKey("input." + TODAY, all);
