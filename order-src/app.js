@@ -2647,6 +2647,7 @@
       `<circle cx="${x1}" cy="${y}" r="2.2" fill="currentColor"/>`;
   }
   window.addEventListener("resize", () => { if (!$("v-main").hidden) { drawWeekArc(); drawWeekArc($("preArc"), $("preStrip")); } });
+  let risk86Open = false; /* 86 위험 접힘 (12/6) — 다시 그려도 펼친 상태 유지 */
   function renderMain() {
     renderTop();
     // 사전발주 ON면 고른 발주일 기준으로 요일 띠·안내를 보여줌
@@ -4530,12 +4531,17 @@
     const rbox = $("riskBox"); rbox.innerHTML = ""; // 11/20 KM "검색창이 86 위험 위에 있어, 품목 위로": 86 위험은 검색창 위(riskBox), 검색창 바로 아래가 품목 카드
     const rk = preMode ? [] : risk86(M, inp).filter((x) => inScope(x.it)); // 예상 재고로는 86 위험을 안 띄움 · 이 탭(BOH/FOH) 품목만
     if (rk.length) {
-      const night = rk.some((x) => x.night);
-      rbox.insertAdjacentHTML("beforeend", `<div class="risk86"><div class="r-top"><b>${night ? "내일 86 위험" : "86 위험"}</b>${night ? "<span>영업 끝 · 내일 문 열 때 예상 재고 기준</span>" : ""}</div>` +
-        rk.map((x) => { const u = esc(x.it.pk.stock || ""), nw = (s) => `<span class="nw">${s}</span>`; // 줄바꿈은 덩어리 사이에서만 ("월 입고 / 전"처럼 끊기지 않게)
-          const why = [nw(`${x.est ? "예상 " : ""}재고 ${r1(x.have)}${u}`), nw(`<b>${r1(x.shortS != null ? x.shortS : Math.max(0.1, x.use - x.have))}${u} 부족</b> 예상`), x.by !== x.out ? nw(`${DOW[dow(x.by)]} 입고 전`) : ""].filter(Boolean).join(" · ") + (x.est ? " " + nw(`(${esc(x.from.slice(5).replace("-", "/"))} 센 값 기준)`) : "");
-          return `<button type="button" data-key="${esc(x.it.key)}" data-mode="${x.mode}"><span>${esc(x.it.name)}<em>${why}</em></span><small><i>${x.label}</i>${esc(x.when)}${x.thaw ? `<span class="thaw">입고당일 해동필요</span>` : ""}</small></button>`; }).join("") + `</div>`);
-      rbox.querySelector(".risk86").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const el = box.querySelector(`.cell[data-key="${CSS.escape(b.dataset.key)}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); } });
+      /* 12/6 KM "86위험 너무 크고 길게 보여, 거슬려": 품목마다 한 줄(이름 · 부족 · 언제), 3개만 보이고 나머지는 "+N개 더"로 접음.
+         예상 재고·입고 전·센 날 같은 설명은 줄에서 빼고 누르고 있으면 뜨는 글(title)로. 누르면 그 품목 카드로 가는 것은 그대로 */
+      const night = rk.some((x) => x.night), MAXR = 3, more = rk.length - MAXR;
+      rbox.insertAdjacentHTML("beforeend", `<div class="risk86${risk86Open ? " open" : ""}"><div class="r-top"><b>${night ? "내일 86 위험" : "86 위험"}</b><em>${rk.length}</em>${night ? "<span>내일 문 열 때 기준</span>" : ""}</div>` +
+        rk.map((x, i) => { const u = x.it.pk.stock || "", sh = r1(x.shortS != null ? x.shortS : Math.max(0.1, x.use - x.have));
+          const tip = [`${x.est ? "예상 " : ""}재고 ${r1(x.have)}${u}`, `${sh}${u} 부족 예상`, x.by !== x.out ? `${DOW[dow(x.by)]} 입고 전` : "", x.est ? `${x.from.slice(5).replace("-", "/")} 센 값 기준` : "", x.label === "확인필요" ? "세어 봐야 앎" : "", x.thaw ? "입고당일 해동필요" : ""].filter(Boolean).join(" · ");
+          return `<button type="button" data-key="${esc(x.it.key)}" data-mode="${x.mode}"${i >= MAXR ? ' class="rx"' : ""} title="${esc(tip)}"><span>${esc(x.it.name)}</span><b>${sh}${esc(u)}</b><small>${x.label === "확인필요" ? "<i>확인</i>" : ""}${esc(x.when)}</small></button>`; }).join("") +
+        (more > 0 ? `<button type="button" class="r-more">${risk86Open ? "접기" : `+${more}개 더`}</button>` : "") + `</div>`);
+      rbox.querySelector(".risk86").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
+        if (b.classList.contains("r-more")) { risk86Open = !risk86Open; const r = b.closest(".risk86"); r.classList.toggle("open", risk86Open); b.textContent = risk86Open ? "접기" : `+${more}개 더`; return; }
+        const el = box.querySelector(`.cell[data-key="${CSS.escape(b.dataset.key)}"]`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); } });
     }
     let groups = new Map();
     const offFold = []; // 오늘 발주일이 아닌 업체 품목 (11/20)

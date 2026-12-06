@@ -1735,3 +1735,18 @@ button.bm-row:active { background: var(--fill); }
 .tile[data-go="forecast"] { grid-template-rows: auto auto 1fr; }
 .tile[data-go="forecast"] .v { align-self: end; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; padding-bottom: 2px; }
 .banner .bsum { flex: 1 0 100%; justify-content: space-between; margin-left: 0; margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--line); }
+
+/* 12/6 KM "86위험 너무 크고 길게 보여": 한 줄씩 · 3개만 · 나머지 접음 */
+.risk86 { padding: 8px 8px 6px; gap: 3px; border-radius: 16px; margin-bottom: 10px; }
+.risk86 .r-top { padding: 0 6px 2px; gap: 6px; align-items: center; }
+.risk86 .r-top b { font-size: 14px; }
+.risk86 .r-top em { font-style: normal; font-size: 12px; font-weight: 800; color: var(--surface); background: var(--rose-ink); border-radius: 999px; padding: 0 7px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.risk86 .r-top span { font-size: 11px; }
+.risk86 button { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: 10px; font-size: 13px; }
+.risk86 button > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal; }
+.risk86 button > b { font-size: 13px; font-weight: 800; color: var(--rose-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.risk86 button small { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.risk86 button small i { font-size: 10px; padding: 1px 4px; border-radius: 4px; }
+.risk86 button.rx { display: none; }
+.risk86.open button.rx { display: grid; }
+.risk86 .r-more { display: block; min-height: 32px; padding: 4px 10px; background: transparent; color: var(--rose-ink); font-size: 12px; font-weight: 800; text-align: center; }
