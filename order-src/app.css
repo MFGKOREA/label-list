@@ -1799,9 +1799,9 @@ button.bm-row:active { background: var(--fill); }
    ⑮ 발주필요 칸 그림자 뺌 (그림자는 묶음 카드에 하나만), 칸 사이 6 → 8px(390폭 이상)
    ⑯ 360폭 아래: 업체·입고예정 글을 숫자 칸 아래 줄로 → 칸이 넓어지고 글이 칸 밑에 깔리지 않음 */
 #orderList .need.buy > span, #orderList .need.buy b small, #orderList .need.need-idle > span, #orderList .need.need-idle b small { opacity: 1; }
-#orderList .need.done.low { color: #b8321f; }
-#orderList .need.done.low .lack { border-top-color: #efb1a8; }
+#orderList .need.done.low { color: var(--rose-strong); }
 #orderList .fld { transition: background-color 160ms ease; }
+@media (prefers-reduced-motion: reduce) { #orderList .fld { transition: none; } }
 #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent-text), 0 0 0 5px rgba(63, 122, 98, .16); }
 #orderList .need.done:not(.low) { background: var(--surface); color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent-text); }
 #orderList .need.buy { box-shadow: none; }
@@ -1819,11 +1819,9 @@ button.bm-row:active { background: var(--fill); }
   #orderList .c-bot:not(.pre) > .c-meta > span { white-space: nowrap; }
   #orderList .c-bot:not(.pre):has(.samebtn:not([hidden])) { row-gap: 34px; }
 }
-:root[data-theme="dark"] #orderList .need.done.low { color: var(--rose-ink); }
 :root[data-theme="dark"] #orderList .need.done:not(.low) { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent); }
 :root[data-theme="dark"] #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(118, 172, 149, .18); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) #orderList .need.done.low { color: var(--rose-ink); }
   :root:not([data-theme="light"]) #orderList .need.done:not(.low) { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent); }
   :root:not([data-theme="light"]) #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px rgba(118, 172, 149, .18); }
 }
@@ -1836,3 +1834,38 @@ button.bm-row:active { background: var(--fill); }
 #orderList .fld input { font-weight: 700; }
 /* ⑲ [어제와 같음] 버튼: 보이는 크기(22px)는 그대로, 누르는 자리만 위아래로 넓힘(44px) */
 #orderList .c-bot .samebtn::after { content: ""; position: absolute; inset: -11px -6px; }
+/* 12/6 2차 독립 평가(76점) 반영 4차
+   ⑳ 부족 빨강을 토큰으로(밝은 화면 한 단계 진하게 5.3:1, 어두운 화면은 원래 빨강)
+   ㉑ 필요량 칸(재고를 아직 안 센 카드): 큰 검정 숫자 → 회색 16px. 세기 전 '총 필요량'을 발주량으로 읽지 않게, 진짜 할 일(발주필요)만 크게
+   ㉒ 예상으로 채운 재고: 기울임 → 바로 선 회색 + 회색 점선 테두리, 이름표 '예상 EA' (센 값과 한눈에 구분)
+   ㉓ 375폭 아래(360 갤럭시 포함)도 업체·입고예정 글을 아래 줄로: '월 입고예정 / 10EA'가 두 줄로 갈라지지 않고 숫자 칸이 넓어짐
+   ㉔ 375폭 이상: 재고 칸 62 → 66px (5자리 '1234.5'까지 안 잘림)
+   ㉕ 숫자 굴림의 흐림(blur) 뺌(모양·투명도만), 예상 줄 위아래 4px 여유, 카드 안 버튼 초점 테두리 진한 연두, 빈칸 '–' 더 진하게
+   ㉖ 입고예정 글자 초록도 같은 연두 가족(--accent-text) — 어두운 화면에서 초록 두 가지가 나란히 보이던 것 */
+:root { --rose-strong: #b8321f; }
+:root[data-theme="dark"] { --rose-strong: var(--rose-ink); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rose-strong: var(--rose-ink); } }
+#orderList .cell[data-need="idle"] .need b { font-size: 16px; font-weight: 700; color: var(--muted); }
+#orderList .cell[data-need="idle"] .need b small { color: var(--muted); }
+#orderList .stk input.isest { font-style: normal; color: var(--muted); }
+#orderList .fld:has(input.isest) { box-shadow: inset 0 0 0 1.5px var(--muted); background: transparent; }
+#orderList .fld:has(input.isest):focus-within { box-shadow: 0 0 0 2px var(--accent-text), 0 0 0 5px rgba(63, 122, 98, .16); background: var(--surface); }
+@media (max-width: 374.98px) {
+  #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 86px; row-gap: 8px; }
+  #orderList .c-bot:not(.pre) > .c-meta { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 2px; }
+  #orderList .c-bot:not(.pre) > .c-meta > span { white-space: nowrap; }
+  #orderList .c-bot:not(.pre):has(.samebtn:not([hidden])) { row-gap: 34px; }
+}
+@media (min-width: 375px) { #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) 66px 62px 86px; } }
+@keyframes m-up { from { transform: translateY(55%); opacity: 0; } }
+@keyframes m-down { from { transform: translateY(-55%); opacity: 0; } }
+#orderList .cell:has(.estchip) .c-bot { margin-top: 28px; }
+#orderList .cell:has(.estchip) .c-last + .c-bot { margin-top: 32px; }
+#orderList .c-bot .estchip { top: -25px; }
+#orderList button:focus-visible { outline-color: var(--accent-text); }
+#orderList .fld input::placeholder { opacity: .85; }
+#orderList .c-meta .incnote { color: var(--accent-text); }
+/* ㉗ 예상으로 채운 칸: 테두리는 점선(아직 센 값이 아님), 위 '예상 N' 줄은 칸 안 숫자와 같은 말이라 숨김(자리는 그대로) */
+#orderList .fld:has(input.isest) { box-shadow: none; outline: 1.5px dashed var(--muted); outline-offset: -1.5px; }
+#orderList .fld:has(input.isest):focus-within { outline: none; }
+#orderList .stk:has(input.isest) .estchip { visibility: hidden; }
