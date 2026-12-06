@@ -4845,12 +4845,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const kbOpen = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && (!vv || window.innerHeight - vv.height > 120); };
     // 11/29 KM 화면(아이폰): 키보드를 닫은 뒤에도 독·[맨 위로]가 키보드 높이만큼 위에 떠 있음 — 고정 위치의 기준(레이아웃 뷰포트)이 실제로 보이는 화면(visualViewport)보다 짧게 남는 iOS 버그.
     //  → 보이는 화면 아래 끝과 기준의 아래 끝 차이(vvShift)만큼 고정 요소를 끌어내림. 차이가 없으면 0(다른 기기는 그대로). 키보드가 떠 있는 동안은 독을 숨기므로 0
-    const shift = () => { if (!vv) return; const d = kbOpen() ? 0 : Math.round(vv.offsetTop + vv.height - window.innerHeight); document.documentElement.style.setProperty("--vvShift", (Math.abs(d) >= 2 && Math.abs(d) < 600 ? d : 0) + "px"); };
+    const shift = () => { if (!vv) return; const d = kbOpen() ? 0 : Math.round(vv.offsetTop + vv.height - window.innerHeight); document.documentElement.style.setProperty("--vvShift", (d >= 2 && d < 600 ? d : 0) + "px"); }; /* 12/6 KM 화면(설정, 10:27): 독이 화면 중간에 뜸 — 키보드·확대 중에 잰 음수(위로 올림)가 남았음 → 아래로 끌어내리는 쪽만 씀 */
     const sync = () => { dk.classList.toggle("kb", kbOpen()); shift(); };
     document.addEventListener("focusin", () => setTimeout(sync, 250));
     document.addEventListener("focusout", () => setTimeout(() => { sync(); if (!kbOpen()) window.scrollTo(window.scrollX, window.scrollY); setTimeout(sync, 350); }, 120));
     if (vv) { vv.addEventListener("resize", sync); vv.addEventListener("scroll", shift); }
     window.addEventListener("scroll", shift, { passive: true });
+    let tq = 0; document.addEventListener("touchend", () => { clearTimeout(tq); tq = setTimeout(sync, 300); }, { passive: true }); /* 12/6: 손을 뗄 때마다 한 번 다시 잼(이벤트를 놓친 값이 남지 않게) */
+    window.addEventListener("pageshow", sync); document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
   })();
   const dockOn = (k) => document.querySelectorAll("#dock [data-dock]").forEach((b) => { if (b.dataset.dock === k) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   $("dock").addEventListener("click", (e) => {
