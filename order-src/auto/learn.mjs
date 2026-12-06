@@ -33,7 +33,7 @@ const r = await page.evaluate(() => {
   const by = {}; rng(add(T, -14), T).forEach((s) => { if (s.pF == null || !isFinite(s.actual)) return; const o = (by[s.key] = by[s.key] || { key: s.key, name: s.name, n: 0, bias: 0, abs: 0, e: 0 }); o.n++; o.bias += s.pF - s.actual; o.abs += Math.abs(s.pF - s.actual); o.e += Math.abs(s.e || 0); });
   const watch = Object.values(by).filter((o) => o.n >= 3 && o.abs > 0 && Math.abs(o.bias) / o.abs >= 0.8 && o.abs / Math.max(o.e, 1) > 0.25).sort((a, b) => b.abs / Math.max(b.e, 1) - a.abs / Math.max(a.e, 1)).slice(0, 6).map((o) => ({ name: o.name, n: o.n, dir: o.bias > 0 ? "예상 사용이 실제보다 많음" : "예상 사용이 실제보다 적음", rel: Math.round(o.abs / Math.max(o.e, 1) * 100), key: o.key, over: o.bias > 0 }));
   // 12/6 KM "한쪽으로 쏠린다 싶으면 판매량 추이를 봐": 쏠린 품목마다 그 품목을 쓰는 메뉴의 판매(메뉴 × 레시피)를 최근 2주 ↔ 그 전 2주로 견줌.
-  //  하루 사용(메뉴 역산)과 Gross 100만원당 사용, 많이 쓰는 메뉴 2개의 주간 판매 수. 메뉴 판매가 없는 날은 뺌
+  //  하루 사용(메뉴 역산)과 Gross 100만원당 사용, 많이 쓰는 레시피 3개(이름 변형 합침)의 주간 판매 수. 메뉴 판매가 없는 날은 뺌
   const sell = watch.map((w) => {
     const it = M.items.find((i) => i.key === w.key); if (!it) return null;
     const half = [{ u: 0, g: 0, nd: 0 }, { u: 0, g: 0, nd: 0 }], per = new Map();
@@ -41,13 +41,13 @@ const r = await page.evaluate(() => {
       const d = add(T, -k), h = k <= 14 ? 1 : 0, rows = C.dayRowsOf("menuDay." + d); if (!rows.length) continue;
       half[h].nd++; half[h].g += C.dayGross(d, true).v;
       rows.forEach((x) => { const z = M.resolveMenu(x.m, x.c); if (!z || z.skip || !z.recipe) return; const v = (M.perMenu(z.recipe, d).acc.get(it.key) || 0) * n(x.q) * (z.mult || 1); if (!v) return;
-        half[h].u += v; const o = per.get(x.m) || { u: 0, q: [0, 0] }; o.u += v; o.q[h] += n(x.q) * (z.mult || 1); per.set(x.m, o); });
+        half[h].u += v; const rk = z.recipe.name || x.m, o = per.get(rk) || { u: 0, q: [0, 0] }; o.u += v; o.q[h] += n(x.q) * (z.mult || 1); per.set(rk, o); }); /* 12/6: 레시피별로 묶음(DPF·쿠폰·20% 같은 이름 변형을 한 줄로, KM '파프리카는 스모키에도 들어가잖아') */
     }
     if (!half[0].nd || !half[1].nd) return { name: w.name, none: true };
     const day = half.map((x) => x.u / x.nd), per1m = half.map((x) => (x.g > 0 ? x.u / (x.g / 1e6) : 0));
     if (!(day[0] + day[1] > 0)) return { name: w.name, none: true, unit: it.pk.stock || "" };
     const k = day[0] > 0 ? day[1] / day[0] : null, kg = per1m[0] > 0 ? per1m[1] / per1m[0] : null;
-    const top = [...per].sort((a, b) => b[1].u - a[1].u).slice(0, 2).map(([m, o]) => ({ m, q: o.q.map((x, i) => x / Math.max(1, half[i].nd) * 7) }));
+    const top = [...per].sort((a, b) => b[1].u - a[1].u).slice(0, 3).map(([m, o]) => ({ m, q: o.q.map((x, i) => x / Math.max(1, half[i].nd) * 7) }));
     const up = kg != null && kg >= 1.15, dn = kg != null && kg <= 0.87;
     const why = w.over ? (dn ? "판매 줄어 설명됨" : "판매는 " + (up ? "늘었는데도" : "그대로인데") + " 많이 잡힘 → 레시피·로스·세기 확인") : (up ? "판매 늘어 설명됨" : "판매는 " + (dn ? "줄었는데도" : "그대로인데") + " 모자람 → 레시피·로스·세기 확인");
     return { name: w.name, unit: it.pk.stock || "", day, k, kg, top, why };
