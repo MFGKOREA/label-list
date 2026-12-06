@@ -1756,33 +1756,27 @@ button.bm-row:active { background: var(--fill); }
 /* 12/6 KM "카드들에 컬러나 효과 넣어서 깔끔하게 · 보기 편하게 · 발주 넣기 편하게" — 숫자·배치·계산은 그대로, 색과 움직임만
    ① 품목 묶음 카드: 아주 옅은 그림자로 바탕에서 살짝 뜸 (어두운 화면은 가는 테두리)
    ② (뺌) 카드 왼쪽 상태 띠
-   ③ 지금 넣고 있는 카드는 바탕이 옅은 연두 → 어느 줄을 넣는지 바로 보임
-   ④ 재고·발주 칸: 넣은 칸은 옅은 연두 바탕 + 진한 연두 숫자 (예상으로 채운 회색 칸은 그대로) · 누르면 연두 테두리 + 번짐
+   ③ (뺌) 넣고 있는 줄 연두 바탕
+   ④ 재고·발주 칸: 누르면 연두 테두리 + 번짐 (넣은 칸 연두 바탕·연두 숫자는 뺌)
    ⑤ 발주필요 칸: 진한 연두 한 색 + 얕은 그림자 (흰 글자 대비 5.0:1)
    (12/6 oh-my-design 점검 반영: 왼쪽 색 띠·그라데이션 뺌 — 상태는 오른쪽 칸 하나로만 보여 줌, 넣은 칸 바탕은 한 단계 옅게)
-   ⑥ 해동 = 하늘색 꼬리표 (빨강은 진짜 문제에만) */
+   ⑥ 해동 = 회색 글자 (빨강·하늘색 꼬리표 대신)
+   12/6 KM "색깔 너무 과하면 더 거북한 거 알지": 색은 발주필요(진한 연두)·발주완료(초록 테두리)·문제(빨강)에만. 나머지는 원래 회색·검정 */
 #orderList .group { box-shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 6px 20px -10px rgba(16, 24, 20, .12); }
-#orderList .cell { transition: background-color 200ms ease; }
-#orderList .cell:focus-within { background: var(--accent-soft); background: color-mix(in srgb, var(--accent-soft) 60%, var(--surface)); }
 #orderList .fld { transition: background-color 160ms ease, box-shadow 160ms ease; }
-#orderList .fld:has(input:not(:placeholder-shown):not(.isest)) { background: var(--accent-soft); background: color-mix(in srgb, var(--accent-soft) 60%, var(--surface)); } /* 진한 연두 글자 대비 4.6:1 */
-#orderList .fld:has(input:not(:placeholder-shown):not(.isest)) > span { color: var(--accent-text); }
-#orderList .fld input:not(:placeholder-shown):not(.isest) { color: var(--accent-text); font-weight: 800; }
 #orderList .fld:focus-within { background: var(--surface); box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(118, 172, 149, .22); }
 #orderList .need.buy { background: var(--accent-text); color: #fff; box-shadow: 0 2px 8px -3px rgba(31, 74, 56, .45); } /* 흰 글자 대비 5.0:1 (연두 #76ac95 위는 2.6:1) */
 #orderList .need.done.low { background: var(--rose); }
-#orderList .c-meta .thawnote { display: inline-block; max-width: 100%; margin-top: 2px; padding: 0 6px; border-radius: 6px; background: #e9f1fc; color: #2e6bc0; font-weight: 700; }
+#orderList .c-meta .thawnote { color: var(--muted); font-weight: 700; } /* 해동은 알림일 뿐 문제가 아님 → 빨강 대신 회색 */
 :root[data-theme="dark"] #orderList .group { box-shadow: inset 0 0 0 1px var(--line); }
 :root[data-theme="dark"] #orderList .need.buy { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
-:root[data-theme="dark"] #orderList .c-meta .thawnote { background: rgba(122, 167, 255, .14); color: #8db4ff; }
 :root[data-theme="dark"] #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(118, 172, 149, .18); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) #orderList .group { box-shadow: inset 0 0 0 1px var(--line); }
   :root:not([data-theme="light"]) #orderList .need.buy { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
-  :root:not([data-theme="light"]) #orderList .c-meta .thawnote { background: rgba(122, 167, 255, .14); color: #8db4ff; }
   :root:not([data-theme="light"]) #orderList .fld:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px rgba(118, 172, 149, .18); }
 }
-@media (prefers-reduced-motion: reduce) { #orderList .cell, #orderList .fld { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #orderList .fld { transition: none; } }
 /* 12/6 KM "엑셀로 뽑아서 쓰거든": 프랩 탭 [엑셀로 저장] — 안내 줄 아래 한 줄 */
 .prepx { margin: -6px 0 12px; }
 .prepx button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--accent-text); font-size: 14px; font-weight: 800; touch-action: manipulation; }
