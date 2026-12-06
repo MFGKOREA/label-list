@@ -1970,3 +1970,20 @@ button.bm-row:active { background: var(--fill); }
 @media (min-width: 390px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { margin-top: calc(3px - var(--est-row)); } }
 #orderList .need .sr-only { color: var(--fg); } /* 안 보이는 글이지만 대비 검사에서 걸리지 않게 */
 #orderList .need.prebox { color: var(--label-ink); }
+/* 12/6 14차 독립 평가(83) 반영 16차
+   60 [맞아요] 누르는 자리가 390 아래에서 발주 칸 아래 4px를 덮던 것 → 위로는 넓히지 않음(아래·옆으로만)
+   61 예상 줄 높이 24px(글 16 + 위아래 4) → 이름·예상 줄·숫자 칸 사이 모두 4px
+   62 사전발주 카드는 폭과 상관없이 숫자 칸 두 개를 꽉 채우고 왼쪽 글은 아래 줄(390 이상 왼쪽 40% 빈칸 없앰)
+   63 마우스 화면: 카드 안 버튼에 올리면 옅은 회색, 숫자 자간 −0.04 → −0.03em (390 발주 칸에 1234.5가 들어가는 만큼) */
+#orderList .c-meta .warnok::after { inset: 0 -6px -14px; }
+#orderList .c-bot .estchip, #orderList .stk .estfilled { line-height: 16px; top: calc(4px - var(--est-row)); }
+@media (min-width: 390px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { margin-top: calc(4px - var(--est-row)); } }
+#orderList .c-bot.pre { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 8px; column-gap: 8px; }
+#orderList .c-bot.pre > .c-meta { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px; padding-left: 6px; }
+#orderList .c-bot.pre > .c-meta > span { white-space: nowrap; }
+#orderList .c-bot.pre > .c-meta:not(:has(> span:not(:first-child))) { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  #orderList .c-meta .soldbtn:hover, #orderList .c-bot .samebtn:hover, #orderList .c-meta .warnok:hover { background: var(--fill-2); }
+  #orderList .nmbtn:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+}
+#orderList .fld input { letter-spacing: -0.03em; }

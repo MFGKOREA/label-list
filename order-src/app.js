@@ -3476,7 +3476,7 @@
       if (el) el.querySelectorAll("input")[to.f].focus(); else document.activeElement.blur();
       // 다시 그리기가 없으면 기억한 칸을 지움 (남아 있으면 나중에 엉뚱한 칸으로 포커스가 감)
       setTimeout(() => { orderFocus = null; }, 50);
-      if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+      if (el) el.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" });
     };
     // 재고·발주 어디서든 엔터 → 다음 품목 재고칸 (발주는 직접 눌러서 입력)
     [si, ii].forEach((el) => el.addEventListener("keydown", (e) => {
@@ -3493,7 +3493,7 @@
       si.setAttribute("aria-invalid", "true");
       if (!n) { n = document.createElement("span"); n.className = "boxnote warnnote"; n.id = "wn" + ++estSeq; const m = d.querySelector(".c-meta"), v0 = m && m.firstElementChild; if (v0 && !v0.className) v0.after(n); else if (m) m.prepend(n); /* 숨긴 업체 이름 뒤에 (앞에 두면 업체 이름이 드러남) */ si.setAttribute("aria-describedby", [n.id, ...ids].join(" ")); }
       n.textContent = `${jw.when} ${jw.b} →\n오늘 ${jw.a} 맞나요?`;
-      if (!jw.hard) { const ok = document.createElement("button"); ok.type = "button"; ok.className = "warnok"; ok.textContent = "맞아요"; ok.addEventListener("click", () => { jumpOk.add(it.key + "|" + v.s); jumpWarn.delete(it.key); setWarn(null); si.focus(); }); n.append(" ", ok); } /* 12/6 약한 경고에도 답할 길: [맞아요]면 이 값은 다시 안 물음 */ /* 좁은 왼쪽 칸에선 화살표 뒤에서 줄바꿈 */
+      if (!jw.hard) { const ok = document.createElement("button"); ok.type = "button"; ok.className = "warnok"; ok.textContent = "맞아요"; ok.setAttribute("aria-label", `${cardName(it)} 재고 ${jw.a} 맞아요`); ok.addEventListener("click", (e) => { jumpOk.add(it.key + "|" + v.s); jumpWarn.delete(it.key); setWarn(null); if (!e.detail) si.focus(); }); /* 손가락으로 누르면 자판을 다시 열지 않음, 키보드면 재고 칸으로 */ n.append(" ", ok); } /* 12/6 약한 경고에도 답할 길: [맞아요]면 이 값은 다시 안 물음 */ /* 좁은 왼쪽 칸에선 화살표 뒤에서 줄바꿈 */
     };
     si.addEventListener("input", () => { jumpWarn.delete(it.key); setWarn(null); });
     if (jumpWarn.get(it.key) === v.s) { const jw0 = jumpOf(it, num(v.s)); if (jw0) setWarn(jw0); else jumpWarn.delete(it.key); } /* 12/6 목록을 다시 그려도 약한 급변 경고(3~4배)는 남김 — 이 화면을 연 동안만 */
