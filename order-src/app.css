@@ -2026,3 +2026,23 @@ button.bm-row:active { background: var(--fill); }
 #orderList .c-name { font-weight: 800; }
 #orderList .c-top .c-tags { margin-left: 0; justify-content: flex-start; }
 #orderList .c-bot .samebtn b { color: var(--fg); }
+/* 12/6 18차 독립 평가(87.5) 반영 20차
+   74 카드 안 알약 버튼 세 개(품절 기록·[맞아요]·[어제와 같음]) 같은 모양: 12/16 글, 위아래 3px + 테두리 1px = 24px(4px 눈금), 테두리 --sold-line, 그림자 없음, 체크 표시 글자색
+   75 [어제와 같음] 자리 띄움 34 → 32px, 마우스 올림은 칸 회색에 글자색 6% */
+#orderList .c-meta .soldbtn, #orderList .c-meta .warnok, #orderList .c-bot .samebtn { font-size: 12px; line-height: 16px; padding: 3px 9px; border-width: 1px; border-style: solid; border-color: var(--sold-line); box-shadow: none; }
+#orderList .c-meta .soldbtn.on { border-color: var(--rose-ink); }
+#orderList .c-bot .samebtn { padding-left: 7px; background: var(--surface); }
+#orderList .c-bot .samebtn svg { color: currentColor; }
+#orderList .c-meta .warnok::after { inset: 0 -6px -18px; }
+#orderList .c-meta .soldbtn::after { inset: -6px -4px -12px; }
+#orderList .c-bot .samebtn::after { inset: -8px -6px -11px; }
+@media (max-width: 389.98px) { #orderList .c-bot:not(.pre):has(.samebtn:not([hidden])) { row-gap: 32px; } }
+@media (hover: hover) and (pointer: fine) { #orderList .fld:not(:focus-within):not(.ro):hover { background: color-mix(in srgb, var(--fill-2), var(--fg) 6%); } }
+/* 76 카드 높이도 4px 눈금: 꼬리표 20px(12/16 + 위아래 2), 결과 칸 숫자 줄 20px(22px 숫자는 24px)·아래 글 16px, 품절 기록 위 4px */
+#orderList .c-tags .chip { line-height: 16px; }
+#orderList .need > b { line-height: 20px; }
+#orderList .need.buy:not(.lbl) > b { line-height: 24px; }
+#orderList .need > span, #orderList .need em.por { line-height: 16px; }
+@media (min-width: 390px) { #orderList .c-meta .soldbtn { margin-top: 4px; } }
+#orderList .need:has(> em.por) { min-height: 56px; }
+@media (min-width: 390px) { #orderList .cell:has(.samebtn:not([hidden])) .c-bot:not(.pre) { margin-bottom: 28px; } }

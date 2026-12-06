@@ -3374,7 +3374,7 @@
       // 몇 포션인지 (itemCfg.portionG): 보이는 필요량 × 1단위 g ÷ 1포션 g
       const por = (q) => (it.portionG && it.pk.g && q > 0 ? `<em class="por">${Math.ceil(q * it.pk.g / it.portionG - 1e-9)}${esc(it.portionLabel)}</em>` : "");
       switch (n.st) {
-        case "none": return '<span class="need none"><b>–</b></span>';
+        case "none": return '<span class="need none"><b aria-hidden="true">–</b><span class="sr-only">필요량 계산 안 됨</span></span>';
         case "idle": return it.packN ? `<span class="need none need-idle"><b>${Math.max(0, Math.ceil(r.need / it.box - 0.05))}<small>${esc(it.boxLabel)}</small></b><span>필요량</span></span>` /* 11/19 KM "치아바타 폭발": 팩으로 세는 품목은 필요량도 팩으로 (0.333333 BOX → 2PK) */ : `<span class="need none need-idle">${por(+rm(r.need))}<b>${rm(r.need)}<small>${esc(unit)}</small></b><span>필요량</span></span>`;
         case "unknown": return '<span class="need none"><b>?</b></span>';
         case "low": return `<span class="need done low"><span class="lack">${r1(n.lack)}${esc(ou)} 부족</span><b>${CK}발주완료</b></span>`; /* 12/6 부족이 먼저(화면·읽기 순서 같게) */
@@ -3423,7 +3423,7 @@
     // 품절 기록 (11/15 KM "2주안 기획들 실행해", 3번): 86 위험·검색한 품목·0을 센 품목·이미 기록한 품목에만 [품절 기록] → soldout.날짜 = {품목: "18:12"}.
     //  다시 누르면 지움. 품절 횟수를 재야 86 알림 효과("품절 −50%")를 볼 수 있음. 계산에는 아직 안 씀
     const soldMap = () => db["soldout." + TODAY] || {}, showSold = !preMode && (!!soldMap()[it.key] || !!rk86 || !!($("q") && $("q").value.trim()) || (counted(v) && num(v.s) === 0));
-    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${cardName(it) !== it.name ? `<button type="button" class="nmbtn" aria-expanded="false">${esc(cardName(it))}</button>` : esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
+    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${cardName(it) !== it.name ? `<button type="button" class="nmbtn" aria-expanded="false">${esc(cardName(it))}</button>` : `<span class="nmt">${esc(cardName(it))}</span>`}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
     // 사전발주 ON: 예상 재고와 사전발주 필요량 두 칸만
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
@@ -3453,7 +3453,7 @@
       `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})" aria-describedby="nb${estSeq}"></label>` +
       `<span class="needbox" id="nb${estSeq}">${draw()}</span><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${estGap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${balGap ? `<span class="boxnote" title="시작재고+입고−사용−로스가 기말−미충족과 맞지 않습니다">수지</span>` : ""}${unitGap ? `<span class="boxnote" title="묶음 올림이 리드타임 사용량과 안전재고를 못 덮습니다">단위</span>` : ""}${it.packN ? `<span class="boxnote info">재고는 ${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}으로<br>1${it.boxLabel === "PK" ? "박스" : esc(it.pk.order || unit)} = ${it.packN}${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}</span>` : it.box ? `<span class="boxnote info">재고는 박스로<br>1박스 = ${it.box}${esc(unit === "PK" ? "팩" : unit)}</span>` : ""}${incHtml(it, TODAY, unit)}${c0 && !c0.none && c0.famAdd >= 0.05 ? `<span class="famnote" title="가족 행사일 웰컴 만다린 샐러드 몫">가족 행사 +${r1(c0.famAdd)}${esc(unit)}</span>` : ""}<span class="incnote wipnote"${wipTxt() ? "" : " hidden"}>${wipTxt()}</span><span class="boxnote cutnote"${cutTxt() ? "" : " hidden"}>${esc(cutTxt())}</span>${vc.days && vc.note ? `<span class="boxnote info">${esc(vc.note)}</span>` : ""}${it.thaw ? `<span class="boxnote thawnote">해동 ${it.thaw}일</span>` : ""}${it.useK !== 1 ? `<span class="boxnote info" title="최근 실제 사용량에 맞춰 예상 사용량을 이만큼 고쳐 씀">반영 ${it.useK > 1 ? "+" : ""}${Math.round((it.useK - 1) * 100)}%</span>` : ""}${showSold ? '<button type="button" class="soldbtn" aria-pressed="false">품절 기록</button>' : ""}</span></div>`;
     const [si, ii] = d.querySelectorAll("input");
-    { /* 12/6 화면 읽기 이름 = 화면에 보이는 짧은 이름 + 칸 이름표('등심270g 재고 EA'). aria-label(전체 이름)은 시험·검색용으로 둠 */ const q = estSeq, nm = d.querySelector(".c-name"), [l1, l2] = [si, ii].map((x) => x && x.parentElement.firstElementChild); if (nm && l1 && l2) { nm.id = "nm" + q; l1.id = "l1" + q; l2.id = "l2" + q; si.setAttribute("aria-labelledby", `nm${q} l1${q}`); ii.setAttribute("aria-labelledby", `nm${q} l2${q}`); } }
+    { /* 12/6 화면 읽기 이름 = 화면에 보이는 짧은 이름 + 칸 이름표('등심270g 재고 EA'). aria-label(전체 이름)은 시험·검색용으로 둠 */ const q = estSeq, nm = d.querySelector(".c-name .nmbtn, .c-name .nmt"), /* 12/6 이름 글자만(NEW·발주 요일 꼬리표는 칸 이름에 안 넣음) */ [l1, l2] = [si, ii].map((x) => x && x.parentElement.firstElementChild); if (nm && l1 && l2) { nm.id = "nm" + q; l1.id = "l1" + q; l2.id = "l2" + q; si.setAttribute("aria-labelledby", `nm${q} l1${q}`); ii.setAttribute("aria-labelledby", `nm${q} l2${q}`); } }
     const sb = d.querySelector(".soldbtn");
     if (sb) {
       const paint = () => { const t = soldMap()[it.key]; sb.classList.toggle("on", !!t); sb.setAttribute("aria-pressed", String(!!t)); sb.textContent = t ? `품절 ${t} · 취소` : "품절 기록"; };
@@ -3510,7 +3510,7 @@
             return;
           }
           jumpOk.add(it.key + "|" + v.s); setWarn(null);
-        } else if (!jw.hard) toast(`⚠ ${jw.msg}. 숫자 확인해 주세요`, 5000);
+        } /* 12/6 묻지 않는 경고는 카드 안 한 줄 + [맞아요]로만 (같은 말 토스트 두 번 안 띄움) */
       }
       const was = pinRank(it, win, inp[it.key]), was86 = !preMode && !!risk1(it, inp[it.key]);
       const all = { ...todayInput() };
@@ -4670,7 +4670,7 @@
       det.addEventListener("toggle", () => { weeklyOpen = det.open; if (det.open) fill(); });
       det.appendChild(g); box.appendChild(det);
     }
-    $("nores").hidden = n + folded.length > 0;
+    $("nores").hidden = n + folded.length > 0 || !M.items.length; /* 12/6 자료를 아직 못 받았으면 "검색 결과 없음"을 띄우지 않음 */
     if (orderFocus) { const el = document.querySelector(`#v-main .cell[data-key="${CSS.escape(orderFocus.key)}"]`); if (el) el.querySelectorAll("input")[orderFocus.f].focus(); orderFocus = null; }
     $("cats").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.c === cat));
     renderDepts(M);
