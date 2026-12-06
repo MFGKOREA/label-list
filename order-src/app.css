@@ -2011,3 +2011,18 @@ button.bm-row:active { background: var(--fill); }
 @media (hover: hover) and (pointer: fine) {
   #orderList .fld:not(:focus-within):not(.ro):hover { background: color-mix(in srgb, var(--fill-2) 75%, var(--line)); }
 }
+/* 12/6 17차 독립 평가(87.5) 반영 19차
+   70 사전발주 0 카드(152장 중 144장)는 상자 없이 한 줄 글 '수 예상 재고 35.6EA … 사전발주 필요량 0' — 할 일 카드(점선 연두)만 상자, 읽기 전용임이 보임
+   71 품목 이름 16/800(입력 숫자 16/700과 굵기로 구분)
+   72 꼬리표가 아래 줄로 내려가면 왼쪽부터(오른쪽 끝에 혼자 붙지 않게)
+   73 [어제와 같음] 숫자는 글자색(초록은 할 일·입고에만) */
+#orderList .c-bot.pre.z { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 6px; }
+#orderList .c-bot.pre.z .fld.ro { display: inline-flex; align-items: baseline; gap: 6px; padding: 0; background: none; box-shadow: none; outline: none; border-radius: 0; min-width: 0; }
+#orderList .c-bot.pre.z .fld.ro > span { color: var(--label-ink); }
+#orderList .c-bot.pre.z .fld.ro b { font-size: 14px; font-weight: 700; color: var(--fg); }
+#orderList .c-bot.pre.z .fld.ro b small { font-size: 12px; }
+#orderList .c-bot.pre.z .need.prebox { display: inline-flex; flex-direction: row-reverse; align-items: baseline; gap: 6px; height: auto; min-height: 0; padding: 0; background: none; box-shadow: none; outline: none; border-radius: 0; }
+#orderList .c-bot.pre.z .need.prebox b { font-size: 14px; font-weight: 700; color: var(--label-ink); line-height: inherit; }
+#orderList .c-name { font-weight: 800; }
+#orderList .c-top .c-tags { margin-left: 0; justify-content: flex-start; }
+#orderList .c-bot .samebtn b { color: var(--fg); }

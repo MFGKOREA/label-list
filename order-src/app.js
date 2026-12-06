@@ -3430,7 +3430,8 @@
       const e = pc.e, sv = pc.sv, r = c0.none ? null : pc.r, gap = !!(e && e.unk);
       const sShow = gap ? "입고 확인" : isFinite(pc.sD) ? r1(pc.sD / (it.box || 1)) + `<small>${esc(it.box ? it.boxLabel : unit)}</small>` : "–"; /* 12/6 단위는 숫자 옆 작게 */
       const q = r && !r.none ? r.orderQty : null;
-      d.innerHTML = top + `<div class="c-bot pre"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${gap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${inc0 ? incHtml(it, d0, unit) : ""}${!w0.canOrder ? `<span class="boxnote">${DOW[dow(d0)]}요일 발주 없음</span>` : ""}</span>` +
+      const z = !q && !gap && !inc0 && w0.canOrder; /* 12/6 사전발주 0 카드는 한 줄 글(152장 중 144장 — 할 일 카드가 묻히지 않게, 읽기 전용임이 보이게) */
+      d.innerHTML = top + `<div class="c-bot pre${z ? " z" : ""}"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${gap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${inc0 ? incHtml(it, d0, unit) : ""}${!w0.canOrder ? `<span class="boxnote">${DOW[dow(d0)]}요일 발주 없음</span>` : ""}</span>` +
         `<span class="fld ro${e ? " est" : ""}"><span>${DOW[dow(w0.deliv)]} 예상 재고</span><b>${sShow}</b></span>` +
         `<span class="need prebox${q ? " has" : ""}"><b>${q == null ? "–" : q}${q ? `<small>${esc(ou)}</small>` : ""}</b><span>사전발주 필요량</span></span></div>`;
       return d;
