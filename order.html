@@ -1814,7 +1814,7 @@ button.bm-row:active { background: var(--fill); }
 @keyframes rise-calm { from { opacity: 0; transform: translateY(6px); } }
 #orderList .c-bot .estchip:not(.gap) { right: auto; background: none; padding: 4px 0 4px 6px; text-align: left; font-weight: 700; }
 #orderList .c-bot .samebtn { font-size: 12px; }
-@media (min-width: 375px) { #orderList .c-bot:not(.pre) { gap: 8px; } }
+@media (min-width: 390px) { #orderList .c-bot:not(.pre) { gap: 8px; } }
 :root[data-theme="dark"] #orderList .need.done:not(.low) { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent); }
 
 @media (prefers-color-scheme: dark) {
@@ -1845,13 +1845,13 @@ button.bm-row:active { background: var(--fill); }
 #orderList .stk input.isest { font-style: normal; color: var(--muted); }
 #orderList .fld:has(input.isest) { box-shadow: inset 0 0 0 1.5px var(--muted); background: transparent; }
 #orderList .fld:has(input.isest):focus-within { box-shadow: 0 0 0 2px var(--focus-ring), 0 0 0 5px var(--focus-halo); background: var(--surface); }
-@media (max-width: 374.98px) {
+@media (max-width: 389.98px) {
   #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 86px; row-gap: 8px; }
   #orderList .c-bot:not(.pre) > .c-meta { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 4px; }
   #orderList .c-bot:not(.pre) > .c-meta > span { white-space: nowrap; }
   #orderList .c-bot:not(.pre):has(.samebtn:not([hidden])) { row-gap: 34px; }
 }
-@media (min-width: 375px) { #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) 66px 62px 86px; } }
+@media (min-width: 390px) { #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) 66px 62px 86px; } }
 @keyframes m-up { from { transform: translateY(55%); opacity: 0; } }
 @keyframes m-down { from { transform: translateY(-55%); opacity: 0; } }
 #orderList { --est-row: 32px; }
@@ -1884,7 +1884,7 @@ button.bm-row:active { background: var(--fill); }
    ㉝ 375폭 아래도 칸 사이 8px(DNA), 예상 줄과 이름 사이 여유(예상 줄 32px), 예상 글 시작을 '재고' 이름표와 같은 선(6px) */
 #orderList .cell[data-need="offday"] .need b, #orderList .cell[data-need="offday"] .need b small { font-size: 16px; font-weight: 700; color: var(--muted); }
 #orderList .cell[data-need="offday"] .need b small { font-size: 12px; }
-@media (max-width: 374.98px) { #orderList .c-bot:not(.pre) { column-gap: 8px; } }
+@media (max-width: 389.98px) { #orderList .c-bot:not(.pre) { column-gap: 8px; } }
 /* 12/6 5차 독립 평가(86점) 반영 7차
    ㉞ 간격 4px 단위: 칸 안쪽 4/6, 예상 줄 4, 아래 줄 글 사이 12/4
    ㉟ 칸 이름표 글자 대비 여유(4.5 → 4.9:1), 빈칸 '–' 그대로 진하게
@@ -1908,7 +1908,7 @@ button.bm-row:active { background: var(--fill); }
 #orderList .c-bot .samebtn { left: 0; transform: none; }
 #orderList .c-bot .samebtn:active { transform: scale(.95); }
 /* ㊶ 375폭 이상: 왼쪽 글을 예상 줄 높이부터 시작(이름과 숫자 칸 사이 왼쪽 빈 띠 없앰). 숫자 칸 자리는 그대로 */
-@media (min-width: 375px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { align-self: start; margin-top: calc(4px - var(--est-row)); padding-top: 4px; } }
+@media (min-width: 390px) { #orderList .cell:has(.estchip) .c-bot:not(.pre) > .c-meta { align-self: start; margin-top: calc(4px - var(--est-row)); padding-top: 4px; } }
 /* 12/6 7차 독립 평가(90점) 반영 9차: 포션 글자 진하게(3.7 → 4.5:1 이상), 품목 이름은 제목(화면 읽기로 품목마다 건너뛰기), 예상 줄 다시 읽힘, 숫자 칸 6자리 여유, 안 쓰는 색 규칙·튀는 곡선 지움, 등장 기다림 최대 0.16초 */
 #orderList .need em.por { opacity: 1; }
 /* 12/6 8차 독립 평가(89.5) 반영 10차: '예상으로 채움'을 '예상 N'과 같은 높이(눌리지 않던 2px 띠 없앰), 화면 읽기 이름 = 보이는 이름, 경고 테두리 번쩍임은 바로(그림자 전환 없음) */
@@ -1918,9 +1918,24 @@ button.bm-row:active { background: var(--fill); }
    ㊸ 발주완료·충분 '톡'이 치는 동안 매번 다시 나던 것 → 상태가 바뀔 때만
    ㊹ 375폭 아래 아래 줄 글도 이름표·예상 줄과 같은 왼쪽 선(6px)
    ㊺ 발주완료 글 크기 한 가지(14): 덜 보낸 발주도 14, '부족'은 굵기·순서·색으로 앞에 */
-@media (max-width: 374.98px) { #orderList .c-bot:not(.pre) > .c-meta { padding-left: 6px; } }
+@media (max-width: 389.98px) { #orderList .c-bot:not(.pre) > .c-meta { padding-left: 6px; } }
 #orderList .need.done.low b { font-size: 14px; font-weight: 600; }
 #orderList .need.done.low .lack { font-weight: 800; }
+/* 12/6 10차 독립 평가(89) 반영 12차
+   ㊻ 왼쪽 글을 아래 줄로 내리는 폭 375 → 390: 아이폰 SE·mini(375)에서 '월 입고예정 / 10EA'가 갈라지던 것
+   ㊼ 품목 이름은 가장 긴 낱말보다 좁아지지 않음(--nmw = 낱말 글자 수) → 안 들어가면 꼬리표가 아래 줄로, '백명란버터스프레 / 드' 없음
+   ㊽ 빈칸 '–' 이름표와 같은 진하기(4.9:1), 품절 기록 테두리 3:1 이상, 12px 글은 600/700만
+   ㊾ 예상 재고에서 나온 발주필요: 점선 연두 + 옅은 회색 바탕(흰 바탕 발주완료와 구분, 새 색 없음) */
+#orderList .c-top { flex-wrap: wrap; row-gap: 4px; }
+#orderList .c-name { min-width: min(100%, calc(var(--nmw, 5) * 1em + 2px)); }
+#orderList .c-top .c-tags { margin-left: auto; }
+#orderList .fld input::placeholder { color: var(--label-ink); }
+#orderList .c-meta .soldbtn { border-color: #949494; }
+:root[data-theme="dark"] #orderList .c-meta .soldbtn { border-color: #6a6a6a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #orderList .c-meta .soldbtn { border-color: #6a6a6a; } }
+#orderList .cell:has(input.isest) .need.buy { background: var(--fill-2); }
+#orderList .c-bot .samebtn b { font-weight: 700; }
+@media (max-width: 389.98px) { #orderList .c-bot:not(.pre) > .c-meta { align-items: center; } #orderList .c-bot:not(.pre) > .c-meta .soldbtn { margin-top: 0; } }
 
 </style>
 </head>
@@ -5849,7 +5864,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         case "done": return `<span class="need done"><b>${CK}발주완료</b></span>`; /* 12/6 'N EA 발주'는 왼쪽 발주 칸과 같은 말이라 뺌 */
         case "enough": return `<span class="need enough"><b>충분</b><span>필요 0${esc(it.packN ? it.boxLabel : unit)}</span></span>`;
         case "offday": return `<span class="need none need-idle"><b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>${DOW[dow(win.orderDay)]}요일 발주</span></span>`;
-        default: return `<span class="need buy">${por(ordToStock(it, r.orderQty))}<b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>발주필요</span></span>`;
+        default: return `<span class="need buy">${por(ordToStock(it, r.orderQty))}<b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>발주필요${v.est ? '<span class="sr-only"> · 예상 재고 기준</span>' : ""}</span></span>`; /* 12/6 점선 칸의 뜻을 화면 읽기에도 */
       }
     };
     const c0 = calc(it, win, 0, 0);
@@ -5891,7 +5906,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     // 품절 기록 (11/15 KM "2주안 기획들 실행해", 3번): 86 위험·검색한 품목·0을 센 품목·이미 기록한 품목에만 [품절 기록] → soldout.날짜 = {품목: "18:12"}.
     //  다시 누르면 지움. 품절 횟수를 재야 86 알림 효과("품절 −50%")를 볼 수 있음. 계산에는 아직 안 씀
     const soldMap = () => db["soldout." + TODAY] || {}, showSold = !preMode && (!!soldMap()[it.key] || !!rk86 || !!($("q") && $("q").value.trim()) || (counted(v) && num(v.s) === 0));
-    const top = `<div class="c-top"><span class="c-name" role="heading" aria-level="2" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</span>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
+    const top = `<div class="c-top"><span class="c-name" role="heading" aria-level="2" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${esc(cardName(it))}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</span>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
     // 사전발주 ON: 예상 재고와 사전발주 필요량 두 칸만
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
