@@ -5013,100 +5013,105 @@
   // KM 프랩 시트 틀(12/6 KM "내 프랩시트 틀로" · "그래 저거를 최첨단으로"): 월~일 한 장, 날마다 ON HAND · PREP · ASAP.
   //  HOT / COLD 나눔·보관 Pan·주말(목~일) 빨강은 KM 시트 그대로. PREP 은 수식: 재고(ON HAND) 비면 그날 목표, 적으면 만들 양(0이면 '충분').
   //  ASAP 은 재고가 그날 쓸 양보다 적으면 ●. 숫자는 프랩 탭과 같은 계산(prepXRows).
+  //  정렬(12/6 KM "시각적 정렬"): 번호·프랩명 칸을 나눠 이름 왼쪽 맞춤, 단위는 '단위' 칸에 한 번만, 숫자 칸은 숫자만 오른쪽 맞춤(소수점 줄 맞춤).
   async function exportPrepXlsx() {
     const btn = $("prepXlsx"); if (btn) { btn.disabled = true; btn.dataset.t = btn.dataset.t || btn.innerHTML; btn.textContent = "엑셀 만드는 중…"; }
     try {
       const EJ = await loadExcelJS(), M = model();
       const w0 = dow(TODAY), mon = addDays(TODAY, w0 === 0 ? 1 : w0 === 6 ? 2 : 1 - w0); /* 토·일엔 다음 주, 평일엔 이번 주 월요일부터 */
       const days = Array.from({ length: 7 }, (_, i) => addDays(mon, i)), data = days.map((d) => ({ d, ...prepXRows(M, d) }));
-      const F = "맑은 고딕", RED = "FFFF0000", GRN = "FF00B050", HEAD = "FFB8CCE4", INK = "FF1F6B4F";
+      const F = "맑은 고딕", RED = "FFFF0000", GRN = "FF00B050", HEAD = "FFB8CCE4", INK = "FF1F6B4F", GREY = "FF595959";
       const fnt = (size, bold = false, argb = "FF000000", ex = {}) => ({ name: F, size, bold, color: { argb }, ...ex });
       const fill = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
-      const mid = { horizontal: "center", vertical: "middle" };
+      const mid = { horizontal: "center", vertical: "middle" }, num_ = { horizontal: "right", vertical: "middle", indent: 1 };
       const wb = new EJ.Workbook(); wb.creator = "발주앱";
-      const ws = wb.addWorksheet("Prep", { properties: { tabColor: { argb: INK } }, views: [{ state: "frozen", xSplit: 4, ySplit: 4, zoomScale: 70 }] });
-      ws.columns = [8.8, 39.2, 2.2, 12.6, ...Array(21).fill(10.4), 12.6, 39.2, 8.8].map((width) => ({ width }));
-      const DC = days.map((_, k) => 5 + 3 * k), ZC = 26, NCOL = 28;
+      const ws = wb.addWorksheet("Prep", { properties: { tabColor: { argb: INK } }, views: [{ state: "frozen", xSplit: 5, ySplit: 4, zoomScale: 70 }] });
+      // 왼쪽: 구역 | 번호 | 프랩명 | 단위 | 보관 Pan, 날마다 3칸, 오른쪽 거울: 보관 Pan | 번호·프랩명 | 구역
+      const SEC = 1, NO = 2, NM = 3, UN = 4, PAN = 5, DC = days.map((_, k) => 6 + 3 * k), ZP = 27, ZN = 28, ZS = 29, NCOL = 29;
+      ws.columns = [7, 7.5, 32, 7, 12, ...Array(21).fill(10.4), 12, 39.5, 7].map((width) => ({ width }));
+      const L = (c) => ws.getColumn(c).letter;
       const set = (r, c, v, font, ex = {}) => { const x = ws.getCell(r, c); x.value = v; if (font) x.font = font; Object.assign(x, ex); return x; };
       const bd = (r, c, sides) => { const x = ws.getCell(r, c); x.border = { ...(x.border || {}), ...sides }; };
       const box = (r1, c1, r2, c2, style) => { const s = { style };
         for (let c = c1; c <= c2; c++) { bd(r1, c, { top: s }); bd(r2, c, { bottom: s }); }
         for (let r = r1; r <= r2; r++) { bd(r, c1, { left: s }); bd(r, c2, { right: s }); } };
-      const grid = (r1, r2) => { for (let r = r1; r <= r2; r++) for (let c = 1; c <= NCOL; c++) { const t = { style: "thin" }; bd(r, c, { top: t, bottom: t, left: t, right: t }); } };
+      const grid = (r1, r2) => { for (let r = r1; r <= r2; r++) for (let c = 1; c <= NCOL; c++) { const t = { style: "thin", color: { argb: "FFA6A6A6" } }; bd(r, c, { top: t, bottom: t, left: t, right: t }); } };
       const weRed = (d) => [4, 5, 6, 0].includes(dow(d)); /* KM 시트: 목·금·토·일 머리 빨강 */
       const ymd = (d) => `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
       const storeT = (($("storeName") || {}).textContent || "").replace(/^MG\s*/, "").trim();
       const title = `${storeT || "MG"} Prep Sheet`;
       const header = (r0, top) => {
-        ws.mergeCells(r0, 1, r0 + 2, 3); set(r0, 1, top ? title : { formula: "A1", result: title }, fnt(20, true), { alignment: { ...mid, wrapText: true } });
-        ["요일", "날짜", "FORCAST"].forEach((t, i) => { set(r0 + i, 4, t, fnt(14, true), { alignment: mid }); set(r0 + i, ZC, t, fnt(14, true), { alignment: mid }); });
-        ws.mergeCells(r0, 27, r0 + 2, 28); set(r0, 27, { formula: "A1", result: title }, fnt(20, true), { alignment: { ...mid, wrapText: true } });
+        ws.mergeCells(r0, SEC, r0 + 2, NM); set(r0, SEC, top ? title : { formula: "A1", result: title }, fnt(20, true), { alignment: { ...mid, wrapText: true } });
+        ws.mergeCells(r0, ZN, r0 + 2, ZS); set(r0, ZN, { formula: "A1", result: title }, fnt(20, true), { alignment: { ...mid, wrapText: true } });
+        ["요일", "날짜", "FORCAST"].forEach((t, i) => { ws.mergeCells(r0 + i, UN, r0 + i, PAN); set(r0 + i, UN, t, fnt(13, true), { alignment: mid }); set(r0 + i, ZP, t, fnt(13, true), { alignment: mid }); });
         data.forEach(({ d, g }, k) => {
-          const c = DC[k], fc = num(((db.forecast || {})[d] || {}).fc), fv = isFinite(fc) ? fc : Math.round(g.v) || null;
-          for (let i = 0; i < 3; i++) ws.mergeCells(r0 + i, c, r0 + i, c + 2);
-          const cell = (i) => ws.getCell(1 + i, c).address;
-          const v = [DOW[dow(d)], ymd(d), fv];
-          v.forEach((x, i) => set(r0 + i, c, top ? x : { formula: cell(i), result: x }, fnt(22, i === 0, i === 0 && weRed(d) ? "FFFFFFFF" : i === 2 && !isFinite(fc) ? "FF7F7F7F" : "FF000000", i === 2 && !isFinite(fc) ? { italic: true } : {}), { alignment: mid }));
+          const c = DC[k], fc = num(((db.forecast || {})[d] || {}).fc), est = !isFinite(fc), fv = est ? Math.round(g.v) || null : fc;
+          [DOW[dow(d)], ymd(d), fv].forEach((x, i) => {
+            ws.mergeCells(r0 + i, c, r0 + i, c + 2);
+            const color = i === 0 && weRed(d) ? "FFFFFFFF" : i === 2 && est ? "FF7F7F7F" : "FF000000";
+            set(r0 + i, c, top ? x : { formula: ws.getCell(1 + i, c).address, result: x }, fnt(22, i === 0, color, i === 2 && est ? { italic: true } : {}), { alignment: mid });
+          });
           ws.getCell(r0 + 2, c).numFmt = "#,##0";
           if (weRed(d)) ws.getCell(r0, c).fill = fill(RED);
-          if (top && !isFinite(fc)) ws.getCell(r0 + 2, c).note = "점장 Forecast 가 아직 없어 앱 데이터 예상(같은 요일 실적)으로 채움";
+          if (top && est) ws.getCell(r0 + 2, c).note = "점장 Forecast 가 아직 없어 앱 데이터 예상(같은 요일 실적)으로 채움";
         });
-        const h = r0 + 3; ws.mergeCells(h, 1, h, 2); ws.mergeCells(h, 27, h, 28);
-        [[1, "프랩명"], [4, "보관 Pan"], [ZC, "보관 Pan"], [27, "프랩명"]].forEach(([c, t]) => set(h, c, t, fnt(11, true), { alignment: mid }));
+        const h = r0 + 3; ws.mergeCells(h, ZN, h, ZS);
+        [[NO, "번호"], [NM, "프랩명"], [UN, "단위"], [PAN, "보관 Pan"], [ZP, "보관 Pan"], [ZN, "프랩명"]].forEach(([c, t]) => set(h, c, t, fnt(11, true), { alignment: mid }));
         DC.forEach((c) => ["ON HAND", "PREP", "ASAP"].forEach((t, i) => set(h, c + i, t, fnt(10, true), { alignment: mid })));
         for (let c = 1; c <= NCOL; c++) ws.getCell(h, c).fill = fill(HEAD);
-        [1, 2, 3].forEach((i) => ws.getRow(r0 + i - 1).height = 30.95); ws.getRow(h).height = 30;
-        grid(r0, h); box(r0, 1, r0 + 2, 3, "thick"); box(r0, 27, r0 + 2, 28, "thick"); box(r0, 1, h, NCOL, "thick");
+        [0, 1, 2].forEach((i) => (ws.getRow(r0 + i).height = 31)); ws.getRow(h).height = 26;
+        grid(r0, h); box(r0, SEC, r0 + 2, NM, "thick"); box(r0, ZN, r0 + 2, ZS, "thick"); box(r0, 1, h, NCOL, "thick");
         DC.forEach((c) => box(r0, c, h, c + 2, "medium"));
       };
       // 줄: master.prep 순서 그대로, 구역(HOT·COLD …)마다 머리 다시
       const secs = []; data[0].rows.forEach((x, i) => { const s = x.section || "기타"; if (!secs.length || secs[secs.length - 1].s !== s) secs.push({ s, idx: [] }); secs[secs.length - 1].idx.push(i); });
       const secFill = (s) => (/HOT/i.test(s) ? RED : /COLD/i.test(s) ? GRN : "FFBFBFBF");
-      let r = 1, breaks = [], cfOn = [];
+      let r = 1; const breaks = [], blocks = [];
       secs.forEach(({ s, idx }, si) => {
         if (si) { ws.getRow(r).height = 11.25; breaks.push(r - 1); r++; }
         header(r, si === 0); r += 4;
         const r1 = r, hgt = /COLD/i.test(s) ? 38.45 : 42.95;
         idx.forEach((i) => {
-          const x0 = data[0].rows[i];
-          set(r, 2, [x0.code, x0.name].filter(Boolean).join(" "), fnt(16, true), { alignment: { horizontal: "right", vertical: "middle", shrinkToFit: true } });
-          const pan = (M.prepSheet[i] || {}).pan || "";
-          set(r, 4, pan || null, fnt(14, false, RED), { alignment: { ...mid, shrinkToFit: true } });
-          set(r, ZC, { formula: `D${r}&""`, result: pan }, fnt(14, false, RED), { alignment: { ...mid, shrinkToFit: true } });
-          set(r, 27, { formula: `B${r}&""`, result: ws.getCell(r, 2).value }, fnt(16, true), { alignment: { horizontal: "left", vertical: "middle", shrinkToFit: true } });
-          // 한 줄은 한 단위로: 어느 날이 kg·L 이면 그 줄 전부 큰 단위
+          const x0 = data[0].rows[i], pan = (M.prepSheet[i] || {}).pan || "";
+          // 한 줄은 한 단위로: 어느 날이 kg·L 이면 그 줄 전부 큰 단위. 단위는 '단위' 칸에 한 번만 → 숫자 칸은 숫자만(소수점 줄 맞춤)
           const vs = data.map((y) => y.rows[i]), us = new Set(vs.filter((v) => v && v.t != null).map((v) => v.u));
           const big = us.has("kg") && us.has("g") ? "kg" : us.has("L") && us.has("cc") ? "L" : null;
+          const unit = big || [...us][0] || "";
+          set(r, NO, x0.code || null, fnt(12, true, GREY), { alignment: mid });
+          set(r, NM, x0.name, fnt(15, true), { alignment: { horizontal: "left", vertical: "middle", indent: 1, shrinkToFit: true } });
+          set(r, UN, unit || null, fnt(11, false, GREY), { alignment: mid });
+          set(r, PAN, pan || null, fnt(12, false, RED), { alignment: { ...mid, shrinkToFit: true } });
+          set(r, ZP, { formula: `${L(PAN)}${r}&""`, result: pan }, fnt(12, false, RED), { alignment: { ...mid, shrinkToFit: true } });
+          set(r, ZN, { formula: `TRIM(${L(NO)}${r}&"  "&${L(NM)}${r})`, result: [x0.code, x0.name].filter(Boolean).join("  ") }, fnt(15, true), { alignment: { horizontal: "left", vertical: "middle", indent: 1, shrinkToFit: true } });
           vs.forEach((v, k) => {
             const c = DC[k], on = ws.getCell(r, c), pc = ws.getCell(r, c + 1), ac = ws.getCell(r, c + 2);
-            [on, pc, ac].forEach((x) => { x.alignment = mid; x.font = fnt(13, x === pc, x === ac ? RED : "FF000000"); });
+            on.alignment = num_; pc.alignment = num_; ac.alignment = mid;
+            on.font = fnt(13); pc.font = fnt(13, true); ac.font = fnt(13, true, RED);
             if (!v || v.t == null) return;
-            const f = big && v.u !== big ? 1000 : 1, u = big || v.u, st = f > 1 ? 0.1 : v.st, nf = st >= 1 ? "0" : "0.0", uq = u.replace(/"/g, "");
+            const f = big && v.u !== big ? 1000 : 1, st = f > 1 ? 0.1 : v.st, nf = st >= 1 ? "0" : "0.0";
             const t = +(v.t / f).toFixed(6), e = +(v.eRaw / f).toFixed(6), eD = +(v.eDay / f).toFixed(6), a = on.address;
             pc.value = { formula: `IF(${a}="",IF(${t}<=0.000001,"",CEILING(${t}-0.000001,${st})),IF(${t}-${a}<=${e}*0.03,0,CEILING(${t}-${a}-0.000001,${st})))` };
-            pc.numFmt = `${nf}"${uq}";-${nf}"${uq}";"충분"`;
-            on.numFmt = `General"${uq}"`;
-            on.dataValidation = { type: "decimal", operator: "greaterThanOrEqual", formulae: [0], allowBlank: true, showErrorMessage: true, errorTitle: "ON HAND", error: `0 이상 숫자만 (${uq})` };
+            pc.numFmt = `${nf};-${nf};"충분"`; on.numFmt = nf;
+            on.dataValidation = { type: "decimal", operator: "greaterThanOrEqual", formulae: [0], allowBlank: true, showErrorMessage: true, errorTitle: "ON HAND", error: `0 이상 숫자만 (${unit})` };
             ac.value = { formula: `IF(OR(${a}="",${eD}<=0),"",IF(${a}<${eD},"●",""))` };
           });
           ws.getRow(r).height = hgt; r++;
         });
         const r2 = r - 1;
-        ws.mergeCells(r1, 1, r2, 1); set(r1, 1, s, fnt(16, true), { alignment: { ...mid, textRotation: 255 }, fill: fill(secFill(s)) });
-        ws.mergeCells(r1, 28, r2, 28); set(r1, 28, s, fnt(16, true), { alignment: { ...mid, textRotation: 255 }, fill: fill(secFill(s)) });
-        grid(r1, r2); box(r1, 1, r2, NCOL, "thick"); DC.forEach((c) => box(r1, c, r2, c + 2, "medium")); box(r1, ZC, r2, ZC, "medium");
-        cfOn.push([r1, r2]);
+        [SEC, ZS].forEach((c) => { ws.mergeCells(r1, c, r2, c); set(r1, c, s, fnt(14, true, "FFFFFFFF"), { alignment: { ...mid, textRotation: 255 }, fill: fill(secFill(s)) }); });
+        grid(r1, r2); box(r1, 1, r2, NCOL, "thick"); box(r1, SEC, r2, PAN, "medium"); DC.forEach((c) => box(r1, c, r2, c + 2, "medium")); box(r1, ZP, r2, ZS, "medium");
+        blocks.push([r1, r2]);
       });
       const last = r - 1;
-      // 만들 것 = 연두 바탕 굵게, 재고 넣은 칸 = 옅은 노랑 (화면에서만 눈에 띄게, 인쇄도 옅음)
-      DC.forEach((c) => cfOn.forEach(([a, b]) => {
-        const L = (cc) => ws.getColumn(cc).letter, on = `${L(c)}${a}`, p = `${L(c + 1)}${a}`;
+      // 재고 넣은 칸 옅은 노랑, 만들 칸 연두 굵게 (조건부 서식)
+      DC.forEach((c) => blocks.forEach(([a, b]) => {
+        const on = `${L(c)}${a}`, p = `${L(c + 1)}${a}`;
         ws.addConditionalFormatting({ ref: `${L(c + 1)}${a}:${L(c + 1)}${b}`, rules: [{ type: "expression", priority: 1, formulae: [`AND(${on}<>"",ISNUMBER(${p}),${p}>0)`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: "FFE2F0D9" } }, font: { bold: true, color: { argb: INK } } } }] });
         ws.addConditionalFormatting({ ref: `${L(c)}${a}:${L(c)}${b}`, rules: [{ type: "expression", priority: 2, formulae: [`${on}<>""`], style: { fill: { type: "pattern", pattern: "solid", bgColor: { argb: "FFFFF9E5" } } } }] });
       }));
-      breaks.forEach((b) => ws.getRow(b).addPageBreak()); /* 구역마다 한 장. 배율 35% (KM 시트는 38%, 마지막 줄이 3장째로 넘쳐서 낮춤) ('맞춤'이면 엑셀이 나누기를 무시) */
+      breaks.forEach((b) => ws.getRow(b).addPageBreak()); /* 구역마다 한 장. 배율 35% (KM 시트는 38%, 마지막 줄이 3장째로 넘쳐서 낮춤. '맞춤'이면 엑셀이 나누기를 무시) */
       ws.pageSetup = { paperSize: 9, orientation: "landscape", scale: 35, fitToPage: false, horizontalCentered: true, verticalCentered: true,
-        printArea: `A1:AB${last}`, margins: { left: 0.25, right: 0.25, top: 0.25, bottom: 0.3, header: 0, footer: 0.1 } };
+        printArea: `A1:${L(NCOL)}${last}`, margins: { left: 0.25, right: 0.25, top: 0.25, bottom: 0.3, header: 0, footer: 0.1 } };
       ws.headerFooter.oddFooter = `&R&8발주앱 · ${ymd(days[0])}~${ymd(days[6])} · &P/&N`;
       const buf = await wb.xlsx.writeBuffer();
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
