@@ -3346,8 +3346,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     // 12/2 BOM 점검에서 찾음: 프랩 '자기 자신' 판정이 지금 프랩 객체(prepByName)와만 같은지 봐서, 지난 날 계산에 쓰는 옛 레시피(customRecipes prep의 until·months 사본)는
     //  자기 재료('라자냐 면' → Lasagna Ready)를 다시 프랩으로 풀었음 → 10·11월 라자냐 1개 = 라구 709g(맞는 값 142g, 5배). 옛 레시피 사본도 프랩이면 자기 자신으로 봄
     const isPrepRec = (r) => prepByName.get(r.name) === r || ((db.customRecipes || {}).prep || []).includes(r);
+    // 12/6 KM: "선택 드레싱 1종"(가든하우스·부라타 샐러드) = 홀그레인 레몬 · 만다린 · 홀그레인 허니 중 하나. 판매내역엔 고른 드레싱이 없어서
+    //  db.shares에 pick(레시피 줄 이름)·ing(드레싱 재료 이름)을 단 항목마다 한 줄씩 나눠 넣고, 비율은 수불현황으로 배움(아래 shareFit, 같은 pick끼리 합 1)
+    const pickIng = (ings) => {
+      const ps = shareCfg.filter((c) => c.pick && c.ing); if (!ps.length) return ings;
+      const sq = (x) => String(x || "").replace(/\s+/g, ""); let ch = false; const out = [];
+      ings.forEach((i) => { const cs = ps.filter((c) => sq(i.n).includes(sq(c.pick))); if (!cs.length) { out.push(i); return; } ch = true; cs.forEach((c) => out.push({ ...i, n: c.ing, share: c.id, inv: false })); });
+      return ch ? out : ings;
+    };
     function expand(recipe, factor0, acc, depth, prepAcc, batchAcc, m) {
-      recipe.ing.forEach((ing) => {
+      pickIng(recipe.ing).forEach((ing) => {
         // 옵션 비율(ing.share): 안맵게처럼 주문 중 일부만 다른 재료로 나가면 그 비율만큼 (inv면 나머지)
         const sv = ing.share ? shareOf(ing.share, m && m.slice(0, 7)) : null, factor = sv == null ? factor0 : factor0 * (ing.inv ? 1 - sv : sv);
         let q = parseQty(ing.w, ing.v);
@@ -3484,9 +3492,15 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         shareOverride = { [c.id]: 1 }; const t1 = theoItem(m, it.key);
         shareOverride = null;
         if (Math.abs(t1 - t0) < 1e-6) return;
-        shareFit.set(c.id + "|" + m, Math.min(1, Math.max(0, (a - t0) / (t1 - t0))));
+        shareFit.set(c.id + "|" + m, c.pick ? Math.max(0, (a - t0) / (t1 - t0)) : Math.min(1, Math.max(0, (a - t0) / (t1 - t0))));
       });
     });
+    { /* 12/6 고르는 재료(pick)는 같은 pick끼리 합이 1이 되게: 각 드레싱이 레시피보다 더 쓴 양의 비율로 나눔. 한 달에 하나라도 못 맞추면 그 달은 버림(기본값 def) */
+      const grp = new Map(); shareCfg.filter((c) => c.pick).forEach((c) => { const g = grp.get(c.pick) || []; g.push(c); grp.set(c.pick, g); });
+      grp.forEach((cs) => allMonths.forEach((m) => { const vs = cs.map((c) => shareFit.get(c.id + "|" + m)); const sum = vs.reduce((x, v) => x + (v || 0), 0);
+        if (vs.some((v) => v == null) || !(sum > 0)) { cs.forEach((c) => shareFit.delete(c.id + "|" + m)); return; }
+        cs.forEach((c, i) => shareFit.set(c.id + "|" + m, vs[i] / sum)); }));
+    }
     perMenuCache.clear();
 
     // 월별 A(실사), B(레시피) 사용량
