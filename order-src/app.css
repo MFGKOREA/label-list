@@ -2044,5 +2044,12 @@ button.bm-row:active { background: var(--fill); }
 #orderList .need.buy:not(.lbl) > b { line-height: 24px; }
 #orderList .need > span, #orderList .need em.por { line-height: 16px; }
 @media (min-width: 390px) { #orderList .c-meta .soldbtn { margin-top: 4px; } }
-#orderList .need:has(> em.por) { min-height: 56px; }
 @media (min-width: 390px) { #orderList .cell:has(.samebtn:not([hidden])) .c-bot:not(.pre) { margin-bottom: 28px; } }
+/* 12/6 19차 독립 평가(97) 반영 21차
+   77 처음 자료를 받는 동안: 빈 목록 대신 회색 카드 자리 3개 + '발주 품목 불러오는 중…'(aria-busy, 움직임 없음)
+   78 포션 줄이 있는 결과 칸도 48px: '42포션 필요량'을 한 줄로 */
+#orderList .loadbox { display: grid; gap: 12px; padding: 14px; }
+#orderList .loadbox .lsk { height: 72px; border-radius: 12px; background: var(--fill-2); }
+#orderList .loadbox .empty { padding: 0; text-align: center; color: var(--label-ink); font-size: 12px; font-weight: 600; line-height: 16px; }
+#orderList .need:has(> em.por) { min-height: 46px; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; column-gap: 4px; }
+#orderList .need:has(> em.por) > b { order: -1; flex-basis: 100%; text-align: center; }

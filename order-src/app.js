@@ -35,7 +35,7 @@
   // 구글 시트 주소(Apps Script 웹앱 /exec). 배포를 새로 만들면 이 주소만 바꾸면 됩니다. 앱에서 바꾼 주소가 있으면 그게 우선.
   const DEFAULT_API = "https://script.google.com/macros/s/AKfycbw56Q_Q3m0ZyZSHlAlRru2MZZ4-Lqj4tvfXFOfhH_YLi4HOiLn9Cj2yEbARK9LTk00t5Q/exec";
   let API = DEFAULT_API; try { const v = localStorage.getItem(LS_API); if (v !== null) API = v; } catch {}
-  let online = false, pulled = false, trackT = null, lastVer = null; // pulled: 이번에 켠 뒤 시트 전체를 한 번이라도 받았나
+  let online = false, pulled = false, pullTried = false, trackT = null, lastVer = null; // pulled: 이번에 켠 뒤 시트 전체를 한 번이라도 받았나
   /* 12/3 KM "입력할 때 렉": 칸 하나 저장마다 2MB 넘는 자료 전체를 이 기기에 두 번씩 써서 느렸음 → 잠깐(0.4초) 모아 한 번 씀. 앱을 닫거나 다른 앱으로 가면 바로 씀. 시트로 보내는 것(pend)은 그대로 바로 */
   let lsT = 0;
   const lsSaveNow = () => { clearTimeout(lsT); lsT = 0; try { localStorage.setItem(LS, JSON.stringify(db)); } catch {} };
@@ -157,10 +157,10 @@
       Object.keys(pend.add).forEach((k) => { const arr = Array.isArray(remote[k]) ? remote[k].slice() : []; pend.add[k].forEach((it) => { if (!arr.some((x) => JSON.stringify(x) === JSON.stringify(it))) arr.push(it); }); remote[k] = arr; });
       if (remote["onhand.archive"] || remote.onhand || db.onhand) remote.onhand = mergeLogs(remote["onhand.archive"], remote.onhand, db.onhand);
       pullKeys = changed ? Object.keys(remote).filter((k) => db0[k] !== remote[k] && JSON.stringify(db0[k]) !== JSON.stringify(remote[k])) : [];
-      db = { ...db, ...remote }; online = true; pulled = true; dropBadMenu(); lsSave();
+      db = { ...db, ...remote }; online = true; pulled = true; pullTried = true; dropBadMenu(); lsSave();
       if (Object.keys(pend.set).length || Object.keys(pend.add).length) flush();
       return changed;
-    } catch (e) { online = false; if (!quiet) toast("구글 시트에 연결하지 못했어요. 이 기기에 저장해 둘게요."); return false; }
+    } catch (e) { online = false; pullTried = true; if (!quiet) toast("구글 시트에 연결하지 못했어요. 이 기기에 저장해 둘게요."); return false; }
   }
   // 재고·발주·프랩 입력은 계산 모델을 통째로 다시 만들지 않고 채점만 다시 (입력할 때마다 느려지지 않게)
   function light(key) {
@@ -3529,7 +3529,7 @@
       // 발주 필요가 바뀌면 위로 올리거나 제자리로 (엔터로 갈 곳은 orderFocus, 아니면 지금 포커스 유지)
       // (포커스가 다음 칸으로 옮겨간 뒤에 다시 그려야 같은 품목의 발주칸을 눌렀을 때도 그 칸에 그대로 있음)
       if (was !== pinRank(it, win, inp[it.key]) || was86 || (!preMode && risk1(it, inp[it.key]))) setTimeout(() => {
-        if (!orderFocus) { const a = document.activeElement, c = a && a.closest && a.closest("#orderList .cell[data-key]"); if (c) orderFocus = { key: c.dataset.key, f: [...c.querySelectorAll("input")].indexOf(a) }; }
+        if (!orderFocus) { const a = document.activeElement, c = a && a.closest && a.closest("#orderList .cell[data-key]"); if (c) orderFocus = { key: c.dataset.key, f: [...c.querySelectorAll("input")].indexOf(a), y: a.getBoundingClientRect().top }; } /* y: 다시 그린 뒤 그 칸을 화면 같은 자리에 (12/6) */
         renderList();
       }, 0);
     });
@@ -4671,7 +4671,8 @@
       det.appendChild(g); box.appendChild(det);
     }
     $("nores").hidden = n + folded.length > 0 || !M.items.length; /* 12/6 자료를 아직 못 받았으면 "검색 결과 없음"을 띄우지 않음 */
-    if (orderFocus) { const el = document.querySelector(`#v-main .cell[data-key="${CSS.escape(orderFocus.key)}"]`); if (el) el.querySelectorAll("input")[orderFocus.f].focus(); orderFocus = null; }
+    { const ld = !M.items.length && !!API && !pulled && !pullTried; box.setAttribute("aria-busy", String(ld)); if (ld) box.innerHTML = '<div class="group loadbox" role="status"><div class="lsk"></div><div class="lsk"></div><div class="lsk"></div><span class="empty">발주 품목 불러오는 중…</span></div>'; } /* 12/6 처음 받는 동안 빈 목록 대신 회색 카드 자리 + 한 줄 */
+    if (orderFocus) { const el = document.querySelector(`#v-main .cell[data-key="${CSS.escape(orderFocus.key)}"]`); if (el) { const f = el.querySelectorAll("input")[orderFocus.f]; if (f) { if (orderFocus.y != null) { f.focus({ preventScroll: true }); window.scrollBy(0, f.getBoundingClientRect().top - orderFocus.y); } else f.focus(); } } orderFocus = null; }
     $("cats").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.c === cat));
     renderDepts(M);
     renderLocs(M);
