@@ -1783,7 +1783,7 @@ button.bm-row:active { background: var(--fill); }
    ⑥ 해동 = 회색 글자 (빨강·하늘색 꼬리표 대신)
    12/6 KM "색깔 너무 과하면 더 거북한 거 알지": 색은 발주필요(진한 연두)·발주완료(초록 테두리)·문제(빨강)에만. 나머지는 원래 회색·검정 */
 #orderList .group { box-shadow: var(--group-shadow); }
-#orderList .need.buy { background: var(--accent-text); color: #fff; box-shadow: 0 2px 8px -3px rgba(31, 74, 56, .45); } /* 흰 글자 대비 5.0:1 (연두 #76ac95 위는 2.6:1) */
+#orderList .need.buy { background: var(--accent-text); color: var(--on-accent-strong); box-shadow: 0 2px 8px -3px rgba(31, 74, 56, .45); } /* 흰 글자 대비 5.0:1 (연두 #76ac95 위는 2.6:1) */
 #orderList .need.done.low { background: var(--rose); }
 #orderList .c-meta .thawnote { color: var(--muted); font-weight: 700; } /* 해동은 알림일 뿐 문제가 아님 → 빨강 대신 회색 */
 :root[data-theme="dark"] #orderList .group { box-shadow: inset 0 0 0 1px var(--line); }
@@ -1823,7 +1823,7 @@ button.bm-row:active { background: var(--fill); }
 @keyframes m-pop { from { transform: scale(.96); opacity: .6; } }
 #orderList .rise { animation-name: rise-calm; animation-duration: 220ms; animation-delay: calc(var(--i, 0) * 20ms); }
 @keyframes rise-calm { from { opacity: 0; transform: translateY(6px); } }
-#orderList .c-bot .estchip:not(.gap) { right: auto; background: none; padding: 3px 0 3px 8px; text-align: left; font-weight: 700; }
+#orderList .c-bot .estchip:not(.gap) { right: auto; background: none; padding: 3px 0 3px 6px; text-align: left; font-weight: 700; }
 #orderList .c-bot .samebtn { font-size: 12px; }
 @media (min-width: 375px) { #orderList .c-bot:not(.pre) { gap: 8px; } }
 :root[data-theme="dark"] #orderList .need.done:not(.low) { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -1833,8 +1833,8 @@ button.bm-row:active { background: var(--fill); }
 }
 /* ⑰ 덜 보낸 발주(발주완료·부족): '✓ 발주완료'가 주인공이면 다 된 줄 알고 지나침 → 부족 숫자가 위·크게, 체크 표시 없음 */
 #orderList .need.done.low .ck { display: none; }
-#orderList .need.done.low .lack { order: 1; font-size: 14px; border-top: 0; margin: 0; padding: 0; }
-#orderList .need.done.low b { order: 2; font-size: 12px; font-weight: 700; }
+#orderList .need.done.low .lack { font-size: 14px; border-top: 0; margin: 0; padding: 0; }
+#orderList .need.done.low b { font-size: 12px; font-weight: 700; }
 #orderList .need.done.low { display: flex; flex-direction: column; justify-content: center; align-items: center; }
 /* ⑱ 입력 숫자: 휴대폰은 16px(아이폰 확대 방지 · 칸 폭 62px) 그대로, 굵기만 600 → 700 (DNA '숫자 굵게') */
 #orderList .fld input { font-weight: 700; }
@@ -1848,7 +1848,7 @@ button.bm-row:active { background: var(--fill); }
    ㉔ 375폭 이상: 재고 칸 62 → 66px (5자리 '1234.5'까지 안 잘림)
    ㉕ 숫자 굴림의 흐림(blur) 뺌(모양·투명도만), 예상 줄 위아래 4px 여유, 카드 안 버튼 초점 테두리 진한 연두, 빈칸 '–' 더 진하게
    ㉖ 입고예정 글자 초록도 같은 연두 가족(--accent-text) — 어두운 화면에서 초록 두 가지가 나란히 보이던 것 */
-:root { --rose-strong: #b8321f; --focus-ring: var(--accent-text); --focus-halo: rgba(63, 122, 98, .16); --group-shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 6px 20px -10px rgba(16, 24, 20, .12); }
+:root { --on-accent-strong: #fff; --rose-strong: #b8321f; --focus-ring: var(--accent-text); --focus-halo: rgba(63, 122, 98, .16); --group-shadow: 0 1px 2px rgba(16, 24, 20, .04), 0 6px 20px -10px rgba(16, 24, 20, .12); }
 :root[data-theme="dark"] { --rose-strong: var(--rose-ink); --focus-ring: var(--accent); --focus-halo: rgba(118, 172, 149, .18); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rose-strong: var(--rose-ink); --focus-ring: var(--accent); --focus-halo: rgba(118, 172, 149, .18); } }
 #orderList .cell[data-need="idle"] .need b { font-size: 16px; font-weight: 700; color: var(--muted); }
@@ -1865,10 +1865,10 @@ button.bm-row:active { background: var(--fill); }
 @media (min-width: 375px) { #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) 66px 62px 86px; } }
 @keyframes m-up { from { transform: translateY(55%); opacity: 0; } }
 @keyframes m-down { from { transform: translateY(-55%); opacity: 0; } }
-#orderList { --est-row: 28px; }
+#orderList { --est-row: 32px; }
 #orderList .cell:has(.estchip) .c-bot { margin-top: var(--est-row); }
 #orderList .cell:has(.estchip) .c-last + .c-bot { margin-top: calc(var(--est-row) + 4px); }
-#orderList .c-bot .estchip { top: calc(4px - var(--est-row)); }
+#orderList .c-bot .estchip { top: calc(6px - var(--est-row)); }
 #orderList button:focus-visible { outline-color: var(--focus-ring); }
 #orderList .fld input::placeholder { opacity: .85; }
 #orderList .c-meta .incnote { color: var(--accent-text); }
@@ -1884,12 +1884,18 @@ button.bm-row:active { background: var(--fill); }
 @media (prefers-reduced-motion: reduce) {
   #orderList .rise, .need.m-pop, .need.m-pop .ck path, .need .m-up, .need .m-down { animation: none !important; }
 }
-#orderList .stk:has(input.isest)::before { content: "예상으로 채움"; position: absolute; left: 0; top: calc(4px - var(--est-row)); padding: 3px 0 3px 8px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
+#orderList .stk:has(input.isest)::before { content: "예상으로 채움"; position: absolute; left: 0; top: calc(6px - var(--est-row)); padding: 3px 0 3px 6px; font-size: 12px; font-weight: 600; line-height: normal; color: var(--muted); white-space: nowrap; }
 #orderList .c-bot .fld { padding-left: 6px; padding-right: 6px; }
 #orderList .fld input { letter-spacing: -0.02em; }
 .c-meta .soldbtn:active { background: var(--fill-2); }
 .toast { word-break: keep-all; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* 12/6 4차 독립 평가(86점) 반영 6차
+   ㉜ 쉬는 날 카드('월요일 발주' 칸)도 회색 16px — 크고 진한 숫자는 오늘 할 발주필요에만
+   ㉝ 375폭 아래도 칸 사이 8px(DNA), 예상 줄과 이름 사이 여유(예상 줄 32px), 예상 글 시작을 '재고' 이름표와 같은 선(6px) */
+#orderList .cell[data-need="offday"] .need b, #orderList .cell[data-need="offday"] .need b small { font-size: 16px; font-weight: 700; color: var(--muted); }
+#orderList .cell[data-need="offday"] .need b small { font-size: 12px; }
+@media (max-width: 374.98px) { #orderList .c-bot:not(.pre) { column-gap: 8px; } }
 
 </style>
 </head>
@@ -5759,7 +5765,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
   // 사전발주: 고른 날이 앞날이면 오늘 센 품목도 그날까지 예상, 오늘이면 안 센 품목만 예상
   /* 12/6 화면 읽기: 카드 140개마다 알림 칸을 두면 시끄러움 → 하나만, 고친 카드의 결과만 읽음 */
-  const sayNeed = (name, box) => { let r = document.getElementById("needLive"); if (!r) { r = document.createElement("div"); r.id = "needLive"; r.className = "sr-only"; r.setAttribute("aria-live", "polite"); document.body.append(r); } r.textContent = box ? `${name} ${box.innerText.replace(/\s+/g, " ").trim()}` : ""; };
+  let sayT = 0; const sayNeed = (name, box) => { clearTimeout(sayT); sayT = setTimeout(() => { let r = document.getElementById("needLive"); if (!r) { r = document.createElement("div"); r.id = "needLive"; r.className = "sr-only"; r.setAttribute("aria-live", "polite"); document.body.append(r); } r.textContent = box && box.isConnected ? `${name} ${box.innerText.replace(/\s+/g, " ").trim()}` : ""; }, 700); }; /* 치는 동안은 기다렸다가 마지막 결과만 */
+  let estSeq = 0;
   const estFor = (it, v) => (!preMode ? null : pDay() === TODAY && counted(v) ? null : estStock(it, pDay()));
   // 맨 위 "발주 필요" 칸 순서: 0 발주필요 → 1 부족·여유(한 묶음) → 3 발주완료(맨 아래), -1 = 위로 안 올림
   const pinRank = (it, win, v) => imGet(it, "pin|" + (preMode ? "P" + pDay() : "") + "|" + rowSig(v), () => pinRank0(it, v)); // 12/3: 품목·입력 값마다 한 번
@@ -5812,7 +5819,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         case "none": return '<span class="need none"><b>–</b></span>';
         case "idle": return it.packN ? `<span class="need none need-idle"><b>${Math.max(0, Math.ceil(r.need / it.box - 0.05))}<small>${esc(it.boxLabel)}</small></b><span>필요량</span></span>` /* 11/19 KM "치아바타 폭발": 팩으로 세는 품목은 필요량도 팩으로 (0.333333 BOX → 2PK) */ : `<span class="need none need-idle">${por(+rm(r.need))}<b>${rm(r.need)}<small>${esc(unit)}</small></b><span>필요량</span></span>`;
         case "unknown": return '<span class="need none"><b>?</b></span>';
-        case "low": return `<span class="need done low"><b>${CK}발주완료</b><span class="lack">${r1(n.lack)}${esc(ou)} 부족</span></span>`;
+        case "low": return `<span class="need done low"><span class="lack">${r1(n.lack)}${esc(ou)} 부족</span><b>${CK}발주완료</b></span>`; /* 12/6 부족이 먼저(화면·읽기 순서 같게) */
         case "done": return `<span class="need done"><b>${CK}발주완료</b></span>`; /* 12/6 'N EA 발주'는 왼쪽 발주 칸과 같은 말이라 뺌 */
         case "enough": return `<span class="need enough"><b>충분</b><span>필요 0${esc(it.packN ? it.boxLabel : unit)}</span></span>`;
         case "offday": return `<span class="need none need-idle"><b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>${DOW[dow(win.orderDay)]}요일 발주</span></span>`;
@@ -5883,7 +5890,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     d.innerHTML = top + lastLine +
       `<div class="c-bot"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${estGap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${balGap ? `<span class="boxnote" title="시작재고+입고−사용−로스가 기말−미충족과 맞지 않습니다">수지</span>` : ""}${unitGap ? `<span class="boxnote" title="묶음 올림이 리드타임 사용량과 안전재고를 못 덮습니다">단위</span>` : ""}${it.packN ? `<span class="boxnote">재고는 ${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}으로<br>1${it.boxLabel === "PK" ? "박스" : esc(it.pk.order || unit)} = ${it.packN}${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}</span>` : it.box ? `<span class="boxnote">재고는 박스로<br>1박스 = ${it.box}${esc(unit === "PK" ? "팩" : unit)}</span>` : ""}${incHtml(it, TODAY, unit)}${c0 && !c0.none && c0.famAdd >= 0.05 ? `<span class="famnote" title="가족 행사일 웰컴 만다린 샐러드 몫">가족 행사 +${r1(c0.famAdd)}${esc(unit)}</span>` : ""}<span class="incnote wipnote"${wipTxt() ? "" : " hidden"}>${wipTxt()}</span><span class="boxnote cutnote"${cutTxt() ? "" : " hidden"}>${esc(cutTxt())}</span>${vc.days && vc.note ? `<span class="boxnote">${esc(vc.note)}</span>` : ""}${it.thaw ? `<span class="boxnote thawnote">해동 ${it.thaw}일</span>` : ""}${it.useK !== 1 ? `<span class="boxnote">반영 ${it.useK > 1 ? "+" : ""}${Math.round((it.useK - 1) * 100)}%</span>` : ""}${showSold ? '<button type="button" class="soldbtn" aria-pressed="false">품절 기록</button>' : ""}</span>` +
       // 재고칸 + 그 위 예상 재고 상자 (11/15 KM "예상 재고는 원래 위치에서 진하게") + 그 아래 작은 [어제와 같음 N] (11/19 KM "카드 재고칸 아래로 작게": 오늘 안 셌고 어제 센 값이 있을 때만, 누르면 그 값이 들어가 저장)
-      (() => `<div class="stk">${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(pe.why) : ""}">${estTxt}</span>` : ""}<label class="fld"><span>재고 ${it.box ? esc(it.boxLabel) : esc(unit)}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.s)}"${v.est ? ' class="isest" title="예상 재고로 채운 값 (센 값을 넣으면 검정)"' : ""} aria-label="${esc(it.name)} 재고(${it.box ? it.boxLabel : esc(unit)})"></label>${sameBtn}</div>`)() +
+      (() => { const estId = "es" + (++estSeq); return `<div class="stk">${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" id="${estId}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(pe.why) : ""}">${estTxt}</span>` : ""}<label class="fld"><span>재고 ${it.box ? esc(it.boxLabel) : esc(unit)}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.s)}"${v.est ? ' class="isest" title="예상 재고로 채운 값 (센 값을 넣으면 검정)"' : ""} aria-label="${esc(it.name)} 재고(${it.box ? it.boxLabel : esc(unit)})"${estTxt ? ` aria-describedby="${estId}"` : ""}></label>${sameBtn}</div>`; })() +
       `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})"></label>` +
       `<span class="needbox">${draw()}</span></div>`;
     const [si, ii] = d.querySelectorAll("input");
