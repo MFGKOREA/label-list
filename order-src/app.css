@@ -1987,3 +1987,16 @@ button.bm-row:active { background: var(--fill); }
   #orderList .nmbtn:hover { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 }
 #orderList .fld input { letter-spacing: -0.03em; }
+/* 12/6 15차 독립 평가(85.5) 반영 17차
+   64 왼쪽 글을 DOM 맨 끝으로(탭 순서 = 보이는 순서), 자리는 grid 로 그대로
+   65 누르는 자리: [맞아요] 34 → 41px, 품절 기록 39 → 43px(위로는 조금만), 이름 버튼이 옆 글에 가려지지 않게
+   66 390 이상 재고·발주 칸 같은 폭 64/64, 12px 글 줄 높이 16px 고정, 숫자 굴림 180ms */
+.c-bot:not(.pre) > .c-meta { grid-column: 1; grid-row: 1; }
+@media (min-width: 390px) { #orderList .c-bot:not(.pre) { grid-template-columns: minmax(0, 1fr) 64px 64px 86px; } }
+#orderList .c-meta .warnok { padding: 5px 10px; }
+#orderList .c-meta .warnok::after { inset: 0 -6px -12px; }
+#orderList .c-meta .soldbtn::after { inset: -6px -4px -12px; }
+#orderList .nmbtn { position: relative; z-index: 1; }
+#orderList .c-meta > span, #orderList .fld > span, #orderList .c-meta .incnote, #orderList .c-meta .boxnote { line-height: 16px; }
+#orderList .need .m-up, #orderList .need .m-down { animation-duration: 180ms; }
+@media (prefers-reduced-motion: reduce) { #orderList .c-bot .samebtn:active, #orderList button:active { transform: none; } }
