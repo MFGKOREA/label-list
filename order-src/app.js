@@ -3556,13 +3556,7 @@
       const when = k === 1 ? "어제" : mmdd(x);
       return { hard: up(4) || down(4), m: 4, a, b, k, x, when, msg: `${it.name}: ${when} ${b} → 오늘 ${a}` };
     }
-    // 12/7 KM "O"(예상 재고와도 비교): 3일 안에 센 값이 없으면 예상 재고와 견줌. 4배·5개 넘게 다르면 카드 안 한 줄, 10배·10개 넘으면 저장 전에 한 번 물음
-    //  근거: 10/20~12/5 센 재고 564건을 그날 예상과 견주면 4배·5개 넘게 다른 것 위 1건·아래 0건(오타만 걸리게)
-    const l0 = logOn(it, TODAY), e = estStock(it, TODAY, null, l0 ? isMeat(l0.t, it) : it.thaw > 0 && new Date().getHours() < MEAT_H);
-    if (!e || e.unk || !isFinite(e.v)) return null;
-    const b = r1(e.v / (it.box || 1)), upE = (m, g) => a >= m * Math.max(b, 0) && a - b >= g, dnE = (m, g) => b > 0 && a <= b / m && b - a >= g;
-    if (!upE(4, 5) && !dnE(4, 5)) return null;
-    return { hard: upE(10, 10), m: 10, a, b, est: 1, when: "예상", msg: `${it.name}: 예상 ${b} → 오늘 ${a}` };
+    return null; /* 12/7 KM "맞나요? 이거 제외": 예상 재고와 견주는 경고는 넣지 않음 */
   }
   // 발주 시트 순서 그대로 업체별로 쭉 (발주 필요한 것만 맨 위로, 검색·업체 버튼은 거르기만)
   // 86 위험: 오늘 넣은 재고 + 그 사이 들어올 입고로 오늘 발주분이 들어오기 전까지 못 버틸 것 같은 품목
@@ -5067,7 +5061,7 @@
       const grid = (r1, r2) => { for (let r = r1; r <= r2; r++) for (let c = 1; c <= NCOL; c++) { const t = { style: "thin", color: { argb: "FFA6A6A6" } }; bd(r, c, { top: t, bottom: t, left: t, right: t }); } };
       const weRed = (d) => [4, 5, 6, 0].includes(dow(d)); /* KM 시트: 목·금·토·일 머리 빨강 */
       const ymd = (d) => `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
-      const sn = $("storeName"), storeT = ((sn && (sn.dataset.full || sn.textContent)) || "").replace(/^MG\s*/, "").trim(); /* 12/7 KM: 프랩 시트 제목은 '수원컨벤션센터점' */
+      const sn = $("storeName"), storeT = ((sn && sn.textContent) || "").replace(/^MG\s*/, "").trim(); /* 12/7 KM: 프랩 시트 제목은 '수원컨벤션센터점' */
       const title = `${storeT || "MG"} Prep Sheet`;
       const header = (r0, top) => {
         ws.mergeCells(r0, SEC, r0 + 2, NM); set(r0, SEC, top ? title : { formula: "A1", result: title }, fnt(20, true), { alignment: { ...mid, wrapText: true } });

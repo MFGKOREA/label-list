@@ -2059,3 +2059,6 @@ button.bm-row:active { background: var(--fill); }
 #orderList button.need:active { transform: scale(.97); }
 #orderList button.need:focus-visible { outline: 2px solid var(--focus-ring, var(--accent-text)); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { #orderList button.need:active { transform: none; } }
+/* 80 (12/7 KM) 매장 이름 'MG수원컨벤션센터점'(두 글자 늘어남): 390 아래에선 14px로 — 360 폭에서 위 버튼줄이 넘치지 않게 */
+@media (max-width: 389.98px) { .topbtns .store { font-size: 14px; letter-spacing: -0.02em; } }
+@media (max-width: 340px) { .topbtns .tb.help { padding: 0 10px; } .topbtns .tb.help .hl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } } /* 320 폭: '사용방법'은 ? 아이콘만(화면 읽기는 그대로) */
