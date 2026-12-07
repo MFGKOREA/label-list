@@ -800,6 +800,10 @@
   // 품목별 주말 배수 k: 주말 매출 몫에만 곱함 (평일은 그대로). 재고 채점으로 배움(applyScores) · itemCfg.weK로 직접 정할 수도
   //  메뉴 판매로 구한 값은 평일 배수 wdK도 같이 (한 달 합은 그대로 두고 평일·주말로 나눔: 런치 세트 재료는 평일↑ 주말↓)
   const weMix = (it, win) => { const k = it.weK || 1, kd = it.wdK || 1; if ((k === 1 && kd === 1) || !(win.gross > 0) || win.weGross == null) return 1; const we = Math.min(Math.max(0, win.weGross), win.gross); return ((win.gross - we) * kd + we * k) / win.gross; };
+  /* 12/7 KM 승인(Gauge 추천): 판매 적은 날 바닥. 사용량의 10%는 그 기간 매출이 아니라 날수 × 최근 28일 하루 평균 Gross에 붙임
+     (손님 적은 평일에도 나가는 프랩·폐기 몫. 한 달 합은 거의 같고 평일↑ 주말↓. 시험 11/17~12/5 1,623건 평균 오차 1.525→1.516) */
+  const FLOOR_PHI = 0.1; let gBarMemo = null;
+  const gBar28 = () => { if (gBarMemo && gBarMemo.f === db.forecast && gBarMemo.t === TODAY) return gBarMemo.v; let s = 0, n = 0; for (let i = 1; i <= 28; i++) { const v = num(((db.forecast || {})[addDays(TODAY, -i)] || {}).act); if (v > 0) { s += v; n++; } } gBarMemo = { f: db.forecast, t: TODAY, v: n ? s / n : 0 }; return gBarMemo.v; };
   function fcHist() {
     if (fcBiasMemo) return fcBiasMemo;
     const f = db.forecast || {};
@@ -1827,6 +1831,7 @@
     const rr = RR_W > 0 && !it.recipeOnly ? recentRate(it) : null;
     if (rr != null && g100 > 0) use = (1 - RR_W) * use + RR_W * rr * g100;
     use *= it.useK * weMix(it, win);
+    { const gb = gBar28(); if (FLOOR_PHI > 0 && win.gross > 0 && gb > 0 && win.days > 0) use *= ((1 - FLOOR_PHI) * win.gross + FLOOR_PHI * win.days * gb) / win.gross; } /* 판매 적은 날 바닥 φ */
     const famAdd = it.famU > 0 && win.famGross > 0 ? it.famU * it.useK * win.famGross / 1e6 : 0; /* 12/1 가족 행사일 웰컴 만다린 샐러드 넘침 */
     use += famAdd;
     const spread = useA != null && useB != null && !it.recipeOnly ? Math.abs(useA - useB) / Math.max(useA, useB) : null;
