@@ -1804,7 +1804,7 @@
       const l0 = logOn(it, d0), l1 = logOn(it, d1), m0 = !!l0 && isMeat(l0.t, it), m1 = !!l1 && isMeat(l1.t, it);
       const h0 = l0 ? +l0.t.slice(11, 13) + +l0.t.slice(14, 16) / 60 : 10, h1 = l1 ? +l1.t.slice(11, 13) + +l1.t.slice(14, 16) / 60 : 10;
       const used = stockOf(it, db["input." + d0][it.key]) + arrBetween(it, d0, m0, d1, m1) - stockOf(it, db["input." + d1][it.key]);
-      const g = leftOf(h0, d0) * dayGross(d0, true).v + sumGross(addDays(d0, 1), d1, true).s + (1 - leftOf(h1, d1)) * dayGross(d1, true).v;
+      const g = leftT(h0, d0) * dayGross(d0, true).v + sumGross(addDays(d0, 1), d1, true).s + (1 - leftT(h1, d1)) * dayGross(d1, true).v;
       const unit = countStepOf(it) || 1;
       if (!(g > 0) || !(used >= 3 * unit)) return null;
       it._rr = used / (g / 1e6);
@@ -1986,7 +1986,15 @@
     if (logIdxOf !== L || logIdxN !== L.length) { logIdx = new Map(); L.forEach((l) => { if (l && l.k && l.t) logIdx.set(l.k + "|" + l.t.slice(0, 10), l); }); logIdxOf = L; logIdxN = L.length; }
     return logIdx.get(it.key + "|" + d) || inputLog(it.key, d);
   };
-  const meatOn = (it, d) => { const l = logOn(it, d); return l ? isMeat(l.t, it) : false; };
+  /* 12/7 KM 스테이크 편차: 10시 전에 센 고기라도 센 값이 '전에 센 값 + 그 사이 입고'보다 많으면 그날 입고가 이미 들어온 뒤에 센 것 → 입고 전 카운트로 안 봄.
+     12/4 09:58 채끝 88.5(12/3 오후 51, 그 사이 다른 입고 없음, 12/4 입고 40) · 부채살 97(52 + 12/3 입고 30, 12/4 입고 30): 예전엔 12/4 입고를 한 번 더 더해 12/7 예상이 채끝 +40 · 부채살 +30 */
+  const arrOnDay = (it, d) => { let q = 0; for (let j = 0; j <= 21; j++) arrivalsOf(it, addDays(d, -j)).forEach((a) => { if (a.d === d) q += a.q; }); return q; };
+  const meatOn = (it, d) => { const l = logOn(it, d); if (!l || !isMeat(l.t, it)) return false;
+    return imGet(it, "meatIn|" + d, () => { const aD = arrOnDay(it, d), v = (db["input." + d] || {})[it.key]; if (!(aD > 0) || !counted(v)) return true;
+      for (let p = addDays(d, -1); p >= addDays(d, -7); p = addDays(p, -1)) { const r = (db["input." + p] || {})[it.key]; if (!counted(r)) continue;
+        const lp = logOn(it, p), noDel = stockOf(it, r) + arrBetween(it, p, !!lp && isMeat(lp.t, it), d, true);
+        return !(stockOf(it, v) > noDel + Math.max(0.5, 0.3 * aD)); }
+      return true; }); };
   // 두 재고 사이 입고: x(또는 그 전날 마감) 뒤 ~ d. 미트카운트로 센 날의 입고는 센 뒤에 들어옴
   function arrListBetween(it, x, xMeat, d, dMeat) { // arrBetween과 같은 입고를 날짜와 함께 (예상 재고를 날짜순으로 셀 때)
     const out = [], lo = xMeat ? addDays(x, -1) : x;
@@ -2018,6 +2026,10 @@
   }
   // 그 시각에 센 재고 뒤로 그날 남은 매출 비율 (발주 마감 전 입력은 아침에 센 것으로 보고 1)
   const leftOf = (hh, d) => (hh <= ORDER_CUTOFF_H ? 1 : 1 - hourCum(d || TODAY, hh));
+  /* 12/7 KM "내가 카운트하는 시간도 반영하랬지": 예상 재고·채점·학습은 센 시각까지 팔린 몫을 실제 시간대별 매출(hourShare)로 뺌.
+     예전엔 오후 2시 반 전에 센 값을 하루 시작 재고로 봤음(11/14 맞는 비율 때문에 보류). 발주 계산(남은 영업, 작업 중 재고)은 leftOf 그대로 */
+  const CT_ON = true;
+  const leftT = (hh, d) => (!CT_ON ? leftOf(hh, d) : hh <= OPEN_H ? 1 : 1 - hourCum(d || TODAY, hh));
   const ordCnt = (x) => Object.values(db["input." + x] || {}).filter((r) => r && num(r.o) > 0).length;
   // 그날 발주를 앱이 다 아나: 주문현황(misOrder)을 읽은 날(코드 있는 품목) · 발주 칸이 3품목 넘게 찬 날 · settings.orderOk, 단 settings.orderGap은 모름
   //  11/12(F): 그날 input 키가 있어도 발주 칸이 3품목 미만이면 발주를 MIS에만 넣은 날로 보고 모름 (11/7·11/10·11/11처럼 발주 기록이 빠진 날의 입고를 "없음"으로 채점하던 문제)
@@ -2100,7 +2112,7 @@
       // 가운데 재고가 틀린 경우(2팀 F 10/27): 이어진 두 구간이 반대로 튀고(한쪽 실제÷예상 1.8 넘게, 다른 쪽 0.55 밑) 둘을 합치면 0.6~1.6이면
       //  가운데 재고를 빼고 한 구간으로 채점 (우대갈비 10/23·새송이 10/25·루토사 10/24처럼 한 점이 앞뒤를 반대로 틀어 놓는 경우)
       const roughP = (p) => {
-        const g = (sumGross(p.d1, p.d2, true).s - (1 - leftOf(p.h1, p.d1)) * dayGross(p.d1, true).v + (1 - leftOf(p.h2, p.d2)) * dayGross(p.d2, true).v) / 1e6;
+        const g = (sumGross(p.d1, p.d2, true).s - (1 - leftT(p.h1, p.d1)) * dayGross(p.d1, true).v + (1 - leftT(p.h2, p.d2)) * dayGross(p.d2, true).v) / 1e6;
         const days = Math.round((parseISO(p.d2) - parseISO(p.d1)) / 864e5), a = it.rateA != null ? it.fixedA * days + it.rateA * g : null, b = it.rateB != null ? it.rateB * g : null;
         return a != null && b != null ? (a + b) / 2 : a ?? b;
       };
@@ -2134,17 +2146,17 @@
         // 해동 품목도 재고는 냉동고 + 해동고를 같이 셈(10/26 KM) → 꺼내 둔 것도 재고라 매출을 뒤로 밀지 않음
         //  (냉동고만 센다고 보고 하루 밀었을 때 해동 품목 채점 오차 30% → 안 밀면 20%, 10/21~25)
         const s1 = d1, s2 = d2;
-        let gapAct = false; for (let x = s1; x < s2; x = addDays(x, 1)) if (!actOk(x) && !(x === s1 && leftOf(h1, s1) === 0)) gapAct = true;
-        if (leftOf(h2, s2) < 1 && !actOk(s2)) gapAct = true;
+        let gapAct = false; for (let x = s1; x < s2; x = addDays(x, 1)) if (!actOk(x) && !(x === s1 && leftT(h1, s1) === 0)) gapAct = true;
+        if (leftT(h2, s2) < 1 && !actOk(s2)) gapAct = true;
         if (gapAct) { flushAcc(); return; }
         // 센 시각만큼 그날 매출을 나눔: 저녁에 센 날은 그날 매출 대부분이 이미 빠진 뒤 (10/19 저녁 → 10/20 아침이면 하루치가 아님)
-        const g = (sumGross(s1, s2, true).s - (1 - leftOf(h1, s1)) * dayGross(s1, true).v + (1 - leftOf(h2, s2)) * dayGross(s2, true).v) / 1e6;
+        const g = (sumGross(s1, s2, true).s - (1 - leftT(h1, s1)) * dayGross(s1, true).v + (1 - leftT(h2, s2)) * dayGross(s2, true).v) / 1e6;
         const bdj = (() => { const ba = batchAdj(it, { today: d1, days, gross: g * 1e6 }); return ba ? ba.delta : 0; })(); // 프랩 배치(그 사이 만든 날)
         const pA = it.rateA != null ? Math.max(0, it.fixedA * days + it.rateA * g + bdj) : null;
         const pB = it.rateB != null ? Math.max(0, it.rateB * g + bdj) : null;
         const pF = pA != null && pB != null ? (pA + pB) / 2 : pA ?? pB;
         if (pF > 0 && g > 0) { // 주말 배수 배우기: 이 구간 매출 중 주말 몫
-          const gW = (weSum(s1, s2, true) - (isWE(s1) ? (1 - leftOf(h1, s1)) * dayGross(s1, true).v : 0) + (isWE(s2) ? (1 - leftOf(h2, s2)) * dayGross(s2, true).v : 0)) / 1e6;
+          const gW = (weSum(s1, s2, true) - (isWE(s1) ? (1 - leftT(h1, s1)) * dayGross(s1, true).v : 0) + (isWE(s2) ? (1 - leftT(h2, s2)) * dayGross(s2, true).v : 0)) / 1e6;
           dayPairs.push({ we: gW / g, a: actual, p: pF });
         }
         // 재고가 그대로여도 뜯은 건 안 세는 경우가 있어 1단위까지는 뜯은 걸 쓴 것으로 봄. 2단위 넘게 쓸 만큼 예상인데 그대로면 다시 안 센 값으로 보고 뺌
@@ -3033,19 +3045,19 @@
     wholeMemo.set(it.key, st); return st;
   };
   // x일 센 값에서 d일 아침(그날 매출 전)까지: 시작 재고+입고(base) · 지금 계산 사용량(use, Gross × 사용률) · 센 뒤 그날 남은 몫(left)
-  function estWin(it, x, d, plan, pre) {
+  function estWin(it, x, d, plan, pre, endH) { // endH: d일에 센 시각(시) — 주면 그 시각까지 d일 판매 몫도 뺌(센 값과 같은 시각의 예상, 12/7)
     const r = (db["input." + x] || {})[it.key], k = Math.round((parseISO(d) - parseISO(x)) / 864e5);
-    const log = logOn(it, x), xm = !!log && isMeat(log.t, it);
+    const log = logOn(it, x), xm = meatOn(it, x);
     let arr = arrBetween(it, x, xm, d, !!pre);
     (plan || []).forEach((a) => { if (a.d > x && a.d <= d) arr += a.q; });
     const hh = log ? +log.t.slice(11, 13) + +log.t.slice(14, 16) / 60 : 10;
-    const left = leftOf(hh, x);
-    const gross = left * dayGross(x, true).v + sumGross(addDays(x, 1), d, true).s;
-    const weGross = (isWE(x) ? left * dayGross(x, true).v : 0) + weSum(addDays(x, 1), d, true);
-    const c = calc(it, { ...orderWindow(x), days: Math.max(1, k - 1 + left), gross, weGross, famGross: famSum(x, d, true, left), fcVar: fcVar(x, d, true, left) }, 0, 0);
+    const left = leftT(hh, x), done = endH != null && d > x ? 1 - leftT(endH, d) : 0, gD = done > 0 ? done * dayGross(d, true).v : 0;
+    const gross = left * dayGross(x, true).v + sumGross(addDays(x, 1), d, true).s + gD;
+    const weGross = (isWE(x) ? left * dayGross(x, true).v : 0) + weSum(addDays(x, 1), d, true) + (isWE(d) ? gD : 0);
+    const c = calc(it, { ...orderWindow(x), days: Math.max(done > 0 ? 0.25 : 1, k - 1 + left + done), gross, weGross, famGross: famSum(x, d, true, left) + (done > 0 && famDay(d) ? gD : 0), fcVar: fcVar(x, d, true, left) }, 0, 0);
     if (c.none) return null;
-    // 날짜순 계산용(seqStock): 날마다 매출 비중(센 날은 남은 영업 몫만)과 입고 목록
-    const days = [{ d: x, w: left * dayGross(x, true).v }]; for (let y = addDays(x, 1); y < d; y = addDays(y, 1)) days.push({ d: y, w: dayGross(y, true).v });
+    // 날짜순 계산용(seqStock): 날마다 매출 비중(센 날은 남은 영업 몫만, 끝 날은 센 시각까지 몫)과 입고 목록
+    const days = [{ d: x, w: left * dayGross(x, true).v }]; for (let y = addDays(x, 1); y < d; y = addDays(y, 1)) days.push({ d: y, w: dayGross(y, true).v }); if (gD > 0) days.push({ d, w: gD });
     const arrs = arrListBetween(it, x, xm, d, !!pre); (plan || []).forEach((a) => { if (a.d > x && a.d <= d) arrs.push({ d: a.d, q: a.q }); });
     return { base: stockOf(it, r) + arr, use: c.use, left, k, x, s0: stockOf(it, r), days, arrs };
   }
@@ -3120,7 +3132,7 @@
         const v = (db["input." + d] || {})[it.key]; if (!counted(v)) continue;
         for (let x = addDays(d, -1); x >= addDays(d, -7); x = addDays(x, -1)) {
           if (!counted((db["input." + x] || {})[it.key])) continue;
-          if (!unknownArr(it, x, d)) { const e = estWin(it, x, d, null, meatOn(it, d)), um = e ? menuUseSpan(it, x, e.left, d) : null; if (e && um != null) wins.push({ a: stockOf(it, v), base: e.base, use: e.use, um }); }
+          if (!unknownArr(it, x, d)) { const ld = logOn(it, d), e = estWin(it, x, d, null, meatOn(it, d), ld ? hourOf(ld.t) : null), um = e ? menuUseSpan(it, x, e.left, d) : null; /* 12/7 센 시각까지 몫 */ if (e && um != null) wins.push({ a: stockOf(it, v), base: e.base, use: e.use, um }); }
           break;
         }
       }
@@ -3132,23 +3144,25 @@
     }
     menuWMemo.set(it.key, res); return res;
   };
-  function estStock(it, d, plan, pre, anchor) {
-    if (plan && plan.length) return estStock0(it, d, plan, pre, anchor);
-    return imGet(it, "e|" + d + "|" + (pre ? 1 : 0) + "|" + (anchor || ""), () => estStock0(it, d, null, pre, anchor));
+  function estStock(it, d, plan, pre, anchor, endH) {
+    if (plan && plan.length) return estStock0(it, d, plan, pre, anchor, endH);
+    return imGet(it, "e|" + d + "|" + (pre ? 1 : 0) + "|" + (anchor || "") + "|" + (endH ?? ""), () => estStock0(it, d, null, pre, anchor, endH));
   }
-  function estStock0(it, d, plan, pre, anchor) { // anchor: 지난 날을 볼 때 그 날(발주시트). 없으면 오늘 기준 7일 안에서 센 값을 찾음(예전 그대로)
+  /* 12/7: d일에 센 값과 같은 시각의 예상 재고 (센 시각까지 그날 판매 몫을 빼고, 입고 전 고기 카운트면 그날 입고를 빼고). 센 값이 없으면 null */
+  const estAt = (it, d) => { const l = logOn(it, d); if (!l || !counted((db["input." + d] || {})[it.key])) return null; return estStock(it, d, null, meatOn(it, d), null, hourOf(l.t)); };
+  function estStock0(it, d, plan, pre, anchor, endH) { // anchor: 지난 날을 볼 때 그 날(발주시트). 없으면 오늘 기준 7일 안에서 센 값을 찾음(예전 그대로)
     if (it.hidden || plainNow(it)) return null; // 숨긴 품목·재고만 품목은 예상 재고 없음
     const start = d > TODAY ? TODAY : addDays(d, -1);
     for (let x = start; x >= addDays(anchor && anchor < TODAY ? anchor : TODAY, -7); x = addDays(x, -1)) {
       if (!counted((db["input." + x] || {})[it.key])) continue;
-      const e = estWin(it, x, d, plan, pre);
+      const e = estWin(it, x, d, plan, pre, endH);
       if (!e) return null;
       // 지난 날(센 날 ~ 어제) 사용량은 메뉴 역산과 섞음: 그 사이 날들의 메뉴 판매가 다 있을 때만.
       //  앞날(입고일 등)까지 볼 때는 지난 몫만 고치고 오늘부터는 지금 계산 그대로 → 오늘 예상 재고와 86 위험·입고일 예상이 같은 출발점
       const mw = menuW(it), end = d > TODAY ? TODAY : d;
       let use = e.use, used = 0, past = null;
       if (mw.w > 0 && x < end) {
-        const um = menuUseSpan(it, x, e.left, end), ep = um == null ? null : end === d ? e : estWin(it, x, end, null, pre);
+        const um = menuUseSpan(it, x, e.left, end), ep = um == null ? null : end === d && endH == null ? e : estWin(it, x, end, null, pre); /* 끝 날 센 시각 몫(endH)은 메뉴 판매가 아직 없으니 계산 몫 그대로 */
         // 그 사이 관련 메뉴가 하나도 안 팔렸으면(um 0) 지난 몫은 0 = 재고가 센 날 그대로 (11/14 KM "어제 메뉴 판매가 0개면 예상 재고는 어제와 같음").
         //  되돌려 보기: 메뉴 0 구간(입고 앎) 150건 중 실제로 그대로 87%, 하루 구간 93%. 메뉴와 맞는 품목(w>0)에만: 부채살처럼 메뉴와 상관없이 주는 품목(w 0)에 쓰면 덜 시킬 위험이 늘었음
         if (ep) { const pu = um > 0 ? (1 - mw.w) * ep.use + mw.w * um : 0; use = e.use - ep.use + pu; used = um > 0 ? mw.w : 1; past = { end, use: pu }; }
@@ -5892,7 +5906,7 @@
         for (let x = addDays(d, -1); x >= addDays(d, -7); x = addDays(x, -1)) {
           if (!counted((db["input." + x] || {})[it.key])) continue;
           if (!unknownArr(it, x, d)) {
-            const e = estWin(it, x, d, null, meatOn(it, d)); if (!e) break;
+            const ld = logOn(it, d), e = estWin(it, x, d, null, meatOn(it, d), ld ? hourOf(ld.t) : null); if (!e) break; /* 12/7 센 시각까지 몫 */
             const a = stockOf(it, v), act = e.base - a, um = mw > 0 ? menuUseSpan(it, x, e.left, d) : null;
             if (act < -st - 1e-9) { neg++; bad.push({ d, x, name: it.name, key: it.key, a, base: e.base, unit: it.pk.stock || "" }); break; }
             const use = um != null ? (um > 0 ? (1 - mw) * e.use + mw * um : 0) : e.use, p0 = Math.max(0, e.base - use), pred = cst ? Math.round(p0 / cst) * cst : p0;
@@ -6240,5 +6254,5 @@
       health: { bad: hl.filter((x) => x.s === "bad").map((x) => x.k), warn: hl.filter((x) => x.s === "warn").map((x) => x.k) },
     };
   }
-  window.__orderCalc = { bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
+  window.__orderCalc = { bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
 })();

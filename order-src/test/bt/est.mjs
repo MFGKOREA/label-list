@@ -16,7 +16,7 @@ const STEAK = /등심|부채살|안심|채끝|우대갈비|폭립|핑거립/;
 const one = async (html, d) => {
   const { page, close, errs } = await openApp({ kvPath: KV, html, asOf: d, hour: 11 });
   const r = await page.evaluate((d) => { const C = window.__orderCalc, M = C.model(), db = C.db(), out = {};
-    M.items.forEach((it) => { if (it.ledgerOnly) return; const v = (db["input." + d] || {})[it.key]; if (!C.counted(v)) return; const e = C.estStock(it, d); if (!e) return;
+    M.items.forEach((it) => { if (it.ledgerOnly) return; const v = (db["input." + d] || {})[it.key]; if (!C.counted(v)) return; const e = C.estAt ? C.estAt(it, d) : C.estStock(it, d); if (!e) return; /* 12/7부터: 센 시각의 예상(estAt) */
       out[it.key] = { e: e.v, a: C.stockOf(it, v), w: e.menuW || 0, step: (C.wholeStep && C.wholeStep(it)) || it.box || 1 }; });
     return out; }, d);
   await close(); return { r, errs: errs.length };
