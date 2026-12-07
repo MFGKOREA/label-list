@@ -33,6 +33,7 @@ const need = await p.locator('#orderList .cell', { hasText: "테너베이스레�
 const preO = await p.evaluate(() => { const C = window.__orderCalc, o = C.db()["input." + C.TODAY] || {}, k = Object.keys(o).find((n) => /테너베이스레몬/.test(n)), r = k && o[k]; return r ? +r.o || 0 : 0; }); // 오늘 이미 발주를 넣은 시트 사본이면 '발주완료'(done)
 ok(/buy|enough|offday/.test(need || "") || (preO > 0 && need === "done"), "재고 넣으면 필요량 상태가 바뀜: " + need + (preO ? ` (오늘 발주 ${preO} 이미 있음)` : ""));
 // 재고·발주만 카드(롯데칠성)
+await p.evaluate(() => { const f = document.getElementById("fbox"); if (f) f.open = true; }); /* 12/7 카테고리 접기: 펼치고 누름 */
 await p.click('#cats button:nth-child(3)'); await p.waitForTimeout(500);
 // 오늘이 그 업체 발주 요일이 아니면 품목이 '숨김'에 접혀 있음(11/20 업체 발주 요일) → 펼쳐서 봄 (요일에 따라 시험이 멈추던 것, 11/28)
 if (!(await p.locator("#orderList .cell").count())) { const od = p.locator("#orderList details.offday > summary"); if (await od.count()) { await od.first().click(); await p.waitForTimeout(400); } }

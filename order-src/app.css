@@ -2062,3 +2062,16 @@ button.bm-row:active { background: var(--fill); }
 /* 80 (12/7 KM) 매장 이름 'MG수원컨벤션센터점'(두 글자 늘어남): 390 아래에선 14px로 — 360 폭에서 위 버튼줄이 넘치지 않게 */
 @media (max-width: 389.98px) { .topbtns .store { font-size: 14px; letter-spacing: -0.02em; } }
 @media (max-width: 340px) { .topbtns .tb.help { padding: 0 10px; } .topbtns .tb.help .hl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } } /* 320 폭: '사용방법'은 ? 아이콘만(화면 읽기는 그대로) */
+
+/* 81. 12/7 KM "카테고리쪽만 접기 하나로": 분류·업체·위치·정렬 칩 묶음 한 줄로 접음 */
+#pOrder details.fbox { margin: 0 0 12px; }
+#pOrder details.fbox > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; border-radius: 12px; }
+#pOrder details.fbox > summary::-webkit-details-marker { display: none; }
+#pOrder details.fbox > summary:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
+#pOrder .fb-t { flex: none; font-size: 14px; font-weight: 700; color: var(--fg); }
+#pOrder .fb-on { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#pOrder .fb-s { flex: none; font-size: 13px; font-weight: 700; color: var(--accent-text); }
+#pOrder .fb-s::before { content: "펼치기 ▾"; }
+#pOrder details.fbox[open] .fb-s::before { content: "접기 ▴"; }
+#pOrder details.fbox[open] > summary { margin-bottom: 6px; }
+#pOrder details.fbox > .filters { margin-bottom: 0; }

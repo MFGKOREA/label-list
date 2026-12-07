@@ -42,12 +42,15 @@
       <div class="banner" id="orderBanner"></div>
 
       <div id="bohList">
+      <!-- 12/7 KM "카테고리쪽만 접기 하나로": 분류·업체·위치·정렬 칩을 한 번에 접음 (펼친 상태 기억) -->
+      <details class="fbox" id="fbox"><summary><span class="fb-t">카테고리</span><span class="fb-on" id="fbOn"></span><span class="fb-s" aria-hidden="true"></span></summary>
       <div class="filters">
         <div class="frow"><span class="flab">분류</span><div class="chips" id="depts" role="group" aria-label="분류"></div></div>
         <div class="frow"><span class="flab">업체</span><div class="chips" id="cats" role="group" aria-label="업체"></div></div>
         <div class="frow"><span class="flab">위치</span><div class="chips" id="locs" role="group" aria-label="보관 위치"></div></div>
         <div class="frow"><span class="flab">정렬</span><div class="chips" id="sorts" role="group" aria-label="정렬"><button type="button" data-s="sheet" aria-pressed="false">발주품목순</button><button type="button" data-s="need" aria-pressed="true">발주필요순</button></div></div>
       </div>
+      </details>
 
       <!-- 11/19 KM "검색창이 품목 바로 위로": 업체·위치·정렬 칩 아래, 목록 바로 위 -->
       <div id="riskBox"></div>

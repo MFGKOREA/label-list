@@ -4611,6 +4611,12 @@
     top = top.sort((a, b) => a[0] - b[0] || ord.get(a[1]) - ord.get(b[1]));
     const topRank = new Map(top.map(([k, it]) => [it, k]));
     top = top.map(([, it]) => it);
+    /* 12/7 KM "품목 보이는 순서를 드라이 워크인 프리저 소모품으로": 검색·위치 버튼이 없을 때 (발주 필요 위 칸은 그대로) 나머지 카드를 위치 순서로. 같은 위치 안은 지금 순서 그대로, 소모품 안은 소모품 → 세제 */
+    if (!q && !locSel && groups.size) { const LI = new Map(locsNow().map(([k], i) => [k, i])), li = (it) => LI.get(locOf(it)) ?? 99;
+      const flat = []; groups.forEach((list) => list.forEach((it) => flat.push(it)));
+      const pos = new Map(flat.map((it, i) => [it, i]));
+      flat.sort((a, b) => li(a) - li(b) || (locOf(a) === "sup" ? supCls(a) - supCls(b) : 0) || pos.get(a) - pos.get(b));
+      groups = new Map([["위치순", flat]]); }
     if (top.length) groups = new Map([["발주 필요", top], ...groups]);
     // "발주 필요 N" 줄은 항상 (오른쪽에 사전발주 ON 버튼)
     // 11/20 KM "사전발주 버튼 그냥 제일 맨 위로": 목록 위 줄에서 화면 맨 위(매장명 줄, #preBtn)로 옮김
@@ -4686,7 +4692,9 @@
     renderLocs(M);
     $("sorts").hidden = !!locSel;
     $("sorts").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === sortSel));
+    { const on = [deptSel && (CATN[deptSel] || deptSel), cat && shortV(cat), locSel && ((locsNow().find(([k]) => k === locSel) || [])[1] || locSel), !locSel && (sortSel === "sheet" ? "발주품목순" : "발주필요순")].filter(Boolean); const fo = $("fbOn"); if (fo) fo.textContent = on.join(" · "); } /* 접혀 있어도 켜 둔 거름·정렬이 보이게 */
   }
+  { const fb = $("fbox"); if (fb) { try { fb.open = localStorage.getItem("order-fopen") === "1"; } catch {} fb.addEventListener("toggle", () => { try { localStorage.setItem("order-fopen", fb.open ? "1" : "0"); } catch {} }); } } /* 12/7 카테고리 접기: 처음엔 접힘, 펼친 상태 기억 */
   $("sorts").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; sortSel = b.dataset.s; try { localStorage.setItem("order-sort", sortSel); } catch {} renderList(); });
 
   $("cats").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; cat = cat === b.dataset.c ? null : b.dataset.c; $("q").value = ""; renderList(); });
