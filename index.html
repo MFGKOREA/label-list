@@ -620,7 +620,8 @@ li.expired .name { text-decoration: none; }
 .info .txt { min-width: 0; }
 .dock button { font-size: 12px; }
 /* 손가락으로 누르는 것은 44px 이상 (HIG·omd-feel 터치 타깃) */
-.form-close::after { content: none; } /* 44px 로 키웠으니 바깥으로 넓힌 누름 영역은 필요 없음 */
+.form-close::after { content: none; }
+.tr-go::after { content: none; } .tr-go { min-height: 44px; min-width: 52px; } .tr-d small { font-size: 12px; } /* 이력제 오늘 줄 [찍기]·"오늘" (12/07 채점) */ /* 44px 로 키웠으니 바깥으로 넓힌 누름 영역은 필요 없음 */
 .form-close { white-space: nowrap; min-width: 56px; min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; }
 .store-btn, .tipbar button, .todo .go, .ocr-res .again, .seg button, .keep button { min-height: 44px; }
 .ocr-res .again { margin: -4px 0 -10px; display: inline-flex; align-items: center; }
