@@ -2053,3 +2053,9 @@ button.bm-row:active { background: var(--fill); }
 #orderList .loadbox .empty { padding: 0; text-align: center; color: var(--label-ink); font-size: 12px; font-weight: 600; line-height: 16px; }
 #orderList .need:has(> em.por) { min-height: 46px; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; column-gap: 4px; }
 #orderList .need:has(> em.por) > b { order: -1; flex-basis: 100%; text-align: center; }
+/* 12/7 KM 답 반영 22차
+   79 '발주필요' 칸은 버튼: 누르면 발주칸에 그 수량(→ 발주완료). 모양은 그대로, 누를 때 살짝 눌림, 키보드 초점 테두리 */
+#orderList button.need { font: inherit; border: 0; margin: 0; width: 100%; padding: 0; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: transform .1s ease-out; }
+#orderList button.need:active { transform: scale(.97); }
+#orderList button.need:focus-visible { outline: 2px solid var(--focus-ring, var(--accent-text)); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { #orderList button.need:active { transform: none; } }

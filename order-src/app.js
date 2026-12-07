@@ -2678,7 +2678,8 @@
       return `<div class="${d === od ? "today" : d === win.deliv ? "deliv" : ""}"><b>${DOW[dow(d)]}</b><span>→${DOW[dow(delivery(d))]}</span></div>`;
     }).join("");
     const b = $("orderBanner");
-    if (!M.items.length) { b.className = "banner warn"; b.innerHTML = "<span>데이터 파일에서 발주 시트나 수불현황을 먼저 올려 주세요.</span>"; }
+    if (!M.items.length && API && !pulled && !pullTried) { b.className = "banner soft"; b.innerHTML = "<span>구글 시트에서 발주 자료를 불러오는 중이에요…</span>"; } /* 12/7 KM "O": 받는 동안엔 '먼저 올려 주세요' 대신 */
+    else if (!M.items.length) { b.className = "banner warn"; b.innerHTML = "<span>데이터 파일에서 발주 시트나 수불현황을 먼저 올려 주세요.</span>"; }
     else if (dow(od) === 0) { b.className = "banner soft"; b.innerHTML = "<span>오늘은 일요일이라 발주가 없어요. 월요일 기준으로 미리 볼 수 있어요.</span>"; }
     else {
       b.className = "banner" + (win.est ? " soft" : "");
@@ -3381,7 +3382,7 @@
         case "done": return `<span class="need done"><b>${CK}발주완료</b></span>`; /* 12/6 'N EA 발주'는 왼쪽 발주 칸과 같은 말이라 뺌 */
         case "enough": return `<span class="need enough"><b>충분</b><span>필요 0${esc(it.packN ? it.boxLabel : unit)}</span></span>`;
         case "offday": return `<span class="need none need-idle"><b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>${DOW[dow(win.orderDay)]}요일 발주</span></span>`;
-        default: return `<span class="need buy">${por(ordToStock(it, r.orderQty))}<b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>발주필요${v.est ? '<span class="sr-only"> · 예상 재고 기준</span>' : ""}</span></span>`; /* 12/6 점선 칸의 뜻을 화면 읽기에도 */
+        default: return `<button type="button" class="need buy" data-q="${r.orderQty}">${por(ordToStock(it, r.orderQty))}<b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>발주필요${v.est ? '<span class="sr-only"> · 예상 재고 기준</span>' : ""}<span class="sr-only"> · 누르면 발주칸에 넣음</span></span></button>`; /* 12/7 KM "O": 누르면 발주칸에 그 수량 */ /* 12/6 점선 칸의 뜻을 화면 읽기에도 */
       }
     };
     const c0 = calc(it, win, 0, 0);
@@ -3454,6 +3455,8 @@
       `<span class="needbox" id="nb${estSeq}">${draw()}</span><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${estGap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${balGap ? `<span class="boxnote" title="시작재고+입고−사용−로스가 기말−미충족과 맞지 않습니다">수지</span>` : ""}${unitGap ? `<span class="boxnote" title="묶음 올림이 리드타임 사용량과 안전재고를 못 덮습니다">단위</span>` : ""}${it.packN ? `<span class="boxnote info">재고는 ${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}으로<br>1${it.boxLabel === "PK" ? "박스" : esc(it.pk.order || unit)} = ${it.packN}${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}</span>` : it.box ? `<span class="boxnote info">재고는 박스로<br>1박스 = ${it.box}${esc(unit === "PK" ? "팩" : unit)}</span>` : ""}${incHtml(it, TODAY, unit)}${c0 && !c0.none && c0.famAdd >= 0.05 ? `<span class="famnote" title="가족 행사일 웰컴 만다린 샐러드 몫">가족 행사 +${r1(c0.famAdd)}${esc(unit)}</span>` : ""}<span class="incnote wipnote"${wipTxt() ? "" : " hidden"}>${wipTxt()}</span><span class="boxnote cutnote"${cutTxt() ? "" : " hidden"}>${esc(cutTxt())}</span>${vc.days && vc.note ? `<span class="boxnote info">${esc(vc.note)}</span>` : ""}${it.thaw ? `<span class="boxnote thawnote">해동 ${it.thaw}일</span>` : ""}${it.useK !== 1 ? `<span class="boxnote info" title="최근 실제 사용량에 맞춰 예상 사용량을 이만큼 고쳐 씀">반영 ${it.useK > 1 ? "+" : ""}${Math.round((it.useK - 1) * 100)}%</span>` : ""}${showSold ? '<button type="button" class="soldbtn" aria-pressed="false">품절 기록</button>' : ""}</span></div>`;
     const [si, ii] = d.querySelectorAll("input");
     { /* 12/6 화면 읽기 이름 = 화면에 보이는 짧은 이름 + 칸 이름표('등심270g 재고 EA'). aria-label(전체 이름)은 시험·검색용으로 둠 */ const q = estSeq, nm = d.querySelector(".c-name .nmbtn, .c-name .nmt"), /* 12/6 이름 글자만(NEW·발주 요일 꼬리표는 칸 이름에 안 넣음) */ [l1, l2] = [si, ii].map((x) => x && x.parentElement.firstElementChild); if (nm && l1 && l2) { nm.id = "nm" + q; l1.id = "l1" + q; l2.id = "l2" + q; si.setAttribute("aria-labelledby", `nm${q} l1${q}`); ii.setAttribute("aria-labelledby", `nm${q} l2${q}`); } }
+    d.addEventListener("click", (e) => { const nb = e.target.closest && e.target.closest(".need.buy[data-q]"); if (!nb || !d.contains(nb)) return; /* 12/7 KM "O": 발주필요 칸을 누르면 발주칸에 그 수량 → 저장(발주완료로 바뀜) */
+      ii.value = nb.dataset.q; ii.dispatchEvent(new Event("input", { bubbles: true })); ii.dispatchEvent(new Event("change", { bubbles: true })); if (!e.detail) ii.focus(); });
     const sb = d.querySelector(".soldbtn");
     if (sb) {
       const paint = () => { const t = soldMap()[it.key]; sb.classList.toggle("on", !!t); sb.setAttribute("aria-pressed", String(!!t)); sb.textContent = t ? `품절 ${t} · 취소` : "품절 기록"; };
@@ -3503,7 +3506,7 @@
       const jw = jumpOf(it, num(v.s)), jwOn = jw && !jumpOk.has(it.key + "|" + v.s); setWarn(jwOn ? jw : null); if (jwOn && !jw.hard) jumpWarn.set(it.key, v.s); else jumpWarn.delete(it.key);
       if (jw && ev.target === si) {
         if (jw.hard && !jumpOk.has(it.key + "|" + v.s)) {
-          if (!confirm(`${it.name}\n${jw.when} ${jw.b} → 오늘 ${jw.a} (4배 넘게 차이)\n\n${jw.a} 맞나요?\n맞으면 [확인], 다시 넣으려면 [취소]`)) {
+          if (!confirm(`${it.name}\n${jw.when} ${jw.b} → 오늘 ${jw.a} (${jw.m}배 넘게 차이)\n\n${jw.a} 맞나요?\n맞으면 [확인], 다시 넣으려면 [취소]`)) {
             // 취소: 저장하지 않고 칸을 저장된 값으로 되돌린 뒤 다시 넣게 함
             si.value = (inp[it.key] || {}).s ?? ""; live(); setWarn(null);
             setTimeout(() => { orderFocus = null; si.focus(); si.select(); }, 0);
@@ -3551,9 +3554,15 @@
       const up = (m) => a >= m * (b + arr) && a - (b + arr) >= 2, down = (m) => a <= b / m && b - a >= 2 && b - a > 3 * use + arr;
       if (!up(3) && !down(3)) return null;
       const when = k === 1 ? "어제" : mmdd(x);
-      return { hard: up(4) || down(4), a, b, k, x, when, msg: `${it.name}: ${when} ${b} → 오늘 ${a}` };
+      return { hard: up(4) || down(4), m: 4, a, b, k, x, when, msg: `${it.name}: ${when} ${b} → 오늘 ${a}` };
     }
-    return null;
+    // 12/7 KM "O"(예상 재고와도 비교): 3일 안에 센 값이 없으면 예상 재고와 견줌. 4배·5개 넘게 다르면 카드 안 한 줄, 10배·10개 넘으면 저장 전에 한 번 물음
+    //  근거: 10/20~12/5 센 재고 564건을 그날 예상과 견주면 4배·5개 넘게 다른 것 위 1건·아래 0건(오타만 걸리게)
+    const l0 = logOn(it, TODAY), e = estStock(it, TODAY, null, l0 ? isMeat(l0.t, it) : it.thaw > 0 && new Date().getHours() < MEAT_H);
+    if (!e || e.unk || !isFinite(e.v)) return null;
+    const b = r1(e.v / (it.box || 1)), upE = (m, g) => a >= m * Math.max(b, 0) && a - b >= g, dnE = (m, g) => b > 0 && a <= b / m && b - a >= g;
+    if (!upE(4, 5) && !dnE(4, 5)) return null;
+    return { hard: upE(10, 10), m: 10, a, b, est: 1, when: "예상", msg: `${it.name}: 예상 ${b} → 오늘 ${a}` };
   }
   // 발주 시트 순서 그대로 업체별로 쭉 (발주 필요한 것만 맨 위로, 검색·업체 버튼은 거르기만)
   // 86 위험: 오늘 넣은 재고 + 그 사이 들어올 입고로 오늘 발주분이 들어오기 전까지 못 버틸 것 같은 품목
@@ -4911,7 +4920,8 @@
   function prepEntries(M, d) {
     const g = dayGross(d, false);
     const sheet = M.prepSheet;
-    const list = sheet.length ? sheet.map((x) => ({ name: x.name, code: x.code || "", shelf: x.shelf, section: x.section || "" }))
+    const hid = new Set(db.hide || []); /* 12/7 KM "어니언 이제 삭제품목": 숨긴 품목에 있는 프랩 줄(이름 또는 '번호 이름')은 프랩 탭·엑셀에서 뺌 */
+    const list = sheet.length ? sheet.filter((x) => !hid.has(x.name) && !hid.has(`${x.code || ""} ${x.name}`.trim())).map((x) => ({ name: x.name, code: x.code || "", shelf: x.shelf, section: x.section || "", pan: x.pan || "" }))
       : M.prep.map((p) => ({ name: p.short || p.name, code: p.code || "", shelf: p.shelf }));
     const entries = list.map((x) => {
       // prepMap: 프랩 시트 이름 → Prep 레시피 이름 (자동으로 못 맞춘 것)
@@ -5021,11 +5031,11 @@
   // 한 날의 프랩 줄: 화면 단위(kg·L 바꿈 포함) 기준 예상 e · 목표 t · 올림 단위 st
   function prepXRows(M, d) {
     const { g, entries } = prepEntries(M, d);
-    const rows = entries.map(({ name, code, shelf, section, ex }) => {
-      if (!ex) return { name, code, section, shelf, note: "", u: "", e: null, t: null, st: 0.1, base: null, bu: "" };
+    const rows = entries.map(({ name, code, shelf, section, pan, ex }) => {
+      if (!ex) return { name, code, section, shelf, pan, note: "", u: "", e: null, t: null, st: 0.1, base: null, bu: "" };
       const dd = prepDisp(ex.unit, ex.e); if (ex.label && dd.f === 1) dd.u = ex.label;
       const st = ex.step > 1 || ex.unit === "EA" ? (ex.step || 1) : /^(g|cc)$/.test(dd.u) ? 1 : 0.1;
-      return { name, code, section, shelf, note: ex.note || "", u: dd.u, e: +prepRpu(ex.e / dd.f, dd.u), eRaw: ex.e / dd.f, eDay: (ex.eDay || ex.e) / dd.f, t: prepTarget(ex, shelf) / dd.f, st, base: ex.e, bu: ex.label || ex.unit };
+      return { name, code, section, shelf, pan, note: ex.note || "", u: dd.u, e: +prepRpu(ex.e / dd.f, dd.u), eRaw: ex.e / dd.f, eDay: (ex.eDay || ex.e) / dd.f, t: prepTarget(ex, shelf) / dd.f, st, base: ex.e, bu: ex.label || ex.unit };
     });
     return { g, rows };
   }
@@ -5057,7 +5067,7 @@
       const grid = (r1, r2) => { for (let r = r1; r <= r2; r++) for (let c = 1; c <= NCOL; c++) { const t = { style: "thin", color: { argb: "FFA6A6A6" } }; bd(r, c, { top: t, bottom: t, left: t, right: t }); } };
       const weRed = (d) => [4, 5, 6, 0].includes(dow(d)); /* KM 시트: 목·금·토·일 머리 빨강 */
       const ymd = (d) => `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
-      const storeT = (($("storeName") || {}).textContent || "").replace(/^MG\s*/, "").trim();
+      const sn = $("storeName"), storeT = ((sn && (sn.dataset.full || sn.textContent)) || "").replace(/^MG\s*/, "").trim(); /* 12/7 KM: 프랩 시트 제목은 '수원컨벤션센터점' */
       const title = `${storeT || "MG"} Prep Sheet`;
       const header = (r0, top) => {
         ws.mergeCells(r0, SEC, r0 + 2, NM); set(r0, SEC, top ? title : { formula: "A1", result: title }, fnt(20, true), { alignment: { ...mid, wrapText: true } });
@@ -5091,7 +5101,7 @@
         header(r, si === 0); r += 4;
         const r1 = r, hgt = /COLD/i.test(s) ? 38.45 : 42.95;
         idx.forEach((i) => {
-          const x0 = data[0].rows[i], pan = (M.prepSheet[i] || {}).pan || "";
+          const x0 = data[0].rows[i], pan = x0.pan || "";
           // 한 줄은 한 단위로: 어느 날이 kg·L 이면 그 줄 전부 큰 단위. 단위는 '단위' 칸에 한 번만 → 숫자 칸은 숫자만(소수점 줄 맞춤)
           const vs = data.map((y) => y.rows[i]), us = new Set(vs.filter((v) => v && v.t != null).map((v) => v.u));
           const big = us.has("kg") && us.has("g") ? "kg" : us.has("L") && us.has("cc") ? "L" : null;
