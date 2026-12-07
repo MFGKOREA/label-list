@@ -1801,7 +1801,7 @@
       const cds = []; for (let x = addDays(TODAY, -15); x < TODAY; x = addDays(x, 1)) if (counted((db["input." + x] || {})[it.key])) cds.push(x);
       if (cds.length < 4) return null;
       const d0 = cds[0], d1 = cds[cds.length - 1]; if (Math.round((parseISO(d1) - parseISO(d0)) / 864e5) < 6) return null;
-      const l0 = logOn(it, d0), l1 = logOn(it, d1), m0 = !!l0 && isMeat(l0.t, it), m1 = !!l1 && isMeat(l1.t, it);
+      const l0 = logOn(it, d0), l1 = logOn(it, d1), m0 = !!l0 && meatOn(it, d0), m1 = !!l1 && meatOn(it, d1);
       const h0 = l0 ? +l0.t.slice(11, 13) + +l0.t.slice(14, 16) / 60 : 10, h1 = l1 ? +l1.t.slice(11, 13) + +l1.t.slice(14, 16) / 60 : 10;
       const used = stockOf(it, db["input." + d0][it.key]) + arrBetween(it, d0, m0, d1, m1) - stockOf(it, db["input." + d1][it.key]);
       const g = leftT(h0, d0) * dayGross(d0, true).v + sumGross(addDays(d0, 1), d1, true).s + (1 - leftT(h1, d1)) * dayGross(d1, true).v;
