@@ -919,7 +919,7 @@
       it.box = (c && c.box) || (it.packN ? 1 / it.packN : 0); it.portionG = (c && c.portionG) || 0; it.portionLabel = (c && c.portionLabel) || "포션";
       it.star = (c && c.star && (!c.starUntil || TODAY <= c.starUntil) && c.star) || ""; // 신메뉴 신규 품목: 이름 옆 작은 별 (itemCfg.star = "11월 신메뉴", starUntil = 별을 보일 마지막 날)
       /* 12/9: 임시 대체품 기간(swap.at 전)에는 줄의 mult(디벨라 36pk 단위)로 발주 묶음을 바꾸고 이름 옆에 tag, swap.at부터는 swap.mult(원래 20pk) */
-      if (it.swap && it.swap.at) { const on = TODAY < it.swap.at, m = num(on ? it.mult : it.swap.mult); if (m > 0 && it.pk) it.pk = { ...it.pk, mult: m }; if (on && it.tag && !it.star) it.star = String(it.tag); }
+      if (it.swap && it.swap.at) { const on = TODAY < it.swap.at, m = num(on ? it.mult : it.swap.mult); if (m > 0 && it.pk) it.pk = { ...it.pk, mult: m }; if (on && it.tag && !it.star) it.star = String(it.tag); it.disp = on && it.nameNow ? String(it.nameNow) : ""; } /* nameNow: 대체 기간 카드에 보일 이름(KM 12/9 "기존꺼 숨기고 변경된거 보이고") — 키·기록은 옛 이름 그대로 */
       it.outStep = (c && c.outStep) || 0; // 꺼내 쓰는 단위 (버터라이스: 박스째 라인 리치인으로 → 재고가 40개씩 줄어듦)
       it.thaw = (c && c.thaw) || 0; // 냉동 품목 해동 일수: 입고 다음 날부터 쓸 수 있음 (고기·폭립·부라타·스프 등 24시간)
       it.recipeOnly = !!(c && c.recipeOnly); // 레시피에만 쓰는 품목 (파마산=라인, 설탕=프랩): 수불(A) 대신 레시피(B)로만 계산
@@ -3447,7 +3447,7 @@
     // 품절 기록 (11/15 KM "2주안 기획들 실행해", 3번): 86 위험·검색한 품목·0을 센 품목·이미 기록한 품목에만 [품절 기록] → soldout.날짜 = {품목: "18:12"}.
     //  다시 누르면 지움. 품절 횟수를 재야 86 알림 효과("품절 −50%")를 볼 수 있음. 계산에는 아직 안 씀
     const soldMap = () => db["soldout." + TODAY] || {}, showSold = !preMode && (!!soldMap()[it.key] || !!rk86 || !!($("q") && $("q").value.trim()) || (counted(v) && num(v.s) === 0));
-    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.name)}" data-short="${esc(cardName(it))}">${cardName(it) !== it.name ? `<button type="button" class="nmbtn" aria-expanded="false">${esc(cardName(it))}</button>` : `<span class="nmt">${esc(cardName(it))}</span>`}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
+    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.disp || it.name)}" data-short="${esc(cardName(it))}">${cardName(it) !== (it.disp || it.name) ? `<button type="button" class="nmbtn" aria-expanded="false">${esc(cardName(it))}</button>` : `<span class="nmt">${esc(cardName(it))}</span>`}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
     // 사전발주 ON: 예상 재고와 사전발주 필요량 두 칸만
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
@@ -3766,7 +3766,7 @@
   };
   const locHit = (it, q) => {
     if (CHO_Q.test(q)) return choOf(it.name).includes(q.replace(/\s+/g, ""));
-    return it.name.toLowerCase().includes(q) || (!!norm(q) && norm(it.name).includes(norm(q)));
+    return (it.name + " " + (it.disp || "")).toLowerCase().includes(q) || (!!norm(q) && norm(it.name + (it.disp || "")).includes(norm(q)));
   };
   function renderLocEdit() {
     const M = model(), scoped = M.items.filter((i) => !i.ledgerOnly && !!i.foh === locFoh), idx = new Map(M.items.map((it, i) => [it.key, i]));
@@ -4561,7 +4561,7 @@
   // 11/19 KM 18번 "ㅇㅋ": 카드 이름은 짧게(냉동_·괄호 속 업체·_뒤 설명을 뗌), 이름을 누르면 원래 이름. 짧게 하면 겹치는 품목은 원래 이름 그대로
   let shortCnt = null;
   const shortNm = (n) => String(n).replace(/^냉동[_\s]*/, "").replace(/\((?![^)]*\d)[^)]*\)/g, "").replace(/_.*$/, "").trim() || String(n);
-  const cardName = (it) => { if (!shortCnt) { shortCnt = new Map(); model().items.filter((i) => !i.ledgerOnly).forEach((i) => shortCnt.set(shortNm(i.name), (shortCnt.get(shortNm(i.name)) || 0) + 1)); } const s = shortNm(it.name); return shortCnt.get(s) > 1 ? it.name : s; };
+  const cardName = (it) => { if (!shortCnt) { shortCnt = new Map(); model().items.filter((i) => !i.ledgerOnly).forEach((i) => shortCnt.set(shortNm(i.name), (shortCnt.get(shortNm(i.name)) || 0) + 1)); } if (it.disp) return it.disp.replace(/_+\d+\s*(?:pk|개|ea)?\s*단위\s*발주.*$/i, ""); const s = shortNm(it.name); return shortCnt.get(s) > 1 ? it.name : s; };
   document.addEventListener("click", (e) => { const n = e.target.closest(".c-name[data-full]"); if (!n || n.dataset.full === n.dataset.short || !n.firstChild) return; const b = n.querySelector(".nmbtn"), t = b ? b.firstChild : n.firstChild; if (!t) return; const full = t.nodeValue === n.dataset.short; t.nodeValue = full ? n.dataset.full : n.dataset.short; if (b) b.setAttribute("aria-expanded", String(full)); }); /* 12/6 줄인 이름은 버튼(키보드·화면 읽기로도 펼침) */
   // 12/5 KM "예상재고로 다 채워줘": 카드 재고칸 위 "예상 N"과 같은 값(재고칸 단위). 예상이 없거나 입고를 모르면 null
   function estFillVal(it) {
@@ -4606,7 +4606,7 @@
     const folded = []; // 7일마다 세는 품목 중 오늘 셀 날이 아닌 것 → 맨 아래에 접어 둠 (검색할 땐 그대로)
     M.items.filter((i) => !i.ledgerOnly && !i.hidden && inScope(i)).forEach((it) => {
       if (!showsToday(it)) { offFold.push(it); return; }
-      const hit = q ? (CHO_Q.test(q) ? choOf(it.name).includes(q.replace(/\s+/g, "")) : it.name.toLowerCase().includes(q) || (!!norm(q) && norm(it.name).includes(norm(q)))) : (!deptSel || catOf(it) === deptSel) && (!cat || it.vendor === cat) && (!locSel || locOf(it) === locSel);
+      const hit = q ? (CHO_Q.test(q) ? choOf(it.name).includes(q.replace(/\s+/g, "")) : (it.name + " " + (it.disp || "")).toLowerCase().includes(q) || (!!norm(q) && norm(it.name + (it.disp || "")).includes(norm(q)))) : (!deptSel || catOf(it) === deptSel) && (!cat || it.vendor === cat) && (!locSel || locOf(it) === locSel);
       if (!hit) return;
       if (!q) { const ws = weeklyState(it, inp[it.key]); if (ws && ws.fold) { folded.push(it); return; } }
       const v = it.vendor || "업체 미지정";
