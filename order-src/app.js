@@ -881,6 +881,8 @@
         if (!/^\d{6,}$/.test(String(r.code || ""))) return [];
         return [{ ...r, sheetHide: true }];
       });
+      /* 12/9 구매팀 공지(스파게티니 파스타노바 340001723 → 임시 디벨라 340002234, 12/21 주문부터 원복): 발주 시트 줄의 old(바뀌기 전 코드)도 같은 품목으로 → 입고·수불 기록이 이어짐 */
+      items.forEach((r) => { if (Array.isArray(r.old) && !r.oldCodes) r.oldCodes = r.old.map(String); });
       // FOH 발주 (11/19 KM "온세물류는 똑같이 해줘 계산식 · 재고 발주 필요량 다 같은 인터페이스로" → "케일부터 한성물산까지 재고 발주카드"): master.foh 전부(발주 탭에서 숨긴 품목이어도 — 케일300g은 hide에 있었음) 발주 시트 품목과 같은 계산(수불 A 등)으로. 화면은 FOH 탭에만(it.foh)
       const hasC = new Set(items.map((r) => String(r.code || "")));
       (((db["master.foh"] || {}).rows) || []).forEach((r) => { if (r && r.code && r.name && !hasC.has(String(r.code))) items.push({ name: r.name, code: String(r.code), group: "", vendor: r.vendor, unit: r.unit || "", spec: "", price: 0, min: 0, loc: "", off: false, shelf: null, foh: !r.boh, fohSheet: true, nw: !!r.nw, oldCodes: Array.isArray(r.old) ? r.old.map(String) : [] }); }); // r.old: MIS에서 바뀌기 전 코드(12/5 깜빠뉴) — 입고·수불 기록은 옛 코드로도 이어 봄 · r.boh: KM이 BOH로 옮긴 품목 (11/19 레몬주스·소모품 11개)
@@ -916,6 +918,8 @@
       it.packN = (c && num(c.pack) > 1 && num(c.pack)) || 0; it.boxLabel = it.packN ? (c.packLabel || "PK") : "BOX"; // packLabel: 세는 단위 이름 (라자냐 생면 "장")
       it.box = (c && c.box) || (it.packN ? 1 / it.packN : 0); it.portionG = (c && c.portionG) || 0; it.portionLabel = (c && c.portionLabel) || "포션";
       it.star = (c && c.star && (!c.starUntil || TODAY <= c.starUntil) && c.star) || ""; // 신메뉴 신규 품목: 이름 옆 작은 별 (itemCfg.star = "11월 신메뉴", starUntil = 별을 보일 마지막 날)
+      /* 12/9: 임시 대체품 기간(swap.at 전)에는 줄의 mult(디벨라 36pk 단위)로 발주 묶음을 바꾸고 이름 옆에 tag, swap.at부터는 swap.mult(원래 20pk) */
+      if (it.swap && it.swap.at) { const on = TODAY < it.swap.at, m = num(on ? it.mult : it.swap.mult); if (m > 0 && it.pk) it.pk = { ...it.pk, mult: m }; if (on && it.tag && !it.star) it.star = String(it.tag); }
       it.outStep = (c && c.outStep) || 0; // 꺼내 쓰는 단위 (버터라이스: 박스째 라인 리치인으로 → 재고가 40개씩 줄어듦)
       it.thaw = (c && c.thaw) || 0; // 냉동 품목 해동 일수: 입고 다음 날부터 쓸 수 있음 (고기·폭립·부라타·스프 등 24시간)
       it.recipeOnly = !!(c && c.recipeOnly); // 레시피에만 쓰는 품목 (파마산=라인, 설탕=프랩): 수불(A) 대신 레시피(B)로만 계산
@@ -5572,7 +5576,7 @@
   let mapMore = false;
   function renderMap() {
     const M = model();
-    const lastSales = [...M.monthRows].reverse().find((r) => r.theo);
+    const lastSales = [...M.monthRows].reverse().find((r) => r.theo && Array.isArray(((mget(r.m) || {}).sales || {}).rows)); /* 12/9: 이번 달(일별 메뉴 판매로 넣은 달)은 매출현황 파일이 없음 → 파일이 있는 달로 */
     const box = $("mapList");
     if (!M.line.length || !lastSales) { box.innerHTML = '<div class="empty">Line 레시피와 메뉴별 매출현황을 올리면 여기서 연결을 확인할 수 있어요.</div>'; $("mapCount").textContent = ""; return; }
     const sales = mget(lastSales.m).sales.rows.slice().sort((a, b) => b.qty - a.qty);
