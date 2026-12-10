@@ -15,7 +15,7 @@
   const mmdd = (s) => `${s.slice(5, 7)}.${s.slice(8, 10)}`;
   const monthKey = (s) => s.slice(0, 7);
   const TODAY = iso(new Date());
-  /* 12/11 구매팀 공지 중 발주 시트(swap·from)로 안 잡히는 바뀐 품목: 카드 노란 '변경' + 메모 카드 한 줄(until까지). 품목 자체는 11/20·11/27에 시트에 이미 반영됨 */
+  /* 12/11 구매팀 공지 중 발주 시트(swap·from)로 안 잡히는 바뀐 품목: 카드 노란 '변경'(until까지). 메모는 KM이 쓴 자유 메모(boardMemo)에 있어 자동 줄로 또 넣지 않음. 품목 자체는 11/20·11/27에 시트에 이미 반영됨 */
   const ITEM_CHG = [
     { code: "340002228", t: "백명란 → 백명란버터스프레드", s: "삼양사 800g · 코드 340002228", until: "2026-12-24" },
     { code: "340002221", t: "고춧가루 → 임가네고춧가루", s: "코드 340002221로 바뀜", until: "2026-12-24" },
@@ -2716,7 +2716,6 @@
       if (r.swap && r.swap.at && TODAY < r.swap.at) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} 임시 대체 중 (반영완료)`, s: `${dd(r.swap.at)} 주문부터 원래 품목${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}` });
       else if (r.from && num(r.mult) > 0 && TODAY >= r.from && TODAY <= addDays(r.from, 13)) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} ${num(r.mult)}${r.unit || ""} 단위로 바뀜 (반영완료)`, s: `${dd(r.from)} 주문부터${r.code ? ` · 코드 ${r.code}` : ""}` });
     });
-    ITEM_CHG.forEach((x) => { if (TODAY <= x.until) out.push({ k: "chg", t: `${x.t} (반영완료)`, s: x.s }); }); /* 12/11 KM "메모에 (반영완료)" */
     return out;
   }
   function renderMemo() {
