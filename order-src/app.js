@@ -2734,6 +2734,10 @@
     try {
       L.push(`오늘 ${TODAY}(${DOW[dow(TODAY)]}) · 지금 ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
       try { const w = orderWindow(TODAY); L.push(`오늘 발주 → ${mmdd(w.deliv)}(${DOW[dow(w.deliv)]}) 입고 · ${w.covered.join("·")} 사용분 · 그 기간 예상 매출 ${won(w.gross)}원`); } catch (e) { /* */ }
+      // 12/10 KM 화면("내일 포캐스트"·"방울양배추 내일 사용량"을 모름): 앞으로 3일 하루 매출(앱이 쓰는 값)과 품목별 하루 사용 예상을 같이
+      const D3 = [1, 2, 3].map((k) => addDays(TODAY, k)), srcN = { fc: "점장 예상을 앱이 보정", act: "실적", est: "앱 데이터 예상", none: "없음" };
+      const dayWin = (d) => { const e = addDays(d, 1), g = dayGross(d, false).v; return { today: d, deliv: d, nextDeliv: e, end: e, days: 1, nEff: 1, gross: g, est: 0, covered: [], wkGross: wkGross(d, e), weGross: weSum(d, e, false), famGross: famSum(d, e, false), fcVar: fcVar(d, e, false) }; };
+      try { L.push("[앞으로 3일 하루 매출 · 앱 계산에 쓰는 값] " + D3.map((d) => { const g = dayGross(d, false); return `${mmdd(d)}(${DOW[dow(d)]}) ${won(g.v)}원(${srcN[g.src] || g.src})`; }).join(" · ")); } catch (e) { /* */ }
       const notes = memoNotes(); if (notes.length) { L.push("[메모 · 자동]"); notes.forEach((n) => L.push(`- ${n.t}${n.s ? ` (${n.s})` : ""}`)); }
       const m = db.boardMemo || {}; if (String(m.text || "").trim()) L.push("[메모 · 직접 적은 것]\n" + String(m.text).trim());
       const mp = db.misPush || {}; if (mp.date) L.push(`[GW 전송] ${mp.date} ${mp.status || ""}${mp.text ? " · " + String(mp.text).split("\n")[0] : ""}`);
@@ -2753,6 +2757,7 @@
             t = `${it.key}${su ? ` (${su})` : ""} · 재고 ${isFinite(sv) ? f1(sv) + (est ? "(앱 추정)" : "") : "-"}` + (inc > 0 ? ` · 입고 예정 ${f1(inc)}` : "")
               + (r && !r.none ? ` · ${mmdd(win.deliv)} 입고 전까지 사용 ${f1(r.usePre ?? 0)} · 입고 뒤 ${mmdd(addDays(win.end, -1))}까지 사용 ${f1(r.usePost ?? r.use)} · 안전 ${f1(r.ssPost ?? r.ss)} · 추천 ${f1(r.orderQty)}${ou}` : v.r != null && v.r !== "" ? ` · 추천 ${v.r}${ou}` : "")
               + ` · 넣은 발주 ${num(v.o) > 0 ? v.o + ou : "없음"}` + (win.canOrder === false ? " · 오늘 이 업체 발주일 아님" : "");
+            if (r && !r.none) { const du = D3.map((d) => { try { const c = calc(it, dayWin(d), 0, 0); return c.none ? null : `${mmdd(d)} ${f1(c.useAvg ?? c.use)}`; } catch (e) { return null; } }); if (du.every(Boolean)) t += ` · 하루 사용 ${du.join(" · ")}`; }
           }
         } catch (e) { t = `${it.key} · 재고 ${v.s || "-"} · 발주 ${v.o || "-"}`; }
         if (t) rows.push({ v: mr.vendor || it.vendor || "기타", t });
