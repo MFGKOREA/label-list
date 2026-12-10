@@ -2150,3 +2150,16 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 #v-main > .topbtns > :not(.prebtn.on) { display: none; }
 #v-main > .topbtns:not(:has(.prebtn.on)) { display: none; }
 #v-main > .tiles { margin-top: 8px; }
+
+/* 12/10 오더 사진 붙이기 */
+.chat-f { flex-wrap: wrap; }
+.chat-pics { flex: 0 0 100%; display: flex; gap: 8px; padding: 2px 0 4px; }
+.chat-pic { position: relative; width: 56px; height: 56px; border-radius: 10px; overflow: hidden; background: var(--fill); }
+.chat-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.chat-pic button { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; font-size: 14px; line-height: 22px; padding: 0; touch-action: manipulation; }
+.chat-pic button::after { content: ""; position: absolute; inset: -9px; }
+.chat-att { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; display: grid; place-items: center; background: transparent; color: var(--muted); touch-action: manipulation; }
+.chat-att:active { background: var(--fill); }
+.chat-ims { display: flex; gap: 4px; margin: -3px -6px 6px; flex-wrap: wrap; }
+.chat-ims img { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; display: block; }
+.chat-imgn { display: block; font-size: 12px; opacity: .75; margin-bottom: 2px; }

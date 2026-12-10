@@ -28,7 +28,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10d"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-10e"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -87,7 +87,7 @@ function readAll_() {
   const rows = sh.getRange(2, 1, last - 1, 3).getValues();
   const parts = Object.create(null); // 키 이름이 constructor 등이어도 안 깨지게 (11/12)
   rows.forEach(([key, part, value]) => {
-    if (!key) return;
+    if (!key || String(key).indexOf("kb.") === 0) return; // 12/10 오더 학습 자료(kb.*, 13만 자)는 앱 전체 읽기에 넣지 않음 — 채팅 때만 readKeys_로
     const p = Number(part) || 0;
     if (p === 0 || !parts[key]) parts[key] = []; // part 0 = 새 묶음 시작 (옛 묶음이 위에 남아 있어도 아래쪽 새 묶음을 씀)
     parts[key][p] = String(value);
@@ -315,8 +315,31 @@ const CHAT_SYSTEM = [
   "- 내일·모레 매출은 [매장 자료]의 '앞으로 7일 점장 예상'과 [앱 자료]의 '앞으로 3일 하루 매출'을 봅니다. 품목의 그날 사용량은 [앱 자료] 품목 줄의 '하루 사용'(재고 단위)입니다.",
   "- 품목 이름이 조금 달라도(방울양배추 → 미니양배추500g) 가장 가까운 품목으로 답하고 어떤 품목인지 밝힙니다.",
   "- 자료는 질문마다 새로 옵니다. 앞 대화에서 자료가 없다거나 모른다고 했어도 지금 자료를 다시 보고 답합니다.",
+  "- [오더 학습 자료]는 KM이 준 레시피·프랩·품목 규격·운영 규칙입니다. 레시피 분량 × 메뉴 판매 수량처럼 계산할 수 있으면 계산하고, 어느 레시피(번호)로 계산했는지 밝힙니다. 학습 자료에 없는 레시피·분량은 지어내지 않습니다.",
+  "- 사진이 오면 사진에 보이는 것(라벨 날짜, 재고, 화면 숫자 등)을 읽어 답하고, 잘 안 보이는 부분은 안 보인다고 말합니다.",
 ].join("\n");
 // 오더에게 주는 매장 자료 요약 (시트의 GW Agent 수집 값). 사람 이름·HR은 넣지 않음. 키를 골라 읽어 전체(2MB+)를 읽지 않음
+let briefK_ = {};
+// 12/10 오더 학습 자료(KM 파일 → tools/oder_kb.py → 시트 kb.core · kb.chunks): 질문 낱말과 겹치는 조각만 골라 보냄(전부 보내면 느리고 비쌈).
+//  낱말이 조각의 찾는 말에 그대로 있으면 3점, 두 글자씩 잘라 절반 넘게 겹치면 1점(방울양배추 → 미니양배추). 지난 질문 낱말은 절반 점수
+const KB_STOP_ = { "오늘": 1, "내일": 1, "어제": 1, "얼마": 1, "얼마나": 1, "몇": 1, "어떻게": 1, "알려줘": 1, "알려": 1, "있어": 1, "있나": 1, "뭐야": 1, "필요": 1, "사용": 1, "사용량": 1, "레시피": 1, "그거": 1, "이거": 1, "사진": 1 };
+function kbPick_(q, prevQ, chunks, budget) {
+  if (!Array.isArray(chunks) || !chunks.length) return "";
+  const toks = (t, w) => String(t || "").toLowerCase().split(/[\s,.?!·()\/\[\]"'~:;]+/).map((x) => x.replace(/[^0-9a-z가-힣]/g, "").replace(/(은|는|이|가|을|를|에|의|도|로|와|과|까지|부터|만|요|에서|으로|이랑|하고)$/, "")).filter((x) => x.length >= 2 && !KB_STOP_[x] && !/^\d+$/.test(x)).map((x) => [x, w]);
+  const T = toks(q, 1).concat(toks(prevQ, 0.5));
+  if (!T.length) return "";
+  const bi = (x) => { const o = []; for (let i = 0; i + 1 < x.length; i++) o.push(x.slice(i, i + 2)); return o; };
+  const scored = [];
+  chunks.forEach((c) => {
+    const k = String(c.k || ""); let sc = 0;
+    T.forEach(([t, w]) => { if (k.indexOf(t) >= 0) sc += 3 * w; else { const b = bi(t), hit = b.filter((x) => k.indexOf(x) >= 0).length; if (b.length >= 2 && hit / b.length > 0.5) sc += w; } });
+    if (sc >= 1) scored.push([sc, c]);
+  });
+  scored.sort((a, b) => b[0] - a[0]);
+  const out = []; let n = 0;
+  for (const [, c] of scored) { const x = String(c.x || ""); if (n + x.length > budget) continue; out.push(x); n += x.length; if (out.length >= 14) break; }
+  return out.join("\n");
+}
 function storeBrief_() {
   const T = today_(), D = (n) => Utilities.formatDate(new Date(Date.now() + n * 864e5), "Asia/Seoul", "yyyy-MM-dd");
   const W = "일월화수목금토", dw = (d) => W[new Date(d + "T00:00:00Z").getUTCDay()], md = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10)) + "(" + dw(d) + ")";
@@ -325,7 +348,7 @@ function storeBrief_() {
   const days = (a, b) => { const o = []; for (let i = a; i <= b; i++) o.push(D(i)); return o; };
   const keys = ["forecast", "nowSales", "menuNow", "setNow", "misAgent", "misPush", "salesPush", "weather", "events", "promoEv", "schoolEv", "closeChk", "vendorCfg", "lineCheck." + T, "menuDay." + D(-1), "setDay." + D(-1)]
     .concat(days(-4, 0).map((d) => "misOrder." + d), days(-2, 0).map((d) => "misRecv." + d), days(-2, 0).map((d) => "misXfer." + d), days(-7, 0).map((d) => "soldout." + d));
-  const k = readKeys_(keys), L = [];
+  const k = readKeys_(keys.concat(["kb.core", "kb.chunks"])), L = []; briefK_ = k; // 학습 자료도 같은 읽기로 (시트를 두 번 훑지 않게)
   L.push("오늘 " + T + "(" + dw(T) + ")");
   const fc = k.forecast || {};
   L.push("[매출 · 지난 14일 Gross(MIS) / 점장 예상]");
@@ -365,7 +388,11 @@ function storeBrief_() {
 function chat_(b) {
   const props = PropertiesService.getScriptProperties(), key = props.getProperty("CLAUDE_KEY") || "";
   if (!key) return { ok: false, need: "key", error: "오더 키(Claude API)가 아직 없어요 · KM님이 Apps Script 프로젝트 설정 → 스크립트 속성에 CLAUDE_KEY를 넣으면 켜져요" };
-  const text = String(b.text || "").trim().slice(0, 2000), ctx = String(b.ctx || "").slice(0, 24000);
+  const ctx = String(b.ctx || "").slice(0, 24000);
+  // 12/10 KM "사진첨부도 가능하게": 사진 3장까지(폰에서 줄여 JPEG로 보냄). 시트에는 사진을 저장하지 않고 '사진 N장'만 남김
+  const imgs = (Array.isArray(b.imgs) ? b.imgs : []).slice(0, 3).filter((m) => m && /^image\/(jpeg|png|webp|gif)$/.test(m.t) && typeof m.d === "string" && m.d.length > 100 && m.d.length < 4.5e6 && /^[A-Za-z0-9+/=]+$/.test(m.d.slice(0, 200)));
+  if (Array.isArray(b.imgs) && b.imgs.length && !imgs.length) return { ok: false, error: "사진을 읽지 못했어요 · 다시 붙여 주세요" };
+  const text = (String(b.text || "").trim() || (imgs.length ? "이 사진 보고 알려 줘" : "")).slice(0, 2000);
   if (!text) return { ok: false, error: "물어볼 내용을 적어 주세요" };
   const max = Number(props.getProperty("CHAT_MAX")) || 80, day = today_();
   const lk = LockService.getScriptLock(); lk.waitLock(20000);
@@ -379,15 +406,18 @@ function chat_(b) {
   const prev = ((readKeys_(["boardChat"]).boardChat || {}).msgs || []).slice(-CHAT_HIST);
   const msgs = [];
   prev.concat([{ r: "u", t: text }]).forEach((m) => {
-    const role = m.r === "a" ? "assistant" : "user", t = String(m.t || "");
+    const role = m.r === "a" ? "assistant" : "user", t = String(m.t || "") + (m.img ? "\n(사진 " + m.img + "장 같이 보냄 · 지금은 사진 없음)" : "");
     if (!t) return;
     if (!msgs.length && role !== "user") return;
     const last = msgs[msgs.length - 1];
     if (last && last.role === role) last.content += "\n\n" + t; else msgs.push({ role: role, content: t });
   });
+  if (imgs.length) { const last = msgs[msgs.length - 1]; last.content = imgs.map((m) => ({ type: "image", source: { type: "base64", media_type: m.t, data: m.d } })).concat([{ type: "text", text: last.content }]); }
+  const prevQ = prev.filter((m) => m.r !== "a").slice(-1).map((m) => m.t).join(" ");
   const model = props.getProperty("CHAT_MODEL") || "claude-sonnet-5-5";
-  let brief = ""; try { brief = storeBrief_(); } catch (err) { console.error(err); brief = "(시트 자료를 읽지 못함)"; }
-  const body = { model: model, max_tokens: 8000, system: CHAT_SYSTEM + "\n\n[매장 자료 · 시트, GW 에이전트가 MIS에서 모은 것]\n" + brief + "\n\n[앱 자료 · 이 질문을 보낸 폰 화면 기준]\n" + (ctx || "(자료 없음)"), messages: msgs,
+  let brief = ""; briefK_ = {}; try { brief = storeBrief_(); } catch (err) { console.error(err); brief = "(시트 자료를 읽지 못함)"; }
+  let kb = ""; try { const core = String(briefK_["kb.core"] || ""), pick = kbPick_(text, prevQ, briefK_["kb.chunks"], 10000); kb = (core ? "\n\n[오더 학습 자료 · 핵심 규칙 (KM)]\n" + core : "") + (pick ? "\n\n[오더 학습 자료 · 이 질문과 관련된 레시피·프랩·품목]\n" + pick : ""); } catch (err) { console.error(err); }
+  const body = { model: model, max_tokens: 8000, system: CHAT_SYSTEM + kb + "\n\n[매장 자료 · 시트, GW 에이전트가 MIS에서 모은 것]\n" + brief + "\n\n[앱 자료 · 이 질문을 보낸 폰 화면 기준]\n" + (ctx || "(자료 없음)"), messages: msgs,
     output_config: { effort: props.getProperty("CHAT_EFFORT") || "low" }, fallbacks: "default" };
   if (/sonnet-5-5/.test(model)) body.thinking = { type: "between_tools" }; // Sonnet 5.5: 생각 단계 끔(빠르게). 다른 모델은 기본(adaptive)
   let res;
@@ -405,12 +435,12 @@ function chat_(b) {
   if (d.stop_reason === "refusal") return { ok: false, error: "이 질문에는 답할 수 없다고 해요 · 다르게 물어봐 주세요" };
   const reply = (d.content || []).filter((c) => c && c.type === "text").map((c) => c.text).join("").trim();
   if (!reply) return { ok: false, error: "답이 비어 있어요 · 다시 물어봐 주세요" };
-  if (b.dry) return { ok: true, data: { reply: reply, model: d.model || model, usage: d.usage || null }, used: used + 1, max: max }; // 시험용: 대화에 안 남김
+  if (b.dry) return { ok: true, data: { reply: reply, model: d.model || model, usage: d.usage || null, kb: kb.length }, used: used + 1, max: max }; // 시험용: 대화에 안 남김
   // 저장: 쓰기 잠금 안에서 그때 시트 값에 덧붙임 (다른 폰이 그 사이 물어도 안 지움)
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const cur = readKeys_(["boardChat"]).boardChat || {}, now = Date.now();
-    const list = (Array.isArray(cur.msgs) ? cur.msgs : []).concat([{ r: "u", t: text, at: now }, { r: "a", t: reply, at: Date.now(), m: d.model || model }]).slice(-CHAT_KEEP);
+    const list = (Array.isArray(cur.msgs) ? cur.msgs : []).concat([imgs.length ? { r: "u", t: text, at: now, img: imgs.length } : { r: "u", t: text, at: now }, { r: "a", t: reply, at: Date.now(), m: d.model || model }]).slice(-CHAT_KEEP);
     const val = { msgs: list, at: now };
     write_("boardChat", val);
     try { SpreadsheetApp.flush(); } catch (err) { /* */ }

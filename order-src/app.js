@@ -2726,6 +2726,35 @@
   //  [클로드에게 물어보기] → 오른쪽에서 채팅창. 보내면 시트 서버(action "chat")가 Claude API를 부르고 묻고 답한 것을 boardChat에 남김(모든 폰에 같은 대화).
   //  질문마다 이 폰의 오늘 발주 칸(재고·추천·발주)·메모·입고 날을 앱 자료로 같이 보냄. 클로드는 읽고 답만 함(시트 쓰기·전송 없음).
   let chatBusy = false, chatErr = "", chatPendT = "", chatSig = "";
+  // 12/10 KM "사진첨부도 가능하게": 사진 3장까지 · 폰에서 긴 변 1568px JPEG로 줄여 보냄(서버·시트에는 사진을 남기지 않음). 이 폰에서 보낸 사진은 이번에만 말풍선에 작게 보임
+  let chatPics = [], chatPendPics = [];
+  const chatThumbs = new Map();
+  async function chatShrink(file) {
+    let src;
+    try { src = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+    catch (e) { src = await new Promise((ok, no) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); no(new Error("decode")); }; im.src = u; }); }
+    const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight, k = Math.min(1, 1568 / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(src, 0, 0, w, h);
+    try { src.close && src.close(); } catch (e) { /* */ }
+    const url = cv.toDataURL("image/jpeg", 0.85), tk = Math.min(1, 160 / Math.max(w, h)), tc = document.createElement("canvas"); tc.width = Math.round(w * tk); tc.height = Math.round(h * tk); tc.getContext("2d").drawImage(cv, 0, 0, tc.width, tc.height);
+    return { t: "image/jpeg", d: url.slice(url.indexOf(",") + 1), thumb: tc.toDataURL("image/jpeg", 0.7) };
+  }
+  async function chatAddFiles(files) {
+    const fs = [...(files || [])].filter((f) => /^image\//.test(f.type) || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name || ""));
+    for (const f of fs) {
+      if (chatPics.length >= 3) { chatErr = "사진은 한 번에 3장까지예요"; break; }
+      try { chatPics.push(await chatShrink(f)); chatErr = ""; }
+      catch (e) { chatErr = "이 사진은 열 수 없어요 · 카메라 설정의 '고효율 사진'을 끄거나 화면 캡처로 보내 주세요"; }
+    }
+    chatPicsRender(); chatSig = ""; renderChat();
+  }
+  function chatPicsRender() {
+    const box = $("chatPics"); if (!box) return;
+    box.hidden = !chatPics.length;
+    box.innerHTML = chatPics.map((p, i) => `<span class="chat-pic"><img src="${p.thumb}" alt="붙인 사진 ${i + 1}"><button type="button" data-i="${i}" aria-label="사진 ${i + 1} 빼기">×</button></span>`).join("");
+    box.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => { chatPics.splice(+b.dataset.i, 1); chatPicsRender(); }));
+  }
+  const chatPicsHtml = (th) => th && th.length ? `<span class="chat-ims">${th.map((u) => `<img src="${u}" alt="">`).join("")}</span>` : "";
   const chatMsgs = () => (((db.boardChat || {}).msgs) || []).filter((m) => m && m.t);
   const chatLast = () => { const a = chatMsgs().filter((m) => m.r === "a").pop(); return a ? String(a.t).replace(/[*#>`|]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) : ""; };
   const chatHm = (t) => { const d = new Date(t); return `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
@@ -2781,8 +2810,8 @@
     $("chatGo").disabled = chatBusy; $("chatNew").hidden = !ms.length || chatBusy;
     if (sig === chatSig) return; chatSig = sig;
     let html = "", lastT = 0;
-    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${CHAT_AV}<div class="chat-m a">${chatFmt(m.t)}</div></div>` : `<div class="chat-m u">${esc(m.t)}</div>`; });
-    if (chatPendT) html += `<div class="chat-m u">${esc(chatPendT)}</div>`;
+    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${CHAT_AV}<div class="chat-m a">${chatFmt(m.t)}</div></div>` : `<div class="chat-m u">${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
+    if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
     if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
     if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 오더예요</b>오늘 발주 칸·메모·입고 날을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
@@ -2803,17 +2832,22 @@
     matchMedia("(prefers-reduced-motion: reduce)").matches ? done() : setTimeout(done, 240);
   }
   async function chatSend(q) {
-    const t = String(q || "").trim(); if (!t || chatBusy) return;
+    const t0q = String(q || "").trim(); if ((!t0q && !chatPics.length) || chatBusy) return;
+    const t = t0q || "이 사진 보고 알려 줘";
     if (!API) { chatErr = "구글 시트 주소가 없어 오더를 부를 수 없어요 (설정 → 시트 주소)"; renderChat(); return; }
-    chatBusy = true; chatErr = ""; chatPendT = t; $("chatIn").value = ""; chatGrow(); renderChat();
+    chatBusy = true; chatErr = ""; chatPendT = t; chatPendPics = chatPics; chatPics = []; chatPicsRender(); $("chatIn").value = ""; chatGrow(); renderChat();
     const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + "초"; }, 1000); /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
     try {
-      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx() });
-      if (d && d.boardChat) { db.boardChat = d.boardChat; lsSave(); }
+      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(), ...(chatPendPics.length ? { imgs: chatPendPics.map((p) => ({ t: p.t, d: p.d })) } : {}) });
+      if (d && d.boardChat) {
+        db.boardChat = d.boardChat; lsSave();
+        if (chatPendPics.length) { const mine = [...(d.boardChat.msgs || [])].reverse().find((m) => m.r === "u" && m.img); if (mine) chatThumbs.set(mine.at, chatPendPics.map((p) => p.thumb)); }
+      }
     } catch (e) {
       chatErr = String((e && e.message) || "답을 받지 못했어요").replace(/^HTTP \d+$/, "시트 서버에 연결하지 못했어요 · 잠시 뒤 다시");
-      if (!$("chatIn").value) $("chatIn").value = t;
-    } finally { clearInterval(tick); chatBusy = false; chatPendT = ""; chatSig = ""; renderChat(); renderMemo(); }
+      if (!$("chatIn").value && t0q) $("chatIn").value = t0q;
+      if (chatPendPics.length && !chatPics.length) { chatPics = chatPendPics; chatPicsRender(); } // 실패하면 사진도 되돌림
+    } finally { clearInterval(tick); chatBusy = false; chatPendT = ""; chatPendPics = []; chatSig = ""; renderChat(); renderMemo(); }
   }
   const chatGrow = () => { const ta = $("chatIn"); if (!ta) return; ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight + 2) + "px"; };
   (function chatWire() {
@@ -2822,6 +2856,9 @@
     dlg.addEventListener("cancel", (e) => { e.preventDefault(); chatClose(); });
     dlg.addEventListener("click", (e) => { if (e.target === dlg) { const r = dlg.getBoundingClientRect(); if (e.clientX < r.left) chatClose(); } });
     $("chatF").onsubmit = (e) => { e.preventDefault(); chatSend($("chatIn").value); };
+    $("chatAtt").onclick = () => $("chatFile").click();
+    $("chatFile").onchange = async (e) => { const fl = [...(e.target.files || [])]; e.target.value = ""; await chatAddFiles(fl); }; /* 파일을 다 받은 뒤 비움(삼성 카메라) */
+    $("chatIn").addEventListener("paste", (e) => { const fl = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type)); if (fl.length) { e.preventDefault(); chatAddFiles(fl); } });
     $("chatIn").addEventListener("input", chatGrow);
     $("chatIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); chatSend($("chatIn").value); } });
     $("chatNew").onclick = () => { if (confirm("대화를 지울까요? 모든 폰에서 지워져요")) { setKey("boardChat", { msgs: [], at: Date.now() }); chatErr = ""; chatSig = ""; renderChat(); renderMemo(); } };

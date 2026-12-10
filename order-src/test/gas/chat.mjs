@@ -61,3 +61,33 @@ ok(last.messages.length <= 17, "API에는 최근 16줄 + 이번 질문만", last
 // 가게 키 잠금
 g.props.APP_KEY = "K";
 ok(g.post({ action: "chat", text: "a" }).auth === true, "가게 키 잠금이면 키 필요");
+delete g.props.APP_KEY;
+// 12/10 사진 붙이기: 이번 질문에만 image 블록 · 시트엔 '사진 N장'만(사진 글자는 저장 안 함)
+let lastB; g.ctx.__fetch = (u, o) => { lastB = JSON.parse(o.payload); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "라벨 날짜 12/12" }] }) }; };
+g.post({ action: "chat", text: "", ctx: "" }); // 빈 질문(사진 없음)은 거절돼야
+const IMG = "A".repeat(3000);
+r = g.post({ action: "chat", text: "", imgs: [{ t: "image/jpeg", d: IMG }, { t: "image/png", d: IMG }] });
+const um = lastB.messages.at(-1);
+ok(r.ok && Array.isArray(um.content) && um.content.length === 3 && um.content[0].type === "image" && um.content[0].source.media_type === "image/jpeg" && um.content[0].source.data === IMG && um.content[2].type === "text" && /사진/.test(um.content[2].text), "사진 2장 + 글 → image 블록 2개 + text (글 없으면 '사진 보고 알려 줘')", JSON.stringify(um).slice(0, 200));
+const saved = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.at(-2);
+ok(saved.r === "u" && saved.img === 2 && !JSON.stringify(g.get({ api: "1", keys: "boardChat" })).includes(IMG), "시트에는 '사진 2장'만 · 사진 글자는 안 남김");
+g.post({ action: "chat", text: "다음 질문" });
+ok(typeof lastB.messages.at(-1).content === "string" && lastB.messages.some((m) => typeof m.content === "string" && /사진 2장 같이 보냄/.test(m.content)), "다음 질문엔 사진을 다시 안 보내고 '사진 2장 같이 보냄'만");
+ok(!g.post({ action: "chat", text: "x", imgs: [{ t: "text/html", d: IMG }] }).ok, "사진이 아닌 파일은 거절");
+r = g.post({ action: "chat", text: "x", imgs: [1, 2, 3, 4, 5].map(() => ({ t: "image/jpeg", d: IMG })) });
+ok(r.ok && lastB.messages.at(-1).content.filter((c) => c.type === "image").length === 3, "사진은 3장까지만");
+// 12/10 학습 자료: kb.core 는 늘, kb.chunks 는 질문과 맞는 것만 · 앱 전체 읽기(?api=1)에는 안 나감
+g.post({ action: "set", key: "kb.core", value: "[시험 규칙] 가짜고기 1 = 가짜 스테이크 1" });
+g.post({ action: "set", key: "kb.chunks", value: [
+  { t: "프랩 방울양배추 포션", k: "방울양배추포션|brusselssproutportion", x: "[프랩 X-1 방울양배추 포션] 원재료 미니양배추" },
+  { t: "라인 레시피 X-2 부라타샐러드", k: "부라타샐러드|미니부라타치즈|샐러드믹스", x: "[라인 레시피 X-2 부라타샐러드] 재료: 채소 1컵" },
+  { t: "품목 양송이스프", k: "양송이스프가짜|000000001", x: "[품목 양송이스프(가짜)] 단가 1,234원" }] });
+g.post({ action: "chat", text: "방울양배추 내일 사용량" });
+ok(lastB.system.includes("[오더 학습 자료 · 핵심 규칙") && lastB.system.includes("가짜고기 1 = 가짜 스테이크") && lastB.system.includes("방울양배추 포션] 원재료 미니양배추") && !lastB.system.includes("부라타샐러드] 재료") && !lastB.system.includes("1,234원"), "학습 자료: 핵심 규칙은 늘 · 질문에 맞는 조각(방울양배추)만", lastB.system.slice(lastB.system.indexOf("[오더 학습"), lastB.system.indexOf("[오더 학습") + 300));
+g.post({ action: "chat", text: "부라타 샐러드 만드는 법" });
+ok(lastB.system.includes("부라타샐러드] 재료") && !lastB.system.includes("1,234원"), "부라타 질문 → 부라타 레시피 조각 (단가 조각은 안 감)");
+const all = g.get({ api: "1" }).data;
+ok(!("kb.core" in all) && !("kb.chunks" in all) && "boardChat" in all, "앱 전체 읽기에는 학습 자료(kb.*)가 안 나감");
+ok(g.get({ api: "1", keys: "kb.core" }).data["kb.core"], "키로는 읽힘(확인용)");
+r = g.post({ action: "chat", text: "속도", dry: 1 });
+ok(r.ok && r.data.kb > 0, "dry 결과에 학습 자료 글자 수");
