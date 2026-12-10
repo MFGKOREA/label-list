@@ -985,5 +985,11 @@ KM에게 먼저 묻는다:
 - 12/10 KM "사진첨부도 가능하게": 채팅 입력 왼쪽 카메라 버튼(`#chatAtt` → `#chatFile`, capture 없음 = 사진첩·카메라 둘 다)·붙여넣기. 한 번에 3장, 폰에서 긴 변 1568px JPEG(0.85)로 줄여 보냄(`imgs:[{t,d}]`). 서버는 마지막 질문에만 사진 블록을 붙이고 **사진은 시트에 저장 안 함**(말풍선에 `img: 장 수`만, 지난 사진은 다음 질문에 다시 안 감). 고효율(HEIC)을 못 열면 안내 글.
 - 12/10 KM "이거 다 오더 학습자료로"(KM 프롬프트·라인 레시피·RAG·재고 캐시·프로모션 파일): `python3 tools/oder_kb.py --core 핵심.txt --rag … --inv … --promo … --out kb.json` → 시트 `kb.core`(핵심 규칙 글, 늘 감) + `kb.chunks`([{t 제목, k 찾는 말, x 본문}], 레시피·프랩·런치·품목·프로모션 조각). 서버 `kbPick_`가 질문(+바로 앞 질문 절반 무게)과 겹치는 조각만 1만 자 안에서 골라 넣음. `kb.*`는 앱 전체 읽기(`?api=1`)에서 뺌(앱 로드 가볍게). 자료 파일·핵심 글은 공개 저장소에 안 올림(스크립트만). 뺀 것: 직원 이름·시트 ID·외부 주소·로그인 정보·군산점 자료·옛 재고 수량(11/14 캐시, 단가·코드·규격만 씀). 프로모션은 11월 자료라 "지났을 수 있음" 표시.
 - 시험(12/10): chat.mjs 32개 · e2e-chat 23개(사진 8개 포함).
+- 12/10 KM "너가 아는 모든 지식 정리해서 넣어주자" → **쿠리 매뉴얼 지식**(kb.*와 따로, 보호는 KM이 '지식 열쇠' 고름): 본사 매뉴얼·레시피북(정량·프렙)·Shelf Life·해동·온도·입고·POS·P&L·공지 정리본 글 파일(약 15만 자). **내부 자료라 저장소에 안 넣음** — KM 폰 설정 › 더 보기 › 쿠리 지식 › [파일 올리기]로만.
+  - 서버 `POST {action:"kb", kk, text, name}` → 시트 `orderKB`(글)·`orderKBInfo`({n,sec,at,name}). text 없이 = 열쇠 확인만, 빈 text = 지움. orderKB는 일반 set/merge/append로 못 씀.
+  - 지식 열쇠: 처음 올릴 때 정해짐 → 스크립트 속성 `KB_KEY_HASH`(SHA-256만). 폰마다 [이 폰에 열쇠 넣기] 한 번(localStorage `order-kb-key`). 10분에 10번 넘게 틀리면 잠시 막음. 바꾸려면 KM이 `KB_KEY_HASH`를 지우고 다시 올림. 열쇠 값은 채팅·저장소·커밋에 안 씀.
+  - 채팅: kk 맞으면 system 앞 블록 = CHAT_SYSTEM+학습 자료+KB_RULES+목차, 뒤 블록 = 매장·앱 자료(cache_control), `tools` = kb_search·kb_read → 필요한 부분만 찾아 읽음(도구 4번 뒤 tool_choice none). 열쇠 없는 폰은 예전 그대로, 틀린 열쇠는 API 안 부름. 답에 `kb: 찾은 횟수`.
+  - 주소 공개라 `PRIVATE_`/`privKey_`: orderKB·kb.*는 `?api=1`·`keys=` 둘 다로 안 나감(전엔 keys=kb.core로 읽혔음). kb.*가 올라갔는지는 chat `dry`의 kb 글자 수로 확인.
+  - 시험: `node order-src/test/gas/chatkb.mjs`(24개, 가짜 지식·가짜 API).
 - 12/10 KM 아이폰 "채팅 누르면 창이 짤린다": 키보드가 뜨면 iOS는 보이는 칸(visualViewport)만 줄이고 화면을 밀어 100dvh 채팅창 머리가 잘리고 입력칸 밑이 빔 → `chatFit()`이 열려 있는 동안 창 높이·위치를 visualViewport 에 맞춤(`dialog.chat.kb`면 홈 표시줄 여백 뺌). 시험: e2e-chat 가짜 visualViewport(`__kb(높이, 위치)`).
 - 12/10 KM "FOH 탭 키는 사람들은 그냥 항상 FOH로 바로 켜지게 고정": 폰마다 localStorage `order-start-scope` — 하단 [FOH 발주]를 누르면 "foh", [BOH 발주]를 누르면 "boh". 켤 때 foh면 FOH 발주로 시작. 프랩·인벤토리·설정은 안 바꿈. 시험 `e2e-start.mjs`(5개).

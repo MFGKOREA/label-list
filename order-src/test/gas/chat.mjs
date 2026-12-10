@@ -88,6 +88,6 @@ g.post({ action: "chat", text: "부라타 샐러드 만드는 법" });
 ok(lastB.system.includes("부라타샐러드] 재료") && !lastB.system.includes("1,234원"), "부라타 질문 → 부라타 레시피 조각 (단가 조각은 안 감)");
 const all = g.get({ api: "1" }).data;
 ok(!("kb.core" in all) && !("kb.chunks" in all) && "boardChat" in all, "앱 전체 읽기에는 학습 자료(kb.*)가 안 나감");
-ok(g.get({ api: "1", keys: "kb.core" }).data["kb.core"], "키로는 읽힘(확인용)");
+ok(!g.get({ api: "1", keys: "kb.core,kb.chunks" }).data["kb.core"], "keys=로도 안 나감 (12/10 주소 공개라 막음 · 올라갔는지는 chat dry의 kb 글자 수로 확인)");
 r = g.post({ action: "chat", text: "속도", dry: 1 });
 ok(r.ok && r.data.kb > 0, "dry 결과에 학습 자료 글자 수");

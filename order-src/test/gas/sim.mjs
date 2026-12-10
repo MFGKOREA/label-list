@@ -1,5 +1,5 @@
 // Code.gs를 node에서 돌려 보는 가짜 Apps Script
-import fs from "fs"; import vm from "vm";
+import fs from "fs"; import vm from "vm"; import crypto from "crypto";
 export function load(path) {
   class Sheet { constructor(n) { this.n = n; this.rows = []; } getName() { return this.n; }
     getLastRow() { return this.rows.length; } getMaxRows() { return Math.max(1000, this.rows.length); } insertRowsAfter() {} setFrozenRows() {} setNumberFormat() {}
@@ -19,7 +19,7 @@ export function load(path) {
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: out, MimeType: { JSON: "json" } },
     UrlFetchApp: { fetch: (u, o) => { if (!ctx.__fetch) throw new Error("no fetch"); return ctx.__fetch(u, o); } }, // 시험이 g.ctx.__fetch 로 가짜 응답을 줌
-    HtmlService: {}, Utilities: { sleep() {}, formatDate: (d) => d.toISOString().slice(0, 10) }, Session: { getScriptTimeZone: () => "Asia/Seoul" },
+    HtmlService: {}, Utilities: { sleep() {}, formatDate: (d) => d.toISOString().slice(0, 10), DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" }, computeDigest: (alg, v) => [...crypto.createHash(alg).update(String(v), "utf8").digest()].map((b) => (b > 127 ? b - 256 : b)) }, Session: { getScriptTimeZone: () => "Asia/Seoul" },
     console, JSON, Date, Math, Object, String, Number, Array, Error, RegExp,
   };
   vm.createContext(ctx);

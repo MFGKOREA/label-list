@@ -165,7 +165,7 @@
   // 재고·발주·프랩 입력은 계산 모델을 통째로 다시 만들지 않고 채점만 다시 (입력할 때마다 느려지지 않게)
   function light(key) {
     if (/^soldout\./.test(key)) return; // 품절 기록(11/15)은 계산에 안 씀
-    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm|boardMemo|boardChat)$/.test(key)) { if (/^board/.test(key)) setTimeout(renderMemo, 0); return; } /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
+    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm|boardMemo|boardChat|orderKBInfo)$/.test(key)) { if (/^board/.test(key)) setTimeout(renderMemo, 0); return; } /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
     if (/^(prepOnhand\.|prepLog$)/.test(key)) { if (cache) cache.plan = null; return; }
     if (/^(inv\.|lineCheckCfg$|invCfg$|misKnown$)/.test(key)) return; // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
     if (/^(input\.|onhand$)/.test(key) && cache) { if (!cache.scoresStale) { cache.scoresStale = true; queueMicrotask(() => model()); } return; } /* 12/3 렉: 재고 한 칸 저장에 input·onhand 두 번 채점하던 것을 한 번으로 (다음 model() 때, 늦어도 이 일이 끝난 바로 뒤) */
@@ -2227,7 +2227,7 @@
   // 11/28 KM "Forecast·리포트·데이터 파일을 하나로 합치고 설정": 하단 메뉴는 발주·FOH 발주·프랩·인벤토리·설정 5개 (12/1 프랩과 인벤토리 사이에 레시피 → 6개).
   //  나머지 화면은 모두 설정에서 들어가는 하위 화면. 데이터 파일·리포트의 2×2 분류 카드는 없애고 묶음(.catpane) 하나가 화면 하나 — go("files:month")처럼 "화면:묶음"으로 감
   //  뒤로가기(.back): 온 길로 돌아감(prevOf). 발주 화면의 Forecast 타일로 들어왔으면 발주로, 설정에서 들어왔으면 설정으로
-  const PANE = { files: { month: "월별 자료", recipe: "레시피 · 품목 연결", conn: "구글 시트 연결 · 백업" }, report: { hlth: "GW 상황판", acc: "발주 정확도", learn: "학습 상태", req: "데이터 요청", bom: "BOM 검증", brain: "발주 두뇌" } };
+  const PANE = { files: { month: "월별 자료", recipe: "레시피 · 품목 연결", conn: "구글 시트 연결 · 백업", kb: "쿠리 지식" }, report: { hlth: "GW 상황판", acc: "발주 정확도", learn: "학습 상태", req: "데이터 요청", bom: "BOM 검증", brain: "발주 두뇌" } };
   const paneCur = { files: "month", report: "hlth" }, TOP = new Set(["main", "inv", "rec", "set"]), prevOf = {};
   let curView = "main";
   const dockKeyOf = (v) => (v === "main" ? ($("pPrep").hidden ? (scope === "foh" ? "foh" : "order") : "prep") : v === "inv" ? "inv" : v === "rec" ? "rec" : "set");
@@ -2818,7 +2818,7 @@
     if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
     if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
-    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 쿠리예요</b>오늘 발주 칸·메모·입고 날을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
+    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 쿠리예요</b>오늘 발주 칸·메모·입고 날${kbKey ? "과 매뉴얼(레시피·Shelf Life·POS)" : ""}을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
     list.innerHTML = html;
     list.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => chatSend(b.dataset.q)));
     list.scrollTop = list.scrollHeight;
@@ -2855,7 +2855,7 @@
     chatBusy = true; chatErr = ""; chatPendT = t; chatPendPics = chatPics; chatPics = []; chatPicsRender(); $("chatIn").value = ""; chatGrow(); renderChat();
     const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + "초"; }, 1000); /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
     try {
-      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(), ...(chatPendPics.length ? { imgs: chatPendPics.map((p) => ({ t: p.t, d: p.d })) } : {}) });
+      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(), ...(kbKey ? { kk: kbKey } : {}), ...(chatPendPics.length ? { imgs: chatPendPics.map((p) => ({ t: p.t, d: p.d })) } : {}) });
       if (d && d.boardChat) {
         db.boardChat = d.boardChat; lsSave();
         if (chatPendPics.length) { const mine = [...(d.boardChat.msgs || [])].reverse().find((m) => m.r === "u" && m.img); if (mine) chatThumbs.set(mine.at, chatPendPics.map((p) => p.thumb)); }
@@ -2879,6 +2879,49 @@
     $("chatIn").addEventListener("input", chatGrow);
     $("chatIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); chatSend($("chatIn").value); } });
     $("chatNew").onclick = () => { if (confirm("대화를 지울까요? 모든 폰에서 지워져요")) { setKey("boardChat", { msgs: [], at: Date.now() }); chatErr = ""; chatSig = ""; renderChat(); renderMemo(); } };
+  })();
+  // ---- 쿠리 매뉴얼 지식 (12/10 KM "너가 아는 모든 지식 정리해서 넣어주자" · 보호는 KM이 '지식 열쇠' 고름) ----
+  //  매뉴얼·레시피·Shelf Life·POS 정리본(글 파일)을 서버(action "kb")에 올림. 서버는 시트 읽기로 안 내보내고, 지식 열쇠가 맞는 폰의 채팅에서만 쿠리가 찾아 읽음.
+  //  열쇠는 처음 올릴 때 정하고 이 폰에만 저장. 다른 폰은 [이 폰에 열쇠 넣기]로 한 번 넣음. 시트·저장소·채팅에는 열쇠를 적지 않음.
+  const LS_KBK = "order-kb-key";
+  let kbKey = ""; try { kbKey = localStorage.getItem(LS_KBK) || ""; } catch {}
+  const setKbKey = (v) => { kbKey = String(v || ""); try { kbKey ? localStorage.setItem(LS_KBK, kbKey) : localStorage.removeItem(LS_KBK); } catch {} };
+  const kbInfoText = () => { const i = db.orderKBInfo; if (!i || !i.n) return "아직 올린 지식 없음"; const d = new Date(i.at || 0); return `${Number(i.n).toLocaleString()}자 · ${i.sec || 0}묶음 · ${d.getMonth() + 1}/${d.getDate()} 올림`; };
+  const kbSumText = () => (db.orderKBInfo && db.orderKBInfo.n ? `${kbInfoText()} · 이 폰 ${kbKey ? "열쇠 있음" : "열쇠 없음"}` : "매뉴얼·레시피 정리본을 올리면 쿠리가 찾아 읽어요");
+  function renderKb() {
+    if (!$("kbInfo")) return;
+    $("kbInfo").textContent = kbInfoText();
+    $("kbSum").textContent = kbKey ? "이 폰: 열쇠 있음" : "이 폰: 열쇠 없음";
+    $("kbKeyBtn").textContent = kbKey ? "이 폰 열쇠 지우기" : "이 폰에 열쇠 넣기";
+  }
+  const kbAsk = (first) => { const v = prompt(first ? "지식 열쇠를 새로 정해 주세요 (6자 이상)\n다른 폰에도 이 열쇠를 넣어야 쿠리가 지식을 써요. 잊지 않게 따로 적어 두세요." : "지식 열쇠를 입력해 주세요"); return v ? v.trim() : ""; };
+  (function kbWire() {
+    if (!$("kbUp")) return;
+    $("kbUp").onclick = () => { if (!API) { toast("구글 시트 주소가 없어요 (설정 → 시트 연결)"); return; } $("kbFile").click(); };
+    $("kbFile").onchange = async () => {
+      const f = $("kbFile").files[0]; $("kbFile").value = ""; if (!f) return;
+      if (f.size > 1500000) { toast("파일이 너무 커요 (1.5MB까지)"); return; }
+      const text = await f.text();
+      if (!text.trim()) { toast("빈 파일이에요"); return; }
+      const kk = kbKey || kbAsk(!(db.orderKBInfo && db.orderKBInfo.n)); if (!kk) return;
+      toast("쿠리 지식을 올리는 중…");
+      try {
+        const d = await apiCall({ action: "kb", kk, text, name: f.name });
+        setKbKey(kk); if (d && "orderKBInfo" in d) { db.orderKBInfo = d.orderKBInfo; lsSave(); }
+        toast(`쿠리 지식을 올렸어요 · ${text.length.toLocaleString()}자`);
+      } catch (e) { toast(String((e && e.message) || "올리지 못했어요")); }
+      renderKb(); chatSig = "";
+    };
+    $("kbKeyBtn").onclick = async () => {
+      if (kbKey) { if (confirm("이 폰의 지식 열쇠를 지울까요? 쿠리가 이 폰에서는 매뉴얼 지식 없이 답해요")) setKbKey(""); renderKb(); chatSig = ""; return; }
+      const kk = kbAsk(false); if (!kk) return;
+      try {
+        const d = await apiCall({ action: "kb", kk });
+        setKbKey(kk); if (d && "orderKBInfo" in d) { db.orderKBInfo = d.orderKBInfo; lsSave(); }
+        toast("열쇠가 맞아요 · 이 폰 쿠리가 매뉴얼 지식을 써요");
+      } catch (e) { toast(String((e && e.message) || "확인하지 못했어요")); }
+      renderKb(); chatSig = "";
+    };
   })();
   function memoEdit() {
     const el = $("memoCard"), m = db.boardMemo || {};
@@ -4752,8 +4795,9 @@
       put("stReq", rq ? "무게·용량을 알려 주면 더 정확해져요" : "요청할 자료가 없어요", rq ? String(rq) : "", 1);
       const on = !!API && online;
       add("files:conn", "구글 시트에 연결되지 않음", put("stConn", !API ? "시트 주소 없음 · 이 기기에만 저장 중" : on ? "구글 시트에 연결됨" : "연결되지 않음 · 이 기기에만 저장 중", on ? "" : "확인"));
+      put("stKb", kbSumText(), "");
       const more = $("setMore"); /* 12/5: 접힌 '더 보기' 안에 빨간 표시가 있으면 접힌 줄에도 알림 */
-      if (more) { const nb = more.querySelectorAll(".st-badge:not([hidden]):not(.soft)").length; $("setMoreSum").textContent = (nb ? `확인 ${nb} · ` : "") + "자료 · 연결 · 리포트 9개"; $("setMoreSum").classList.toggle("bad", !!nb); }
+      if (more) { const nb = more.querySelectorAll(".st-badge:not([hidden]):not(.soft)").length; $("setMoreSum").textContent = (nb ? `확인 ${nb} · ` : "") + "자료 · 연결 · 리포트 10개"; $("setMoreSum").classList.toggle("bad", !!nb); }
       const box = $("setNeed"); box.hidden = !need.length;
       box.innerHTML = need.length ? `<b>확인할 것 ${need.length}</b>` + need.map((n) => `<button type="button" data-go="${n.go}"><span>${esc(n.t)}</span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>`).join("") : "";
     };
@@ -5726,7 +5770,7 @@
   function renderFiles() {
     $("connState").className = "conn" + (API && online ? "" : " off");
     $("connState").innerHTML = API ? (online ? '<i class="mk"></i>구글 시트에 연결됨' : '<i class="mk wait"></i>구글 시트에 연결되지 않음 · 이 기기에만 저장 중') : '<i class="mk wait"></i>구글 시트 주소가 없어서 이 기기에만 저장 중이에요 (맨 아래에서 연결)';
-    $("apiIn").value = API; renderBackups();
+    $("apiIn").value = API; renderBackups(); renderKb();
     if (document.activeElement !== $("wkIn")) $("wkIn").value = Math.round(weekendPlus() * 100);
     // 품목 목록
     const ms = [["master.order", "발주 시트", (v) => `품목 ${v.rows.length}개`], ["master.prep", "프랩 시트", (v) => `프랩 ${v.rows.length}개`]];
@@ -6410,7 +6454,7 @@
   // 지금 보이는 화면을 새 데이터로 다시 그림 (입력 중인 칸이 있으면 그 화면은 건드리지 않음)
   function refreshVisible(soft) {
     // soft(10초 확인): 바뀐 키가 모두 가벼운 것(재고·발주 입력, 재고 기록, 학습 기록·PC 신호 등)이면 계산 전체를 다시 하지 않고 그 키만 반영
-    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$|boardMemo$|boardChat$)/;
+    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$|boardMemo$|boardChat$|orderKBInfo$)/;
     if (soft === true && Array.isArray(pullKeys) && pullKeys.every((k) => LIGHT.test(k))) { if (pullKeys.some((k) => /^(input\.|onhand$|prepOnhand\.|prepLog$)/.test(k))) { imDrop(true); markDirty(true); } pullKeys.forEach((k) => light(k)); } else invalidate();
     pullKeys = null;
     const typing = (id) => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $(id).contains(a); };
