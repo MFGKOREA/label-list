@@ -88,7 +88,17 @@ g.post({ action: "chat", text: "부라타 샐러드 만드는 법" });
 ok(lastB.system.includes("부라타샐러드] 재료") && !lastB.system.includes("1,234원"), "부라타 질문 → 부라타 레시피 조각 (단가 조각은 안 감)");
 const all = g.get({ api: "1" }).data;
 ok(!("kb.core" in all) && !("kb.chunks" in all) && "boardChat" in all, "앱 전체 읽기에는 학습 자료(kb.*)가 안 나감");
-ok(g.get({ api: "1", keys: "kb.core" }).data["kb.core"], "키로는 읽힘(확인용)");
+ok(!g.get({ api: "1", keys: "kb.core,kb.chunks,boardChat" }).data["kb.core"] && g.get({ api: "1", keys: "kb.chunks,boardChat" }).data.boardChat, "주소(?keys=)로도 학습 자료(kb.*)는 안 읽힘 (12/10 내부 매뉴얼·시험 정리)");
+// 12/10 자료 1,000조각: 흔한 낱말·'수율' 같은 묻는 말보다 품목 이름이 앞, 영어 레시피는 한글 이름으로도
+g.post({ action: "set", key: "kb.chunks", value: [
+  { t: "시험 정리 · 3쪽", k: "수율|셀프라이프|yield|shelf|라인|소스", x: "[시험 정리] 수율과 셀프라이프 문제 모음" },
+  { t: "프렙 레시피 11/27 1-1 Mad Oil (매드오일)", k: "madoil|매드오일|yield|shelf|life", x: "[프렙 레시피 11/27 1-1 Mad Oil (매드오일)] Yield 1,234g · Shelf Life 9 Days" },
+  ...Array.from({ length: 30 }, (_, i) => ({ t: "라인 " + i, k: "라인|소스|오일", x: "[라인 " + i + "] 소스 오일" }))] });
+g.post({ action: "chat", text: "매드오일 수율이랑 셀프라이프" });
+const kbAt = lastB.system.indexOf("이 질문과 관련된");
+ok(kbAt > 0 && lastB.system.indexOf("Mad Oil (매드오일)] Yield", kbAt) > 0 && lastB.system.indexOf("Mad Oil (매드오일)] Yield", kbAt) < (lastB.system.indexOf("[시험 정리]", kbAt) + 1 || 1e9), "매드오일 질문 → Mad Oil 레시피가 '수율' 시험 정리보다 앞", lastB.system.slice(kbAt, kbAt + 200));
+r = g.post({ action: "chat", text: "매드오일", dry: 1 });
+ok(r.ok && r.data.kbn === 32, "dry 결과에 학습 조각 수 (주소로 못 읽으니 올린 뒤 확인용)", r.data);
 r = g.post({ action: "chat", text: "속도", dry: 1 });
 ok(r.ok && r.data.kb > 0, "dry 결과에 학습 자료 글자 수");
 

@@ -992,3 +992,7 @@ KM에게 먼저 묻는다:
   - PL: pl-dashboard 매일 순환이 `node backtest/kuri_pl.cjs --post`로 시트 `plSuwon`에 씀(화면 = 문지기 값일 때만). 서버 `plBrief_`가 `[손익 · PL 보드]`·`[PL 일별 목표]` 줄로.
   - HR: 서버 `hrBrief_`가 질문 때 HR 보드 `GET /api/kuri`(hr-board `lib/kuri.ts`)를 읽음. 열쇠 = 스크립트 속성 `HR_BOARD_TOKEN`(= HR 보드 Vercel 환경변수 PL_API_TOKEN, KM만 넣음), 주소 `HR_BOARD_URL`(기본 hr-board-teal.vercel.app). 10분 캐시. 열쇠 없으면 "모름".
   - system: PL % = 인건비 ÷ Total Sales, HR 보드 Labor % = 인건비 ÷ (Gross × 78%) → 어느 쪽 숫자인지 밝히게. 시험 chat.mjs 39개.
+- 12/10 KM "쿠리 학습"(PDF 10개: 쿠리 매뉴얼 지식 · 라인/프렙 레시피 11/27 · 정규 레시피 변경 안내 · 도시락 레시피 · 프라이 쿠킹타임·쿠킹표 · EasyPOS·할인/멤버십 POS 매뉴얼 · RM TEST 총정리). `tools/kuri_docs.py` 가 `oder_kb.py` 의 kb.json 에 조각을 붙임(자료는 저장소에 없음, 세션 임시 폴더에서 만들어 시트 kb.chunks 로).
+  읽는 법: 쿠리 매뉴얼은 두 단 편집 → pdfplumber 글자 좌표로 왼쪽 단·오른쪽 단, 같은 높이 낱말은 한 줄(셀프라이프 표의 품목 ↔ 날짜 짝이 pdftotext 로는 끊겼음). 레시피북은 `pdftotext -layout` 한 쪽 = 한 조각. 원문 낱말 99% 이상 들어감 확인(빠진 것은 쪽 번호·작성자 이름).
+  조각 444 → 1,081개(약 117만 자). 영어 이름뿐인 프렙 11/27(Mad Oil 등)엔 자료 안 '매드 오일(Mad Oil)' 짝으로 한글 이름(211쌍). `kbPick_`: 낱말마다 들어 있는 조각 수로 무게(idf) · 제목에 있으면 더 · '수율·셀프라이프·온도' 같은 묻는 말은 0.35배 · 수율→yield, 셀프라이프→shelf · '바뀌었어'→'바뀌' · 질문당 12,000자.
+  같은 내용이 자료마다 다르면 11/27 정규 레시피 → 쿠리 매뉴얼 지식 → 그 밖(kb.core 규칙). 시트가 공개 주소라 `?keys=kb.*` 는 이제 안 줌(채팅 서버 안에서만), 올린 뒤 확인은 dry 채팅의 kbn(조각 수)·kbc(핵심 글 길이). BUILD 2026-12-10h. 시험 chat.mjs 41개.

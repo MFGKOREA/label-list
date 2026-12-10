@@ -28,7 +28,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10g"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-10h"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -231,7 +231,7 @@ function doGet(e) {
     if (!authOk_(e.parameter.k)) return denied_();
     // 12/5: ?keys=a,b,c → 그 키들만 (시트 전체 2.3MB 대신). part: 1 = 일부만 줌 (옛 서버는 keys를 몰라 전체를 줌 → 받는 쪽은 둘 다 그대로 씀)
     if (e.parameter.keys) {
-      const ks = [...new Set(String(e.parameter.keys).split(",").map((x) => x.trim()).filter((x) => KEY_RE_.test(x)))].slice(0, 60), v = ver_();
+      const ks = [...new Set(String(e.parameter.keys).split(",").map((x) => x.trim()).filter((x) => KEY_RE_.test(x) && x.indexOf("kb.") !== 0))].slice(0, 60), v = ver_(); // 12/10 쿠리 학습 자료(내부 매뉴얼·레시피)는 주소로 못 읽게 — 채팅 서버 안에서만 씀
       return json_({ ok: true, data: readKeys_(ks), ver: v, part: 1 });
     }
     if (e.parameter.backups) return json_({ ok: true, data: { backups: backupList_() } });
@@ -327,15 +327,20 @@ let briefK_ = {};
 const KB_STOP_ = { "오늘": 1, "내일": 1, "어제": 1, "얼마": 1, "얼마나": 1, "몇": 1, "어떻게": 1, "알려줘": 1, "알려": 1, "있어": 1, "있나": 1, "뭐야": 1, "필요": 1, "사용": 1, "사용량": 1, "레시피": 1, "그거": 1, "이거": 1, "사진": 1 };
 function kbPick_(q, prevQ, chunks, budget) {
   if (!Array.isArray(chunks) || !chunks.length) return "";
-  const toks = (t, w) => String(t || "").toLowerCase().split(/[\s,.?!·()\/\[\]"'~:;]+/).map((x) => x.replace(/[^0-9a-z가-힣]/g, "").replace(/(은|는|이|가|을|를|에|의|도|로|와|과|까지|부터|만|요|에서|으로|이랑|하고)$/, "")).filter((x) => x.length >= 2 && !KB_STOP_[x] && !/^\d+$/.test(x)).map((x) => [x, w]);
-  const T = toks(q, 1).concat(toks(prevQ, 0.5));
+  const toks = (t, w) => String(t || "").toLowerCase().split(/[\s,.?!·()\/\[\]"'~:;]+/).map((x) => x.replace(/[^0-9a-z가-힣]/g, "").replace(/(은|는|이|가|을|를|에|의|도|로|와|과|까지|부터|만|요|에서|으로|이랑|하고)$/, "").replace(/(.{2,})(었어|었나|했어|했나|됐어|해줘|돼|해)$/, "$1")).filter((x) => x.length >= 2 && !KB_STOP_[x] && !/^\d+$/.test(x)).map((x) => [x, w]);
+  const T0 = toks(q, 1).concat(toks(prevQ, 0.5)), SYN = { "수율": "yield", "셀프라이프": "shelf", "유통기한": "shelf", "소비기한": "shelf", "셸프라이프": "shelf" }; // 레시피북은 Yield·Shelf Life 영어
+  const ASP = { "수율": 1, "셀프라이프": 1, "유통기한": 1, "소비기한": 1, "셸프라이프": 1, "yield": 1, "shelf": 1, "정량": 1, "온도": 1, "만드는법": 1, "만드는": 1, "방법": 1, "기준": 1, "시간": 1, "보관": 1, "프렙": 1, "프랩": 1 }; // 무엇을 묻는지(수율·온도…)는 어느 품목인지보다 가볍게
+  const T = T0.concat(T0.filter(([t]) => SYN[t]).map(([t, w]) => [SYN[t], w])).map(([t, w]) => [t, ASP[t] ? w * 0.35 : w]);
   if (!T.length) return "";
   const bi = (x) => { const o = []; for (let i = 0; i + 1 < x.length; i++) o.push(x.slice(i, i + 2)); return o; };
+  // 12/10 자료가 1,000조각을 넘어(매뉴얼·시험 정리) 흔한 낱말(라인·소스 등)이 드문 낱말(부라타 등)을 덮지 않게: 낱말마다 들어 있는 조각 수로 무게(idf), 제목에 있으면 더 줌
+  const N = chunks.length, ks = chunks.map((c) => String(c.k || "")), ts = chunks.map((c) => String(c.t || "").toLowerCase().replace(/[^0-9a-z가-힣]/g, ""));
+  const idf = T.map(([t]) => { let df = 0; ks.forEach((k) => { if (k.indexOf(t) >= 0) df++; }); return Math.log(1 + N / (1 + df)) / Math.log(1 + N / 2); });
   const scored = [];
-  chunks.forEach((c) => {
-    const k = String(c.k || ""); let sc = 0;
-    T.forEach(([t, w]) => { if (k.indexOf(t) >= 0) sc += 3 * w; else { const b = bi(t), hit = b.filter((x) => k.indexOf(x) >= 0).length; if (b.length >= 2 && hit / b.length > 0.5) sc += w; } });
-    if (sc >= 1) scored.push([sc, c]);
+  chunks.forEach((c, i) => {
+    const k = ks[i]; let sc = 0;
+    T.forEach(([t, w], j) => { if (k.indexOf(t) >= 0) sc += 3 * w * idf[j] + (ts[i].indexOf(t) >= 0 ? 1.5 * w * idf[j] : 0); else { const b = bi(t), hit = b.filter((x) => k.indexOf(x) >= 0).length; if (b.length >= 2 && hit / b.length > 0.5) sc += w * idf[j]; } });
+    if (sc >= 0.6) scored.push([sc, c]);
   });
   scored.sort((a, b) => b[0] - a[0]);
   const out = []; let n = 0;
@@ -456,7 +461,7 @@ function chat_(b) {
   const prevQ = prev.filter((m) => m.r !== "a").slice(-1).map((m) => m.t).join(" ");
   const model = props.getProperty("CHAT_MODEL") || "claude-sonnet-5-5";
   let brief = ""; briefK_ = {}; try { brief = storeBrief_(); } catch (err) { console.error(err); brief = "(시트 자료를 읽지 못함)"; }
-  let kb = ""; try { const core = String(briefK_["kb.core"] || ""), pick = kbPick_(text, prevQ, briefK_["kb.chunks"], 10000); kb = (core ? "\n\n[쿠리 학습 자료 · 핵심 규칙 (KM)]\n" + core : "") + (pick ? "\n\n[쿠리 학습 자료 · 이 질문과 관련된 레시피·프랩·품목]\n" + pick : ""); } catch (err) { console.error(err); }
+  let kb = ""; try { const core = String(briefK_["kb.core"] || ""), pick = kbPick_(text, prevQ, briefK_["kb.chunks"], 12000); kb = (core ? "\n\n[쿠리 학습 자료 · 핵심 규칙 (KM)]\n" + core : "") + (pick ? "\n\n[쿠리 학습 자료 · 이 질문과 관련된 레시피·프랩·품목·매뉴얼·POS·시험 정리 조각]\n" + pick : ""); } catch (err) { console.error(err); }
   const body = { model: model, max_tokens: 8000, system: CHAT_SYSTEM + kb + "\n\n[매장 자료 · 시트, GW 에이전트가 MIS에서 모은 것]\n" + brief + "\n\n[앱 자료 · 이 질문을 보낸 폰 화면 기준]\n" + (ctx || "(자료 없음)"), messages: msgs,
     output_config: { effort: props.getProperty("CHAT_EFFORT") || "low" }, fallbacks: "default" };
   if (/sonnet-5-5/.test(model)) body.thinking = { type: "between_tools" }; // Sonnet 5.5: 생각 단계 끔(빠르게). 다른 모델은 기본(adaptive)
@@ -475,7 +480,7 @@ function chat_(b) {
   if (d.stop_reason === "refusal") return { ok: false, error: "이 질문에는 답할 수 없다고 해요 · 다르게 물어봐 주세요" };
   const reply = (d.content || []).filter((c) => c && c.type === "text").map((c) => c.text).join("").trim();
   if (!reply) return { ok: false, error: "답이 비어 있어요 · 다시 물어봐 주세요" };
-  if (b.dry) return { ok: true, data: { reply: reply, model: d.model || model, usage: d.usage || null, kb: kb.length }, used: used + 1, max: max }; // 시험용: 대화에 안 남김
+  if (b.dry) return { ok: true, data: { reply: reply, model: d.model || model, usage: d.usage || null, kb: kb.length, kbn: Array.isArray(briefK_["kb.chunks"]) ? briefK_["kb.chunks"].length : 0, kbc: String(briefK_["kb.core"] || "").length }, used: used + 1, max: max }; // 시험용: 대화에 안 남김
   // 저장: 쓰기 잠금 안에서 그때 시트 값에 덧붙임 (다른 폰이 그 사이 물어도 안 지움)
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
