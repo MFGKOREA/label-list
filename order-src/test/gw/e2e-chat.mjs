@@ -41,7 +41,7 @@ pg.on("pageerror", (e) => errs.push(e.message));
 pg.on("dialog", (d) => d.accept());
 await pg.goto("https://app.test/order.html");
 await pg.waitForSelector("#memoAsk", { timeout: 20000 });
-ok(/클로드에게 물어보기/.test(await pg.textContent("#memoAsk")), "메모 카드에 [클로드에게 물어보기]");
+ok(/오더에게 물어보기/.test(await pg.textContent("#memoAsk")), "메모 카드에 [오더에게 물어보기]");
 if (SHOT) await (await pg.$("#memoCard")).screenshot({ path: SHOT + "/memo-card.png" });
 await pg.click("#memoAsk"); await sleep(400);
 const st = await pg.evaluate(() => { const d = document.getElementById("chatDlg"), r = d.getBoundingClientRect(); return { open: d.open, on: d.classList.contains("on"), x: Math.round(r.left), w: Math.round(r.width), sug: document.querySelectorAll(".chat-sug button").length, sw: document.documentElement.scrollWidth }; });

@@ -28,7 +28,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-10b"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -303,7 +303,7 @@ function doPost(e) {
 // 바꿀 수 있는 속성: CHAT_MODEL(기본 claude-opus-5-5) · CHAT_EFFORT(기본 low) · CHAT_MAX
 const CHAT_KEEP = 60, CHAT_HIST = 16;
 const CHAT_SYSTEM = [
-  "당신은 MG 수원점 발주·프랩 앱 안에 있는 클로드입니다. 점장 KM(신우 님)과 직원이 발주·재고·프랩·입고를 물어봅니다.",
+  "당신의 이름은 '오더'입니다. MG 수원점 발주·프랩 앱 안에 있는 도우미이고, Anthropic의 Claude 모델로 움직입니다. 점장 KM(신우 님)과 직원이 발주·재고·프랩·입고를 물어봅니다.",
   "- 한국어로 짧게, 결론 먼저. 휴대폰 채팅창이라 표(|)·제목(#)은 쓰지 말고 '- ' 목록과 **굵게**만 씁니다. 긴 설명은 피합니다.",
   "- 숫자는 아래 [앱 자료]에 있는 것만 쓰고, 어디서 나온 숫자인지(재고·추천·발주·메모) 밝힙니다. 자료에 없으면 '모름'이라고 하고 어디서 확인할지 알려 줍니다.",
   "- 당신은 읽고 답만 합니다. 시트에 쓰기·MIS 전송·배포·설정 변경은 못 합니다. 그런 일은 앱에서 직접 하거나, 앱 고치기는 개발 담당 클로드(Claude 앱 대화)에 말해 달라고 안내합니다.",
@@ -312,7 +312,7 @@ const CHAT_SYSTEM = [
 ].join("\n");
 function chat_(b) {
   const props = PropertiesService.getScriptProperties(), key = props.getProperty("CLAUDE_KEY") || "";
-  if (!key) return { ok: false, need: "key", error: "클로드 키가 아직 없어요 · KM님이 Apps Script 프로젝트 설정 → 스크립트 속성에 CLAUDE_KEY를 넣으면 켜져요" };
+  if (!key) return { ok: false, need: "key", error: "오더 키(Claude API)가 아직 없어요 · KM님이 Apps Script 프로젝트 설정 → 스크립트 속성에 CLAUDE_KEY를 넣으면 켜져요" };
   const text = String(b.text || "").trim().slice(0, 2000), ctx = String(b.ctx || "").slice(0, 16000);
   if (!text) return { ok: false, error: "물어볼 내용을 적어 주세요" };
   const max = Number(props.getProperty("CHAT_MAX")) || 80, day = today_();
@@ -322,7 +322,7 @@ function chat_(b) {
     used = props.getProperty("CHAT_DAY") === day ? Number(props.getProperty("CHAT_N")) || 0 : 0;
     if (used < max) { props.setProperty("CHAT_DAY", day); props.setProperty("CHAT_N", String(used + 1)); }
   } finally { lk.releaseLock(); }
-  if (used >= max) return { ok: false, error: "오늘 클로드 질문 " + max + "번을 다 썼어요 · 내일 다시" };
+  if (used >= max) return { ok: false, error: "오늘 오더 질문 " + max + "번을 다 썼어요 · 내일 다시" };
   // 지난 대화(최근 CHAT_HIST개) + 이번 질문. 역할이 번갈아 오게 같은 역할은 합침, 첫 줄은 user
   const prev = ((readKeys_(["boardChat"]).boardChat || {}).msgs || []).slice(-CHAT_HIST);
   const msgs = [];
@@ -340,12 +340,12 @@ function chat_(b) {
   try {
     res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", { method: "post", contentType: "application/json", muteHttpExceptions: true,
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01" }, payload: JSON.stringify(body) });
-  } catch (err) { console.error(err); return { ok: false, error: "클로드에 연결하지 못했어요 · 잠시 뒤 다시" }; }
+  } catch (err) { console.error(err); return { ok: false, error: "오더에 연결하지 못했어요 · 잠시 뒤 다시" }; }
   const code = res.getResponseCode();
   let d = {}; try { d = JSON.parse(res.getContentText() || "{}"); } catch (err) { /* */ }
   if (code !== 200) {
     console.error("chat " + code + " " + res.getContentText().slice(0, 500));
-    const why = code === 401 ? "키가 맞지 않아요(CLAUDE_KEY 확인)" : code === 429 ? "요청이 많아요 · 1분 뒤 다시" : code === 529 || code >= 500 ? "클로드 서버가 바빠요 · 잠시 뒤 다시" : code === 400 && /credit|balance/i.test(JSON.stringify(d)) ? "API 크레딧이 부족해요(KM 확인)" : "요청 오류 " + code;
+    const why = code === 401 ? "키가 맞지 않아요(CLAUDE_KEY 확인)" : code === 429 ? "요청이 많아요 · 1분 뒤 다시" : code === 529 || code >= 500 ? "Claude 서버가 바빠요 · 잠시 뒤 다시" : code === 400 && /credit|balance/i.test(JSON.stringify(d)) ? "API 크레딧이 부족해요(KM 확인)" : "요청 오류 " + code;
     return { ok: false, error: why };
   }
   if (d.stop_reason === "refusal") return { ok: false, error: "이 질문에는 답할 수 없다고 해요 · 다르게 물어봐 주세요" };
