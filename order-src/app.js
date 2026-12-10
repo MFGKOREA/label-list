@@ -2713,7 +2713,7 @@
     const html = `<div class="memo-h"><b>메모</b>${txt && atS ? `<span class="memo-at">${atS}</span>` : ""}<button type="button" class="memo-ed" id="memoEdit">${txt ? "고치기" : "+ 메모"}</button></div>`
       + notes.map((n) => `<div class="memo-n ${n.k}"><span class="memo-dot" aria-hidden="true"></span><div><b>${esc(n.t)}</b>${n.s ? `<span>${esc(n.s)}</span>` : ""}</div></div>`).join("")
       + (txt ? `<p class="memo-t">${esc(txt)}</p>` : notes.length ? "" : `<p class="memo-ph">공지·전달할 것을 적어 두면 모든 폰에 보여요</p>`)
-      + `<button type="button" class="memo-ask" id="memoAsk"><i aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg></i><span><b>오더에게 물어보기</b><small>${esc(chatLast() || "발주·재고·휴무 무엇이든")}</small></span><em aria-hidden="true">›</em></button>`;
+      + `<button type="button" class="memo-ask" id="memoAsk"><img class="oder-av" src="icons/oder-96.webp" alt="" width="36" height="36" decoding="async"><span><b>오더에게 물어보기</b><small>${esc(chatLast() || "발주·재고·휴무 무엇이든")}</small></span><em aria-hidden="true">›</em></button>`;
     renderChat();
     if (el.dataset.h === html) return;
     el.dataset.h = html; el.innerHTML = html;
@@ -2772,17 +2772,18 @@
     } catch (e) { L.push("(앱 자료를 다 못 모음)"); }
     return L.join("\n").slice(0, 24000);
   }
+  const CHAT_AV = '<img class="oder-av" src="icons/oder-96.webp" alt="" width="28" height="28" decoding="async">'; /* 12/10 KM이 보낸 오더 캐릭터(초록 배경을 지운 것) */
   function renderChat() {
     const dlg = $("chatDlg"), list = $("chatList"); if (!dlg || !dlg.open || !list) return;
     const ms = chatMsgs(), sig = JSON.stringify([ms.length, ms.length ? ms[ms.length - 1].at : 0, chatBusy, chatErr, chatPendT]);
     $("chatGo").disabled = chatBusy; $("chatNew").hidden = !ms.length || chatBusy;
     if (sig === chatSig) return; chatSig = sig;
     let html = "", lastT = 0;
-    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += `<div class="chat-m ${m.r === "a" ? "a" : "u"}">${m.r === "a" ? chatFmt(m.t) : esc(m.t)}</div>`; });
+    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${CHAT_AV}<div class="chat-m a">${chatFmt(m.t)}</div></div>` : `<div class="chat-m u">${esc(m.t)}</div>`; });
     if (chatPendT) html += `<div class="chat-m u">${esc(chatPendT)}</div>`;
-    if (chatBusy) html += `<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div>`;
+    if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
-    if (!html) html = `<div class="chat-empty">오늘 발주 칸·메모·입고 날을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
+    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 오더예요</b>오늘 발주 칸·메모·입고 날을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
     list.innerHTML = html;
     list.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => chatSend(b.dataset.q)));
     list.scrollTop = list.scrollHeight;

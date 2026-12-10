@@ -2092,9 +2092,8 @@ button.bm-row:active { background: var(--fill); }
 .memo-in { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; line-height: 1.45; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--fg); resize: vertical; }
 .memo-act { display: flex; justify-content: flex-end; gap: 8px; }
 /* 12/10 KM "메모카드를 사이드채팅으로 · 클로드 직통": 카드 아래 [클로드에게 물어보기] → 오른쪽에서 열리는 채팅창 */
-.memo-ask { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; border: 0; background: var(--fill); color: var(--fg); font: inherit; text-align: left; border-radius: 12px; padding: 8px 12px 8px 8px; min-height: 44px; touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: background-color .15s ease-out, transform .1s ease-out; }
+.memo-ask { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; border: 0; background: var(--fill); color: var(--fg); font: inherit; text-align: left; border-radius: 12px; padding: 8px 12px 8px 8px; min-height: 44px; touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: background-color .15s ease-out, transform .1s ease-out; }
 .memo-ask:active { transform: scale(.98); }
-.memo-ask i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #d97757; color: #fff; font-style: normal; }
 .memo-ask b { display: block; font-size: 14px; font-weight: 700; }
 .memo-ask small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .memo-ask em { font-style: normal; color: var(--muted); font-size: 18px; }
@@ -2129,3 +2128,17 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 .chat-go { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--fg); color: var(--bg); touch-action: manipulation; transition: opacity .15s ease-out, transform .1s ease-out; }
 .chat-go:active { transform: scale(.94); }
 .chat-go:disabled { opacity: .35; }
+
+/* 12/10 오더 캐릭터 (KM 그림, 배경 투명 webp) */
+.oder-av { display: block; flex: none; width: 28px; height: 28px; object-fit: contain; -webkit-user-drag: none; user-select: none; }
+.memo-ask .oder-av { width: 36px; height: 36px; margin: -2px 0; }
+.chat-h .oder-av.hd { width: 36px; height: 36px; }
+.chat-row { display: flex; align-items: flex-end; gap: 6px; align-self: flex-start; max-width: 92%; }
+.chat-row .chat-m.a { max-width: none; min-width: 0; }
+.chat-row .oder-av { margin-bottom: 2px; }
+.chat-row.busy .oder-av { animation: oderBob 1.1s ease-in-out infinite; }
+@keyframes oderBob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-3px) rotate(-6deg); } }
+.oder-hero { display: block; width: 112px; height: 112px; margin: 0 auto 10px; object-fit: contain; animation: oderIn .5s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes oderIn { from { opacity: 0; transform: translateY(8px) scale(.92); } to { opacity: 1; transform: none; } }
+.chat-empty b { display: block; color: var(--fg); font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+@media (prefers-reduced-motion: reduce) { .chat-row.busy .oder-av, .oder-hero { animation: none; } }

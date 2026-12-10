@@ -13,6 +13,11 @@ _m = json.load(open(os.path.join(_d, "map.json"), encoding="utf-8"))
 _m = {k: v for k, v in _m.items() if os.path.exists(os.path.join(_d, v + ".webp"))}
 s = s.replace("/*RECIPE_IMG_MAP*/null", json.dumps(_m, ensure_ascii=False, separators=(",", ":")))
 print("레시피 사진", len(set(_m.values())), "장")
+# 12/10 오더 캐릭터 그림(KM): 파일 주소 대신 페이지 안에 넣음 — 인터넷이 끊기거나 시험 서버에서도 보임 (작은 webp 두 장, 약 22KB)
+import base64
+for _n in ("oder-96", "oder-224"):
+    _u = "data:image/webp;base64," + base64.b64encode(open(os.path.join(here, "..", "icons", _n + ".webp"), "rb").read()).decode()
+    s, body = s.replace("icons/" + _n + ".webp", _u), body.replace("icons/" + _n + ".webp", _u)
 html = open(out, encoding="utf-8").read()
 a = html.index("<style>") + 8; b = html.index("</style>")
 html = html[:a] + css + "\n" + html[b:]
