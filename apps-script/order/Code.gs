@@ -28,7 +28,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10m"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-10n"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -407,7 +407,7 @@ function plBrief_(p, L, man, md) {
   L.push("[손익 · PL 보드 " + (p.month || "") + " · " + String(p.at || "").slice(0, 10) + " 계산] " + (p.day ? p.day + "일까지 누적 Total Sales " + man(p.mtdTS) + " · " : "") + "예상 Total Sales " + man(p.S) + " · 예상 영업이익 " + man(p.op) + " · 예상 EBITDA " + man(p.ebitda)
     + " · 손익분기 Total Sales " + man(p.bep) + " · " + (p.prob || "") + " · 영업이익 " + (p.range || "") + " · 예상 인건비 " + man(p.labor) + " (Total Sales의 " + pc(p.laborPct) + ")" + (p.goalTS ? " · 목표(영업이익 " + man(p.goalOp) + ") Total Sales " + man(p.goalTS) : ""));
   const rows = (p.days || []).map((x) => md(ymd(x.d)) + " 목표 " + man(x.plan) + " 인건비 " + pc(x.planLaborPct) + " / " + (x.kind || "예상") + " " + man(x.kind === "실적" ? x.act : x.exp) + (x.expLaborPct != null ? " 인건비 " + pc(x.expLaborPct) : ""));
-  if (rows.length) L.push("[PL 일별 목표 · Total Sales] " + rows.join(" · "));
+  if (rows.length) L.push("[PL 일별 목표 · Total Sales] (날짜별 인건비 %는 월 인건비를 매일 같은 몫 65% + 그날 Total Sales 비례 35%로 나눈 배분값 — 날짜별 인건비 실적은 PL 보드에 없음. '실적'은 Total Sales만 실적) " + rows.join(" · "));
 }
 //  HR: 질문 때 HR 보드 /api/kuri 를 읽음(읽기 전용 열쇠 HR_BOARD_TOKEN = HR 보드의 PL_API_TOKEN, KM만 넣음). 10분 캐시
 function hrBrief_(L, man, md) {
