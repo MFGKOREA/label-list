@@ -12,6 +12,7 @@ let r = g.post({ action: "chat", text: "오늘 매출 어때?", src: "pickle" })
 let b = calls.at(-1);
 ok(r.ok && r.data.reply === "결론: 테스트 답", "피클 질문 → 답(reply)을 바로 돌려줌", JSON.stringify(r).slice(0, 200));
 ok(String(b.system).includes("[피클에게서 온 질문]") && /결론: …/.test(String(b.system)) && /고객 이름·연락처는 쓰지 않고/.test(String(b.system)), "피클 질문엔 답 모양(결론·근거·확인 필요)·고객 정보 금지를 system에");
+{ const um = b.messages.at(-1); const ut = typeof um.content === "string" ? um.content : JSON.stringify(um.content); ok(um.role === "user" && ut.startsWith("오늘 매출 어때?") && /첫 줄 '결론: …'/.test(ut), "피클 질문 바로 뒤에도 답 모양 지시(시스템 지시만으론 평소 모양으로 답함)", ut.slice(0, 200)); }
 ok(!(b.tools || []).some((t) => t.name === "pickle_send"), "피클이 물을 땐 pickle_send 도구 없음(답이 곧 피클에게 감)");
 let chat = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs;
 ok(chat.length === 2 && chat[0].src === "pickle" && chat[0].t === "오늘 매출 어때?" && chat[1].r === "a" && !chat[1].src, "앱 쿠리 창에도 남음 · 질문에 src pickle(KM: 같이 남김)");

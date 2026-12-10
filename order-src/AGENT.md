@@ -1004,3 +1004,4 @@ KM에게 먼저 묻는다:
   같은 내용이 자료마다 다르면 11/27 정규 레시피 → 쿠리 매뉴얼 지식 → 그 밖(kb.core 규칙). 시트가 공개 주소라 `?keys=kb.*` 는 이제 안 줌(채팅 서버 안에서만), 올린 뒤 확인은 dry 채팅의 kbn(조각 수)·kbc(핵심 글 길이). BUILD 2026-12-10n(PL 날짜별 인건비 %는 배분값이라고 쿠리에게 밝힘). 시험 chat.mjs 44개 · chatkb.mjs 24개.
 - 12/10 KM "피클 클로드 API 연결"(고른 것: 서로 양방향 · 피클 대화도 앱 쿠리 창에 같이 남김). 피클 → 쿠리: `POST {action:"chat", text, src:"pickle"}` → `data.reply`(system에 피클용 답 모양 결론·근거·확인 필요, 고객 정보 금지 · pickle_send 도구 없음) · 대화엔 질문에 `src:"pickle"`(앱 말풍선 초록 '피클').
   쿠리 → 피클: 앱 질문에는 `pickle_send` 도구(“피클한테 전해 줘”일 때만) → 시트 `pickleBox`({msgs:[{id, at, from, kind, text, q, done}]}, 50개) · 쿠리 답에 `pk`(말풍선 '피클에게 보냄') · dry 는 안 보냄. 피클은 `POST {action:"pickle", op:"list"|"ack", ids}`. 피클 안내 `docs/aside/pickle-kuri.md`. BUILD 2026-12-10p. 시험 `test/gas/pickle.mjs` 12개 · chatkb 도구 이름 바뀜 · e2e-chat 피클 말풍선.
+- 12/10 BUILD q: 피클 질문은 시스템 지시만으론 평소 쿠리 모양(굵은 결론+목록)으로 답했다(실서버 dry 2번) → 질문 바로 뒤에 `PICKLE_ASK`(결론/근거/확인 필요 이름표)를 API로만 붙임. 앱 쿠리 창에 저장되는 글에는 안 넣음.
