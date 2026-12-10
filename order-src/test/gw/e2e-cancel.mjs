@@ -120,7 +120,8 @@ await sleep(3000);
   ok(hit && store.misPush.status === "error" && /^⏹/.test(store.misPush.text || "") && !late.length, `③ 엇갈린 취소 → error "⏹" 그대로 (PC가 done으로 덮지 않음 · 상태 ${store.misPush.status})`, JSON.stringify(store.misPush).slice(0, 300));
   ok(!fc["900001"] && !fc["900002"] && !fc["900005"], `③ MIS에 새로 넣은 발주 없음`, JSON.stringify(sv)); }
 const keys = [...new Set(writes.map((w) => w.key))];
-ok(keys.every((k) => ["misAgent", "misPush", "misKnown", "input." + T].includes(k)), `시트에 쓴 칸은 misAgent · misPush · misKnown · 오늘 입력뿐 (${keys.join(", ")})`);
+/* salesPush·salesDiag: 밤(마감 수집 시각)에 돌리면 확장이 스스로 매출을 가져오며 쓰는 칸 — 취소와 무관 */
+ok(keys.every((k) => ["misAgent", "misPush", "misKnown", "salesPush", "salesDiag", "input." + T].includes(k)), `시트에 쓴 칸은 misAgent · misPush · misKnown · (마감 수집) · 오늘 입력뿐 (${keys.join(", ")})`);
 const st = ((await getSt(["logs"])) || {}).logs || [];
 if (V || fails) console.log("확장 기록:\n   " + st.slice(-14).map((l) => (typeof l === "string" ? l : JSON.stringify(l))).join("\n   "));
 await ctx.close(); srv.close();

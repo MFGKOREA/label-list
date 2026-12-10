@@ -103,7 +103,8 @@ ok(sawMode && steps.size >= 2, `확장이 진행 단계를 시트에 남김 (${s
 const progs = writes.filter((w) => w.key === "misPush" && w.patch && w.patch.prog).map((w) => w.patch.prog); // 11/17 KM "로딩바 위에 어떤 상황인지"
 ok(progs.some((x) => /화면 띄움/.test(x)) && progs.some((x) => /넣는 중/.test(x)) && progs.some((x) => /저장 중/.test(x)) && progs.some((x) => /저장됨 · 전체 3\/3개/.test(x)) && !("prog" in (writes.filter((w) => w.key === "misPush").pop().patch || {})), `폰에 보일 단계 글: ${progs.join(" → ")}`);
 const keys = [...new Set(writes.map((w) => w.key))];
-ok(keys.every((k) => ["misAgent", "misPush", "misKnown", "input." + T].includes(k)), `시트에 쓴 칸은 misAgent · misPush · misKnown(맞춰진 MIS 값) · 오늘 입력(MIS를 따라온 발주칸)뿐 (${keys.join(", ")})`);
+/* salesPush·salesDiag: 밤(마감 수집 시각)에 돌리면 확장이 스스로 매출을 가져오며 쓰는 칸 — 발주 전송과 무관 */
+ok(keys.every((k) => ["misAgent", "misPush", "misKnown", "salesPush", "salesDiag", "input." + T].includes(k)), `시트에 쓴 칸은 misAgent · misPush · misKnown(맞춰진 MIS 값) · 오늘 입력(MIS를 따라온 발주칸)뿐 (${keys.join(", ")})`);
 ok(hits.some((h) => h.startsWith("gw.madforgarlic.com")) && hits.some((h) => h.startsWith("mis.madforgarlic.com")) && hits.some((h) => h.startsWith("script.google.com")), "GW · MIS · 시트 요청이 모두 가짜 서버로 옴");
 let leftP = []; for (let i = 0; i < 10; i++) { leftP = ctx.pages().filter((p) => /madforgarlic/.test(p.url())); if (!leftP.length) break; await sleep(1000); }
 const left = leftP.length;
