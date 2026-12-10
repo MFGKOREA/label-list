@@ -2738,14 +2738,34 @@
       const m = db.boardMemo || {}; if (String(m.text || "").trim()) L.push("[메모 · 직접 적은 것]\n" + String(m.text).trim());
       const mp = db.misPush || {}; if (mp.date) L.push(`[GW 전송] ${mp.date} ${mp.status || ""}${mp.text ? " · " + String(mp.text).split("\n")[0] : ""}`);
       const byName = new Map([...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].map((r) => [r.name, r]));
-      const rows = Object.entries(todayInput()).filter(([, v]) => v && (num(v.r) > 0 || num(v.o) > 0)).map(([k, v]) => { const r = byName.get(k) || {}; return { v: r.vendor || "기타", t: `${k} · 재고 ${v.s === "" || v.s == null ? "-" : v.s} · 추천 ${v.r == null || v.r === "" ? "-" : v.r} · 발주 ${v.o === "" || v.o == null ? "0" : v.o}${r.unit || ""}` }; });
+      // 12/10 KM "아는게 없는데": 품목마다 이 앱이 계산한 숫자를 같이 (발주 카드와 같은 calc). 재고 = 오늘 센 값(안 셌으면 앱 추정) · 입고 예정 = 이미 시킨 것
+      const f1 = (x) => (x == null || !isFinite(x) ? "-" : String(Math.round(x * 10) / 10)), inp = todayInput(), M = model(), rows = [];
+      M.items.forEach((it) => {
+        const v = { s: "", o: "", ...(inp[it.key] || {}) }, mr = byName.get(it.key) || {}, ou = it.pk && it.pk.order ? it.pk.order : mr.unit || "", su = it.pk && it.pk.stock ? it.pk.stock : "";
+        let t = "";
+        try {
+          if (it.hidden) return;
+          if (plainNow(it)) { if (num(v.o) > 0) t = `${it.key} · 발주 ${v.o}${ou} (재고·발주만 하는 품목)`; }
+          else {
+            const win = orderWindowFor(it, TODAY), est = estFor(it, v), sv = est ? est.v : availOf(it, v);
+            if (!isFinite(sv) && !(num(v.o) > 0)) return;
+            const inc = incNow(it), r = isFinite(sv) ? calc(it, win, sv, inc) : null;
+            t = `${it.key}${su ? ` (${su})` : ""} · 재고 ${isFinite(sv) ? f1(sv) + (est ? "(앱 추정)" : "") : "-"}` + (inc > 0 ? ` · 입고 예정 ${f1(inc)}` : "")
+              + (r && !r.none ? ` · ${mmdd(win.deliv)} 입고 전까지 사용 ${f1(r.usePre ?? 0)} · 입고 뒤 ${mmdd(addDays(win.end, -1))}까지 사용 ${f1(r.usePost ?? r.use)} · 안전 ${f1(r.ssPost ?? r.ss)} · 추천 ${f1(r.orderQty)}${ou}` : v.r != null && v.r !== "" ? ` · 추천 ${v.r}${ou}` : "")
+              + ` · 넣은 발주 ${num(v.o) > 0 ? v.o + ou : "없음"}` + (win.canOrder === false ? " · 오늘 이 업체 발주일 아님" : "");
+          }
+        } catch (e) { t = `${it.key} · 재고 ${v.s || "-"} · 발주 ${v.o || "-"}`; }
+        if (t) rows.push({ v: mr.vendor || it.vendor || "기타", t });
+      });
+      const seen = new Set(M.items.map((it) => it.key)); // 계산 모델에 없는 품목(FOH 등)은 넣은 값만
+      Object.entries(inp).forEach(([k, v]) => { if (seen.has(k) || !v || !(num(v.r) > 0 || num(v.o) > 0)) return; const r = byName.get(k) || {}; rows.push({ v: r.vendor || "기타", t: `${k} · 재고 ${v.s === "" || v.s == null ? "-" : v.s} · 추천 ${v.r == null || v.r === "" ? "-" : v.r} · 발주 ${v.o === "" || v.o == null ? "0" : v.o}${r.unit || ""}` }); });
       if (rows.length) {
-        L.push(`[오늘 발주 칸 · 재고(오늘 센 값)·추천(넣을 때 앱 계산)·발주(넣은 값) · ${rows.length}개]`);
+        L.push(`[오늘 발주 화면 · 앱 계산 · ${rows.length}개 · 단위는 재고단위(괄호)와 발주단위]`);
         const by = new Map(); rows.forEach((r) => { if (!by.has(r.v)) by.set(r.v, []); by.get(r.v).push(r.t); });
         [...by].forEach(([v, ts]) => { L.push(`<${v}>`); ts.forEach((t) => L.push(t)); });
       } else L.push("[오늘 발주 칸] 아직 넣은 품목 없음");
     } catch (e) { L.push("(앱 자료를 다 못 모음)"); }
-    return L.join("\n").slice(0, 16000);
+    return L.join("\n").slice(0, 24000);
   }
   function renderChat() {
     const dlg = $("chatDlg"), list = $("chatList"); if (!dlg || !dlg.open || !list) return;
@@ -2755,7 +2775,7 @@
     let html = "", lastT = 0;
     ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += `<div class="chat-m ${m.r === "a" ? "a" : "u"}">${m.r === "a" ? chatFmt(m.t) : esc(m.t)}</div>`; });
     if (chatPendT) html += `<div class="chat-m u">${esc(chatPendT)}</div>`;
-    if (chatBusy) html += `<div class="chat-m a wait" aria-label="생각 중">생각 중 <i></i><i></i><i></i></div>`;
+    if (chatBusy) html += `<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
     if (!html) html = `<div class="chat-empty">오늘 발주 칸·메모·입고 날을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
     list.innerHTML = html;
@@ -2778,13 +2798,14 @@
     const t = String(q || "").trim(); if (!t || chatBusy) return;
     if (!API) { chatErr = "구글 시트 주소가 없어 오더를 부를 수 없어요 (설정 → 시트 주소)"; renderChat(); return; }
     chatBusy = true; chatErr = ""; chatPendT = t; $("chatIn").value = ""; chatGrow(); renderChat();
+    const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + "초"; }, 1000); /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
     try {
       const d = await apiCall({ action: "chat", text: t, ctx: chatCtx() });
       if (d && d.boardChat) { db.boardChat = d.boardChat; lsSave(); }
     } catch (e) {
       chatErr = String((e && e.message) || "답을 받지 못했어요").replace(/^HTTP \d+$/, "시트 서버에 연결하지 못했어요 · 잠시 뒤 다시");
       if (!$("chatIn").value) $("chatIn").value = t;
-    } finally { chatBusy = false; chatPendT = ""; chatSig = ""; renderChat(); renderMemo(); }
+    } finally { clearInterval(tick); chatBusy = false; chatPendT = ""; chatSig = ""; renderChat(); renderMemo(); }
   }
   const chatGrow = () => { const ta = $("chatIn"); if (!ta) return; ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight + 2) + "px"; };
   (function chatWire() {

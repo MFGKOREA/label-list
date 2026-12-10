@@ -16,13 +16,22 @@ r = g.post({ action: "chat", text: "미니양배추 몇 개 더 시켜?", ctx: "
 const c = calls[0];
 ok(r.ok && r.data.boardChat.msgs.length === 2 && r.data.boardChat.msgs[1].t.startsWith("답: 미니양배추"), "답을 받아 boardChat에 질문·답 저장", JSON.stringify(r).slice(0, 300));
 ok(c && c.u === "https://api.anthropic.com/v1/messages" && c.o.headers["x-api-key"] === "sk-test" && c.o.headers["anthropic-version"] === "2023-06-01" && c.o.headers["anthropic-beta"] === "server-side-fallback-2026-07-01", "요청 주소·헤더");
-ok(c.body.model === "claude-opus-5-5" && c.body.fallbacks === "default" && c.body.output_config.effort === "low" && !("thinking" in c.body) && !("temperature" in c.body), "모델·effort·fallbacks (thinking·temperature 안 보냄)");
+ok(c.body.model === "claude-sonnet-5-5" && c.body.fallbacks === "default" && c.body.output_config.effort === "low" && c.body.thinking && c.body.thinking.type === "between_tools" && Object.keys(c.body.thinking).length === 1 && !("temperature" in c.body), "빠른 모델(Sonnet 5.5) · 생각 단계 끔(between_tools만) · effort low · fallbacks");
+ok(c.body.system.includes("[매장 자료") && c.body.system.includes("[GW 에이전트]") && c.body.system.indexOf("[매장 자료") < c.body.system.indexOf("[앱 자료"), "시트 매장 자료 요약을 같이 보냄");
 ok(c.body.system.includes("미니양배추 재고 1") && c.body.messages.length === 1 && c.body.messages[0].role === "user", "앱 자료는 system에, 첫 메시지는 user");
 ok(g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length === 2, "시트에서 읽어도 대화 2줄");
 reply = (body) => ({ code: 200, json: { stop_reason: "end_turn", content: [{ type: "text", text: "두 번째 답" }] } });
 r = g.post({ action: "chat", text: "파프리카는?" });
 const m2 = calls[1].body.messages;
 ok(r.ok && m2.length === 3 && m2[0].role === "user" && m2[1].role === "assistant" && m2[2].content === "파프리카는?", "지난 대화를 이어서 보냄 (user·assistant·user)", JSON.stringify(m2).slice(0, 200));
+// CHAT_MODEL로 Opus를 고르면 thinking을 안 보냄(Opus 5.5는 between_tools 없음)
+g.props.CHAT_MODEL = "claude-opus-5-5"; g.post({ action: "chat", text: "opus?" });
+ok(calls.at(-1).body.model === "claude-opus-5-5" && !("thinking" in calls.at(-1).body), "CHAT_MODEL=Opus면 thinking 안 보냄");
+delete g.props.CHAT_MODEL;
+// dry: 대화에 안 남김
+const nBefore = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length;
+r = g.post({ action: "chat", text: "속도 시험", dry: 1 });
+ok(r.ok && r.data.reply === "두 번째 답" && g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length === nBefore, "dry: 답만 돌려주고 대화에 안 남김");
 // 오류들
 reply = () => ({ code: 401, json: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } });
 r = g.post({ action: "chat", text: "a" });
@@ -31,7 +40,7 @@ reply = () => ({ code: 529, json: { type: "error", error: { type: "overloaded_er
 ok(/바빠요/.test(g.post({ action: "chat", text: "a" }).error), "529 → 바쁨 안내");
 reply = () => ({ code: 200, json: { stop_reason: "refusal", content: [] } });
 ok(/답할 수 없/.test(g.post({ action: "chat", text: "a" }).error), "refusal → 안내, 저장 안 함");
-ok(g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length === 4, "실패한 질문은 대화에 안 남음");
+ok(g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length === 6, "실패한 질문은 대화에 안 남음");
 g.ctx.__fetch = () => { throw new Error("timeout"); };
 ok(/연결하지 못/.test(g.post({ action: "chat", text: "a" }).error), "연결 실패 → 안내");
 // 하루 한도
@@ -44,7 +53,7 @@ ok(!r.ok && /다 썼어요/.test(r.error), "하루 한도 넘으면 거절");
 g.props.CHAT_MAX = "1000";
 let last; g.ctx.__fetch = (u, o) => { last = JSON.parse(o.payload); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }) }; };
 g.post({ action: "chat", text: "가".repeat(5000), ctx: "나".repeat(40000) });
-ok(last.messages[last.messages.length - 1].content.endsWith("가".repeat(10)) && last.messages.at(-1).content.length <= 2000 + 20 && last.system.length < 16000 + 2000, "질문 2,000자 · 자료 16,000자로 자름");
+ok(last.messages[last.messages.length - 1].content.endsWith("가".repeat(10)) && last.messages.at(-1).content.length <= 2000 + 20 && last.system.length < 24000 + 18000, "질문 2,000자 · 앱 자료 24,000자로 자름");
 for (let i = 0; i < 35; i++) g.post({ action: "chat", text: "q" + i });
 const bc = g.get({ api: "1", keys: "boardChat" }).data.boardChat;
 ok(bc.msgs.length === 60 && bc.msgs.at(-1).t === "ok" && bc.msgs.at(-2).t === "q34", "대화는 최근 60줄만");
