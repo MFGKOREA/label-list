@@ -970,3 +970,10 @@ KM에게 먼저 묻는다:
 - 자동 줄: 업체 발주 없는 날(vendorCfg.off, 오늘~9일 뒤, 빨간 점 + note) · 품목 바뀜(master.order swap = 임시 대체 기간, from+mult = 바뀐 뒤 2주).
 - 자유 메모: [+ 메모]/[고치기] → 글 칸(600자) → 저장 = 시트 `boardMemo` {text, at} (모든 폰에 보임). 고치는 동안은 다시 그리지 않음.
 - 계기: 12/11 새싹농산 휴무를 앱 계산은 알았지만(12/5 vendorCfg) 화면에 안 보여 KM이 추천보다 적게 보냄(파프리카 23→13, 미니양배추 7→4).
+
+## 클로드 채팅 (12/10 KM "메모카드를 사이드채팅으로 · 클로드 챗 너랑 직통" → 고른 것 '앱 안 실시간 AI')
+- 메모 카드 아래 [클로드에게 물어보기] → 오른쪽에서 채팅창(`#chatDlg`, dialog). 보내면 시트 서버 `POST {action:"chat", text, ctx}` → `chat_()`가 Claude API(Messages) 호출 → 묻고 답한 것을 시트 `boardChat = { msgs:[{r:"u"|"a", t, at, m}], at }`에 남김(최근 60줄, 모든 폰 같은 대화). [새 대화] = msgs 비움.
+- ctx(앱 자료) = 이 폰의 오늘 날짜·입고 날·메모(자동·직접)·GW 전송 상태·오늘 발주 칸(재고·추천 r·발주 o, 업체별). 클로드는 읽고 답만(시트 쓰기·전송 없음). 앱 고치기는 이 대화(개발 담당)로.
+- 서버: API 호출은 쓰기 잠금 밖(저장 안 막음), 저장만 잠금 안. 키 = 스크립트 속성 `CLAUDE_KEY`(KM만 넣음, 저장소·채팅에 없음). 없으면 안내 글만. 하루 `CHAT_MAX`(기본 80)번, 질문 2,000자·자료 16,000자. `CHAT_MODEL`(기본 claude-opus-5-5) · `CHAT_EFFORT`(기본 low) · fallbacks "default". 실패한 질문은 대화에 안 남김.
+- 시험: `node order-src/test/gas/chat.mjs`(서버 19개, 가짜 API) · `node order-src/test/gw/e2e-chat.mjs [--shot 폴더]`(화면 15개).
+- 주소가 공개(APP_KEY 꺼짐)라 누구나 부를 수 있음 → 한도가 요금 상한. APP_KEY를 켜면 채팅도 가게 키가 있어야 함.

@@ -1,0 +1,84 @@
+// 클로드 채팅 화면 시험 (12/10 KM "메모카드를 사이드채팅으로 · 앱 안 실시간 AI"): 가짜 시트(Code.gs) + 가짜 Claude API + 앱 화면(390px)
+//  메모 카드 [클로드에게 물어보기] → 오른쪽 채팅창 · 보내면 "생각 중" → 답 · 시트 boardChat 저장 · 앱 자료(오늘 발주 칸·메모) 같이 감 · 키 없을 때 안내 · 닫기 · 새 대화
+// 사용: node order-src/test/gw/e2e-chat.mjs [--shot 폴더]
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { load } from "../gas/sim.mjs";
+const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" + m + "/index.mjs"));
+const { chromium } = await req("playwright");
+const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../..");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SHOT = process.argv.includes("--shot") ? process.argv[process.argv.indexOf("--shot") + 1] : "";
+const kst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString().slice(0, 10);
+const TODAY = kst();
+let fails = 0;
+const ok = (c, m, x) => { console.log((c ? "통과 " : "실패 ") + m + (c || x === undefined ? "" : " :: " + x)); if (!c) fails++; };
+const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined, args: ["--no-sandbox"] });
+
+const gas = load(REPO + "/apps-script/order/Code.gs"), posts = [], apiBodies = [];
+const post = (key, value) => gas.post({ action: "set", key, value });
+post("btnLock", { salt: "s", hash: "h" });
+post("master.order", { rows: [{ name: "부채살", code: "C1", vendor: "온세물류", unit: "PK" }, { name: "미니양배추", code: "C2", vendor: "새싹농산", unit: "PK" }] });
+post("vendorCfg", { "새싹농산": { off: [kst(1)], note: "구매팀 휴무 공지: 시장 휴무" } });
+post("input." + TODAY, { "부채살": { s: 2, o: 3, r: 3 }, "미니양배추": { s: 1, o: 4, r: 7 } });
+gas.props.CLAUDE_KEY = "sk-test";
+gas.ctx.__fetch = (u, o) => { const body = JSON.parse(o.payload); apiBodies.push(body); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ model: body.model, stop_reason: "end_turn", content: [{ type: "text", text: "**미니양배추** 3팩 더 필요해요\n- 추천 7 · 발주 4" }] }) }; };
+
+const ctx = await b.newContext({ timezoneId: "Asia/Seoul", viewport: { width: 390, height: 844 }, colorScheme: "light" });
+await ctx.route("https://script.google.com/**", async (r) => {
+  const q = r.request(), u = new URL(q.url());
+  if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.get(Object.fromEntries(u.searchParams))) });
+  let body = {}; try { body = JSON.parse(q.postData() || "{}"); } catch {}
+  posts.push(body);
+  if (body.action === "chat") await sleep(900); // 클로드가 생각하는 시간
+  return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.post(body)) });
+});
+await ctx.route("https://app.test/**", (r) => r.fulfill({ status: 404, body: "" }));
+await ctx.route("https://app.test/order.html", (r) => r.fulfill({ path: REPO + "/order.html", contentType: "text/html" }));
+const pg = await ctx.newPage(), errs = [];
+pg.on("pageerror", (e) => errs.push(e.message));
+pg.on("dialog", (d) => d.accept());
+await pg.goto("https://app.test/order.html");
+await pg.waitForSelector("#memoAsk", { timeout: 20000 });
+ok(/클로드에게 물어보기/.test(await pg.textContent("#memoAsk")), "메모 카드에 [클로드에게 물어보기]");
+if (SHOT) await (await pg.$("#memoCard")).screenshot({ path: SHOT + "/memo-card.png" });
+await pg.click("#memoAsk"); await sleep(400);
+const st = await pg.evaluate(() => { const d = document.getElementById("chatDlg"), r = d.getBoundingClientRect(); return { open: d.open, on: d.classList.contains("on"), x: Math.round(r.left), w: Math.round(r.width), sug: document.querySelectorAll(".chat-sug button").length, sw: document.documentElement.scrollWidth }; });
+ok(st.open && st.on && st.x === 0 && st.w === 390 && st.sug === 3, "채팅창이 열림 (폰 너비 꽉 · 예시 질문 3개)", JSON.stringify(st));
+if (SHOT) await pg.screenshot({ path: SHOT + "/chat-empty.png" });
+await pg.fill("#chatIn", "월요일까지 모자랄 품목?");
+await pg.click("#chatGo"); await sleep(250);
+ok(await pg.isVisible(".chat-m.wait") && (await pg.textContent(".chat-m.u")) === "월요일까지 모자랄 품목?" && await pg.isDisabled("#chatGo"), "보내면 내 말 + '생각 중' · 보내기 버튼 잠김");
+await pg.waitForSelector(".chat-m.a:not(.wait)", { timeout: 8000 });
+const ans = await pg.innerHTML(".chat-m.a:not(.wait)");
+ok(/<b>미니양배추<\/b> 3팩 더 필요해요/.test(ans) && !(await pg.isVisible(".chat-m.wait")), "답이 뜸 (**굵게** → 굵은 글씨)", ans);
+const cp = posts.find((p) => p.action === "chat") || {};
+ok(cp.text === "월요일까지 모자랄 품목?" && /미니양배추 · 재고 1 · 추천 7 · 발주 4PK/.test(cp.ctx) && /<새싹농산>/.test(cp.ctx) && /새싹농산 .* 발주 없음/.test(cp.ctx) && cp.ctx.includes(TODAY), "앱 자료(오늘 발주 칸·업체·휴무 메모·날짜)를 같이 보냄", (cp.ctx || "").slice(0, 400));
+ok(apiBodies.length === 1 && apiBodies[0].system.includes("미니양배추 · 재고 1"), "서버가 앱 자료를 클로드에게 넘김");
+const bc = gas.get({ api: "1", keys: "boardChat" }).data.boardChat;
+ok(bc && bc.msgs.length === 2 && bc.msgs[0].t === "월요일까지 모자랄 품목?", "시트 boardChat에 질문·답 저장");
+if (SHOT) await pg.screenshot({ path: SHOT + "/chat-answer.png" });
+await pg.click("#chatX"); await sleep(400);
+ok(!(await pg.evaluate(() => document.getElementById("chatDlg").open)), "[×]로 닫힘");
+ok(/미니양배추 3팩 더 필요해요/.test(await pg.textContent("#memoAsk small")), "메모 카드에 마지막 답 한 줄");
+// 키 없을 때
+delete gas.props.CLAUDE_KEY;
+await pg.click("#memoAsk"); await sleep(300);
+await pg.fill("#chatIn", "파프리카는?"); await pg.press("#chatIn", "Enter").catch(() => {}); await pg.click("#chatGo").catch(() => {});
+await pg.waitForSelector(".chat-m.err", { timeout: 8000 });
+ok(/CLAUDE_KEY/.test(await pg.textContent(".chat-m.err")) && (await pg.inputValue("#chatIn")) === "파프리카는?", "키 없으면 안내 · 적은 질문은 입력칸에 남김");
+ok(gas.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length === 2, "실패한 질문은 대화에 안 남음");
+await pg.keyboard.press("Escape"); await sleep(400);
+ok(!(await pg.evaluate(() => document.getElementById("chatDlg").open)), "Esc로 닫힘");
+// 다크 모드 · 새 대화
+await pg.emulateMedia({ colorScheme: "dark" });
+await pg.click("#memoAsk"); await sleep(400);
+if (SHOT) await pg.screenshot({ path: SHOT + "/chat-dark.png" });
+await pg.click("#chatNew"); await sleep(600);
+ok(gas.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length === 0 && await pg.isVisible(".chat-empty"), "[새 대화] → 모든 폰에서 대화 지움");
+ok(await pg.evaluate(() => document.documentElement.scrollWidth <= 390), "가로로 넘치지 않음");
+ok(!errs.length, "화면 오류 없음", errs.join(" | "));
+await b.close();
+console.log(fails ? `실패 ${fails}개` : "모두 통과");
+process.exitCode = fails ? 1 : 0;

@@ -18,6 +18,7 @@ export function load(path) {
     CacheService: { getScriptCache: () => ({ get: (k) => cache[k] ?? null, put: (k, v) => { if (String(v).length > 100000) throw new Error("big"); cache[k] = String(v); }, getAll: (ks) => { const o = {}; ks.forEach((k) => { if (k in cache) o[k] = cache[k]; }); stats.cacheHits++; return o; }, putAll: (o) => { Object.entries(o).forEach(([k, v]) => { if (String(v).length > 100000) throw new Error("big"); cache[k] = String(v); }); } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { createTextOutput: out, MimeType: { JSON: "json" } },
+    UrlFetchApp: { fetch: (u, o) => { if (!ctx.__fetch) throw new Error("no fetch"); return ctx.__fetch(u, o); } }, // 시험이 g.ctx.__fetch 로 가짜 응답을 줌
     HtmlService: {}, Utilities: { sleep() {}, formatDate: (d) => d.toISOString().slice(0, 10) }, Session: { getScriptTimeZone: () => "Asia/Seoul" },
     console, JSON, Date, Math, Object, String, Number, Array, Error, RegExp,
   };

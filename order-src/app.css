@@ -2091,3 +2091,40 @@ button.bm-row:active { background: var(--fill); }
 .memo-ph { margin: 0; font-size: 13px; color: var(--muted); }
 .memo-in { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; line-height: 1.45; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--fg); resize: vertical; }
 .memo-act { display: flex; justify-content: flex-end; gap: 8px; }
+/* 12/10 KM "메모카드를 사이드채팅으로 · 클로드 직통": 카드 아래 [클로드에게 물어보기] → 오른쪽에서 열리는 채팅창 */
+.memo-ask { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; border: 0; background: var(--fill); color: var(--fg); font: inherit; text-align: left; border-radius: 12px; padding: 8px 12px 8px 8px; min-height: 44px; touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: background-color .15s ease-out, transform .1s ease-out; }
+.memo-ask:active { transform: scale(.98); }
+.memo-ask i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #d97757; color: #fff; font-style: normal; }
+.memo-ask b { display: block; font-size: 14px; font-weight: 700; }
+.memo-ask small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.memo-ask em { font-style: normal; color: var(--muted); font-size: 18px; }
+dialog.chat { position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0; border: 0; width: min(440px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; background: var(--bg); color: var(--fg); display: none; grid-template-rows: auto minmax(0, 1fr) auto; box-shadow: -12px 0 40px rgba(0, 0, 0, .18); transform: translateX(100%); transition: transform .24s cubic-bezier(.22, 1, .36, 1); overscroll-behavior: contain; }
+dialog.chat[open] { display: grid; }
+dialog.chat.on { transform: translateX(0); }
+dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
+@media (prefers-reduced-motion: reduce) { dialog.chat { transition: none; } }
+.chat-h { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px 16px; background: var(--surface); box-shadow: 0 1px 0 var(--line); }
+.chat-ttl { flex: 1; min-width: 0; }
+.chat-ttl b { display: block; font-size: 16px; font-weight: 800; }
+.chat-ttl small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.chat-new { border: 0; background: var(--fill); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; border-radius: 999px; padding: 6px 12px; min-height: 36px; touch-action: manipulation; }
+.chat-x { border: 0; background: transparent; color: var(--fg); width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; touch-action: manipulation; }
+.chat-list { overflow-y: auto; overscroll-behavior: contain; padding: 14px 14px 8px; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
+.chat-m { max-width: 86%; padding: 9px 12px; border-radius: 16px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-m.u { align-self: flex-end; background: var(--fg); color: var(--bg); border-bottom-right-radius: 6px; }
+.chat-m.a { align-self: flex-start; background: var(--surface); box-shadow: var(--shadow); border-bottom-left-radius: 6px; }
+.chat-m.a b { font-weight: 800; }
+.chat-m.err { align-self: stretch; max-width: none; background: color-mix(in srgb, #e5484d 12%, transparent); color: var(--fg); font-size: 13px; }
+.chat-t { align-self: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-m.wait { color: var(--muted); }
+.chat-m.wait i { display: inline-block; width: 6px; height: 6px; margin: 0 2px; border-radius: 50%; background: currentColor; animation: chatDot 1s infinite ease-in-out; }
+.chat-m.wait i:nth-child(2) { animation-delay: .15s; } .chat-m.wait i:nth-child(3) { animation-delay: .3s; }
+@keyframes chatDot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+.chat-empty { margin: auto 8px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.chat-sug { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px; }
+.chat-sug button { border: 0; background: var(--surface); box-shadow: var(--shadow); color: var(--fg); font: inherit; font-size: 13px; border-radius: 999px; padding: 8px 12px; min-height: 36px; touch-action: manipulation; }
+.chat-f { display: flex; align-items: flex-end; gap: 8px; padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--surface); box-shadow: 0 -1px 0 var(--line); }
+.chat-in { flex: 1; min-width: 0; box-sizing: border-box; font: inherit; font-size: 16px; line-height: 1.4; border: 1px solid var(--line); border-radius: 20px; padding: 9px 14px; background: var(--bg); color: var(--fg); resize: none; max-height: 140px; }
+.chat-go { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; display: grid; place-items: center; background: var(--fg); color: var(--bg); touch-action: manipulation; transition: opacity .15s ease-out, transform .1s ease-out; }
+.chat-go:active { transform: scale(.94); }
+.chat-go:disabled { opacity: .35; }

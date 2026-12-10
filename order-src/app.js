@@ -165,7 +165,7 @@
   // 재고·발주·프랩 입력은 계산 모델을 통째로 다시 만들지 않고 채점만 다시 (입력할 때마다 느려지지 않게)
   function light(key) {
     if (/^soldout\./.test(key)) return; // 품절 기록(11/15)은 계산에 안 씀
-    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm)$/.test(key)) return; /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
+    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm|boardMemo|boardChat)$/.test(key)) { if (/^board/.test(key)) setTimeout(renderMemo, 0); return; } /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
     if (/^(prepOnhand\.|prepLog$)/.test(key)) { if (cache) cache.plan = null; return; }
     if (/^(inv\.|lineCheckCfg$|invCfg$|misKnown$)/.test(key)) return; // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
     if (/^(input\.|onhand$)/.test(key) && cache) { if (!cache.scoresStale) { cache.scoresStale = true; queueMicrotask(() => model()); } return; } /* 12/3 렉: 재고 한 칸 저장에 input·onhand 두 번 채점하던 것을 한 번으로 (다음 model() 때, 늦어도 이 일이 끝난 바로 뒤) */
@@ -2712,11 +2712,91 @@
     const at = m.at ? new Date(m.at) : null, atS = at ? `${at.getMonth() + 1}.${String(at.getDate()).padStart(2, "0")} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "";
     const html = `<div class="memo-h"><b>메모</b>${txt && atS ? `<span class="memo-at">${atS}</span>` : ""}<button type="button" class="memo-ed" id="memoEdit">${txt ? "고치기" : "+ 메모"}</button></div>`
       + notes.map((n) => `<div class="memo-n ${n.k}"><span class="memo-dot" aria-hidden="true"></span><div><b>${esc(n.t)}</b>${n.s ? `<span>${esc(n.s)}</span>` : ""}</div></div>`).join("")
-      + (txt ? `<p class="memo-t">${esc(txt)}</p>` : notes.length ? "" : `<p class="memo-ph">공지·전달할 것을 적어 두면 모든 폰에 보여요</p>`);
+      + (txt ? `<p class="memo-t">${esc(txt)}</p>` : notes.length ? "" : `<p class="memo-ph">공지·전달할 것을 적어 두면 모든 폰에 보여요</p>`)
+      + `<button type="button" class="memo-ask" id="memoAsk"><i aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg></i><span><b>클로드에게 물어보기</b><small>${esc(chatLast() || "발주·재고·휴무 무엇이든")}</small></span><em aria-hidden="true">›</em></button>`;
+    renderChat();
     if (el.dataset.h === html) return;
     el.dataset.h = html; el.innerHTML = html;
     $("memoEdit").onclick = memoEdit;
+    $("memoAsk").onclick = chatOpen;
   }
+  // ---- 클로드 채팅 (12/10 KM "메모카드를 사이드채팅으로 · 클로드 챗 너랑 직통" → 앱 안 실시간 AI 고름) ----
+  //  [클로드에게 물어보기] → 오른쪽에서 채팅창. 보내면 시트 서버(action "chat")가 Claude API를 부르고 묻고 답한 것을 boardChat에 남김(모든 폰에 같은 대화).
+  //  질문마다 이 폰의 오늘 발주 칸(재고·추천·발주)·메모·입고 날을 앱 자료로 같이 보냄. 클로드는 읽고 답만 함(시트 쓰기·전송 없음).
+  let chatBusy = false, chatErr = "", chatPendT = "", chatSig = "";
+  const chatMsgs = () => (((db.boardChat || {}).msgs) || []).filter((m) => m && m.t);
+  const chatLast = () => { const a = chatMsgs().filter((m) => m.r === "a").pop(); return a ? String(a.t).replace(/[*#>`|]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) : ""; };
+  const chatHm = (t) => { const d = new Date(t); return `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  // 답의 꾸밈: **굵게**만 살림 (나머지는 글자 그대로, 줄바꿈 유지)
+  const chatFmt = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^#{1,4}\s*/gm, "");
+  function chatCtx() {
+    const L = [], now = new Date();
+    try {
+      L.push(`오늘 ${TODAY}(${DOW[dow(TODAY)]}) · 지금 ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
+      try { const w = orderWindow(TODAY); L.push(`오늘 발주 → ${mmdd(w.deliv)}(${DOW[dow(w.deliv)]}) 입고 · ${w.covered.join("·")} 사용분 · 그 기간 예상 매출 ${won(w.gross)}원`); } catch (e) { /* */ }
+      const notes = memoNotes(); if (notes.length) { L.push("[메모 · 자동]"); notes.forEach((n) => L.push(`- ${n.t}${n.s ? ` (${n.s})` : ""}`)); }
+      const m = db.boardMemo || {}; if (String(m.text || "").trim()) L.push("[메모 · 직접 적은 것]\n" + String(m.text).trim());
+      const mp = db.misPush || {}; if (mp.date) L.push(`[GW 전송] ${mp.date} ${mp.status || ""}${mp.text ? " · " + String(mp.text).split("\n")[0] : ""}`);
+      const byName = new Map([...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].map((r) => [r.name, r]));
+      const rows = Object.entries(todayInput()).filter(([, v]) => v && (num(v.r) > 0 || num(v.o) > 0)).map(([k, v]) => { const r = byName.get(k) || {}; return { v: r.vendor || "기타", t: `${k} · 재고 ${v.s === "" || v.s == null ? "-" : v.s} · 추천 ${v.r == null || v.r === "" ? "-" : v.r} · 발주 ${v.o === "" || v.o == null ? "0" : v.o}${r.unit || ""}` }; });
+      if (rows.length) {
+        L.push(`[오늘 발주 칸 · 재고(오늘 센 값)·추천(넣을 때 앱 계산)·발주(넣은 값) · ${rows.length}개]`);
+        const by = new Map(); rows.forEach((r) => { if (!by.has(r.v)) by.set(r.v, []); by.get(r.v).push(r.t); });
+        [...by].forEach(([v, ts]) => { L.push(`<${v}>`); ts.forEach((t) => L.push(t)); });
+      } else L.push("[오늘 발주 칸] 아직 넣은 품목 없음");
+    } catch (e) { L.push("(앱 자료를 다 못 모음)"); }
+    return L.join("\n").slice(0, 16000);
+  }
+  function renderChat() {
+    const dlg = $("chatDlg"), list = $("chatList"); if (!dlg || !dlg.open || !list) return;
+    const ms = chatMsgs(), sig = JSON.stringify([ms.length, ms.length ? ms[ms.length - 1].at : 0, chatBusy, chatErr, chatPendT]);
+    $("chatGo").disabled = chatBusy; $("chatNew").hidden = !ms.length || chatBusy;
+    if (sig === chatSig) return; chatSig = sig;
+    let html = "", lastT = 0;
+    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += `<div class="chat-m ${m.r === "a" ? "a" : "u"}">${m.r === "a" ? chatFmt(m.t) : esc(m.t)}</div>`; });
+    if (chatPendT) html += `<div class="chat-m u">${esc(chatPendT)}</div>`;
+    if (chatBusy) html += `<div class="chat-m a wait" aria-label="생각 중">생각 중 <i></i><i></i><i></i></div>`;
+    if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
+    if (!html) html = `<div class="chat-empty">오늘 발주 칸·메모·입고 날을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
+    list.innerHTML = html;
+    list.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => chatSend(b.dataset.q)));
+    list.scrollTop = list.scrollHeight;
+  }
+  function chatOpen() {
+    const dlg = $("chatDlg"); if (!dlg || dlg.open) return;
+    chatSig = ""; dlg.showModal(); document.documentElement.style.overflow = "hidden";
+    requestAnimationFrame(() => dlg.classList.add("on"));
+    renderChat();
+  }
+  function chatClose() {
+    const dlg = $("chatDlg"); if (!dlg || !dlg.open) return;
+    dlg.classList.remove("on"); document.documentElement.style.overflow = "";
+    const done = () => { if (!dlg.classList.contains("on") && dlg.open) dlg.close(); };
+    matchMedia("(prefers-reduced-motion: reduce)").matches ? done() : setTimeout(done, 240);
+  }
+  async function chatSend(q) {
+    const t = String(q || "").trim(); if (!t || chatBusy) return;
+    if (!API) { chatErr = "구글 시트 주소가 없어 클로드를 부를 수 없어요 (설정 → 시트 주소)"; renderChat(); return; }
+    chatBusy = true; chatErr = ""; chatPendT = t; $("chatIn").value = ""; chatGrow(); renderChat();
+    try {
+      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx() });
+      if (d && d.boardChat) { db.boardChat = d.boardChat; lsSave(); }
+    } catch (e) {
+      chatErr = String((e && e.message) || "답을 받지 못했어요").replace(/^HTTP \d+$/, "시트 서버에 연결하지 못했어요 · 잠시 뒤 다시");
+      if (!$("chatIn").value) $("chatIn").value = t;
+    } finally { chatBusy = false; chatPendT = ""; chatSig = ""; renderChat(); renderMemo(); }
+  }
+  const chatGrow = () => { const ta = $("chatIn"); if (!ta) return; ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight + 2) + "px"; };
+  (function chatWire() {
+    const dlg = $("chatDlg"); if (!dlg) return;
+    $("chatX").onclick = chatClose;
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); chatClose(); });
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) { const r = dlg.getBoundingClientRect(); if (e.clientX < r.left) chatClose(); } });
+    $("chatF").onsubmit = (e) => { e.preventDefault(); chatSend($("chatIn").value); };
+    $("chatIn").addEventListener("input", chatGrow);
+    $("chatIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); chatSend($("chatIn").value); } });
+    $("chatNew").onclick = () => { if (confirm("대화를 지울까요? 모든 폰에서 지워져요")) { setKey("boardChat", { msgs: [], at: Date.now() }); chatErr = ""; chatSig = ""; renderChat(); renderMemo(); } };
+  })();
   function memoEdit() {
     const el = $("memoCard"), m = db.boardMemo || {};
     memoEditing = true; el.dataset.h = "";
@@ -6246,7 +6326,7 @@
   // 지금 보이는 화면을 새 데이터로 다시 그림 (입력 중인 칸이 있으면 그 화면은 건드리지 않음)
   function refreshVisible(soft) {
     // soft(10초 확인): 바뀐 키가 모두 가벼운 것(재고·발주 입력, 재고 기록, 학습 기록·PC 신호 등)이면 계산 전체를 다시 하지 않고 그 키만 반영
-    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$)/;
+    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$|boardMemo$|boardChat$)/;
     if (soft === true && Array.isArray(pullKeys) && pullKeys.every((k) => LIGHT.test(k))) { if (pullKeys.some((k) => /^(input\.|onhand$|prepOnhand\.|prepLog$)/.test(k))) { imDrop(true); markDirty(true); } pullKeys.forEach((k) => light(k)); } else invalidate();
     pullKeys = null;
     const typing = (id) => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $(id).contains(a); };
