@@ -3565,6 +3565,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       it.star = (c && c.star && (!c.starUntil || TODAY <= c.starUntil) && c.star) || ""; // 신메뉴 신규 품목: 이름 옆 작은 별 (itemCfg.star = "11월 신메뉴", starUntil = 별을 보일 마지막 날)
       /* 12/9: 임시 대체품 기간(swap.at 전)에는 줄의 mult(디벨라 36pk 단위)로 발주 묶음을 바꾸고 이름 옆에 tag, swap.at부터는 swap.mult(원래 20pk) */
       if (it.swap && it.swap.at) { const on = TODAY < it.swap.at, m = num(on ? it.mult : it.swap.mult); if (m > 0 && it.pk) it.pk = { ...it.pk, mult: m }; if (on && it.tag && !it.star) it.star = String(it.tag); it.disp = on && it.nameNow ? String(it.nameNow) : ""; } /* nameNow: 대체 기간 카드에 보일 이름(KM 12/9 "기존꺼 숨기고 변경된거 보이고") — 키·기록은 옛 이름 그대로 */
+      /* 12/10 구매팀 공지(미니부라타 10pk 단위 340000063 → 8pk 단위 340002235, 12/10 주문부터 · 되돌림 없음): swap 없이 from(바뀌는 첫 주문일)·mult·nameNow만 있으면 그날부터 계속 */
+      else if (num(it.mult) > 0 && (!it.from || TODAY >= it.from)) { if (it.pk) it.pk = { ...it.pk, mult: num(it.mult) }; it.disp = it.nameNow ? String(it.nameNow) : ""; }
       it.outStep = (c && c.outStep) || 0; // 꺼내 쓰는 단위 (버터라이스: 박스째 라인 리치인으로 → 재고가 40개씩 줄어듦)
       it.thaw = (c && c.thaw) || 0; // 냉동 품목 해동 일수: 입고 다음 날부터 쓸 수 있음 (고기·폭립·부라타·스프 등 24시간)
       it.recipeOnly = !!(c && c.recipeOnly); // 레시피에만 쓰는 품목 (파마산=라인, 설탕=프랩): 수불(A) 대신 레시피(B)로만 계산
