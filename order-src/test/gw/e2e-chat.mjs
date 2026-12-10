@@ -36,6 +36,8 @@ await ctx.route("https://script.google.com/**", async (r) => {
 });
 await ctx.route("https://app.test/**", (r) => r.fulfill({ status: 404, body: "" }));
 await ctx.route("https://app.test/order.html", (r) => r.fulfill({ path: REPO + "/order.html", contentType: "text/html" }));
+// 아이폰 키보드 흉내: visualViewport 를 바꿀 수 있는 가짜로 (__vvH 높이 · __vvT 위로 밀린 만큼)
+await ctx.addInitScript(() => { const v = new EventTarget(); Object.defineProperties(v, { height: { get: () => window.__vvH ?? innerHeight }, width: { get: () => innerWidth }, offsetTop: { get: () => window.__vvT ?? 0 }, offsetLeft: { get: () => 0 }, scale: { get: () => 1 } }); Object.defineProperty(window, "visualViewport", { value: v, configurable: true }); window.__kb = (h, t) => { window.__vvH = h; window.__vvT = t; v.dispatchEvent(new Event("resize")); }; });
 const pg = await ctx.newPage(), errs = [];
 pg.on("pageerror", (e) => errs.push(e.message));
 pg.on("dialog", (d) => d.accept());
@@ -77,6 +79,14 @@ await pg.click("#memoAsk"); await sleep(400);
 if (SHOT) await pg.screenshot({ path: SHOT + "/chat-dark.png" });
 await pg.click("#chatNew"); await sleep(600);
 ok(gas.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length === 0 && await pg.isVisible(".chat-empty"), "[새 대화] → 모든 폰에서 대화 지움");
+// 키보드 (12/10 KM 아이폰 "채팅 누르면 창이 짤린다")
+await pg.evaluate(() => window.__kb(844 - 336, 300)); await sleep(150);
+const kb = await pg.evaluate(() => { const d = document.getElementById("chatDlg").getBoundingClientRect(), h = document.querySelector(".chat-h").getBoundingClientRect(), f = document.getElementById("chatF").getBoundingClientRect(); return { top: Math.round(d.top), bot: Math.round(d.bottom), ht: Math.round(h.top), fb: Math.round(f.bottom), kb: document.getElementById("chatDlg").classList.contains("kb") }; });
+ok(kb.top === 300 && kb.bot === 808 && kb.ht === 300 && kb.fb === 808 && kb.kb, "키보드가 뜨면 창이 보이는 칸에 맞음 (머리 안 잘림 · 입력칸 바로 위가 키보드)", JSON.stringify(kb));
+if (SHOT) await pg.screenshot({ path: SHOT + "/chat-kb.png" });
+await pg.evaluate(() => window.__kb(844, 0)); await sleep(150);
+const kb2 = await pg.evaluate(() => { const d = document.getElementById("chatDlg").getBoundingClientRect(); return [Math.round(d.top), Math.round(d.height), document.getElementById("chatDlg").classList.contains("kb")]; });
+ok(kb2[0] === 0 && kb2[1] === 844 && !kb2[2], "키보드 내리면 다시 꽉 찬 창", JSON.stringify(kb2));
 // 사진 붙이기 (12/10 KM "사진첨부도 가능하게")
 gas.props.CLAUDE_KEY = "sk-test"; await pg.emulateMedia({ colorScheme: "light" });
 const png = await pg.evaluate(() => { const c = document.createElement("canvas"); c.width = 2400; c.height = 1200; const x = c.getContext("2d"); x.fillStyle = "#c33"; x.fillRect(0, 0, 2400, 1200); x.fillStyle = "#fff"; x.font = "200px sans-serif"; x.fillText("부라타 8", 200, 700); return c.toDataURL("image/png").split(",")[1]; });

@@ -27,7 +27,7 @@
   const mondayOf = (s) => addDays(s, -((dow(s) + 6) % 7));
 
   // ---------- 저장소: localStorage 캐시 + 구글 시트(Apps Script) ----------
-  const LS = "order-calc-db", LS_API = "order-calc-api";
+  const LS = "order-calc-db", LS_API = "order-calc-api", LS_START = "order-start-scope";
   let db = {};
   let scope = "boh"; // 발주 탭이 보이는 품목: boh = 발주 시트 품목 · foh = FOH 발주 탭 (11/19)
   const inScope = (it) => (scope === "foh") === !!(it && it.foh);
@@ -2603,12 +2603,16 @@
       if ($("v-main").hidden) go("main");
       $(k === "prep" ? "tabPrep" : "tabOrder").click();
       setScope(k === "foh" ? "foh" : "boh");
+      if (k !== "prep") try { localStorage.setItem(LS_START, k === "foh" ? "foh" : "boh"); } catch {} /* 12/10 KM: 이 폰이 마지막으로 고른 BOH·FOH로 다음에 켜짐 */
       window.scrollTo(0, 0); dockOn(k);
       if (was && was !== k) requestAnimationFrame(() => enterIn($(k === "prep" ? "pPrep" : "pOrder"))); /* 발주·FOH·프랩 사이를 옮기면 아래 목록만 차례로 */
       return;
     }
     go(k); dockOn(k);
   });
+  // 12/10 KM "FOH 탭 키는 사람들은 그냥 항상 FOH로 바로 켜지게 고정": 이 폰에서 마지막으로 [FOH 발주]를 눌렀으면 켤 때 FOH 발주로 시작
+  //  ([BOH 발주]를 누르면 다시 BOH로 시작. 프랩·인벤토리·설정은 바꾸지 않음). 폰마다 따로(localStorage), 시트엔 안 씀
+  try { if (localStorage.getItem(LS_START) === "foh") { scope = "foh"; $("fohWrap").hidden = false; $("mainTitle").textContent = "FOH 발주"; dockOn("foh"); } } catch {}
   // 타일·줄·뒤로가기 같은 다른 길로 화면이 바뀌어도 하단 메뉴 표시는 go()가 맞춤 (dockKeyOf)
 
   // ---------- 행간: 2줄 이상인 글만 150% (1줄은 auto) ----------
@@ -2819,16 +2823,29 @@
     list.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => chatSend(b.dataset.q)));
     list.scrollTop = list.scrollHeight;
   }
+  // 12/10 KM 아이폰 "채팅 누르면 창이 짤린다": 키보드가 뜨면 iOS는 보이는 칸(visualViewport)만 줄이고 화면을 위로 밀어
+  //  100dvh 채팅창 머리가 잘리고 입력칸 밑이 빔 → 열려 있는 동안 창을 보이는 칸 높이·위치에 맞춤
+  let chatKb = false;
+  const chatFit = () => {
+    const dlg = $("chatDlg"), vv = window.visualViewport; if (!dlg) return;
+    if (!dlg.open || !vv) { dlg.style.top = dlg.style.height = ""; dlg.classList.remove("kb"); chatKb = false; return; }
+    const kb = window.innerHeight - vv.height > 120;
+    dlg.style.height = Math.round(vv.height) + "px"; dlg.style.top = Math.round(vv.offsetTop) + "px";
+    dlg.classList.toggle("kb", kb);
+    if (kb && !chatKb) { const l = $("chatList"); if (l) l.scrollTop = l.scrollHeight; }
+    chatKb = kb;
+  };
+  if (window.visualViewport) { visualViewport.addEventListener("resize", chatFit); visualViewport.addEventListener("scroll", chatFit); }
   function chatOpen() {
     const dlg = $("chatDlg"); if (!dlg || dlg.open) return;
-    chatSig = ""; dlg.showModal(); document.documentElement.style.overflow = "hidden";
+    chatSig = ""; dlg.showModal(); document.documentElement.style.overflow = "hidden"; chatFit();
     requestAnimationFrame(() => dlg.classList.add("on"));
     renderChat();
   }
   function chatClose() {
     const dlg = $("chatDlg"); if (!dlg || !dlg.open) return;
     dlg.classList.remove("on"); document.documentElement.style.overflow = "";
-    const done = () => { if (!dlg.classList.contains("on") && dlg.open) dlg.close(); };
+    const done = () => { if (!dlg.classList.contains("on") && dlg.open) dlg.close(); chatFit(); };
     matchMedia("(prefers-reduced-motion: reduce)").matches ? done() : setTimeout(done, 240);
   }
   async function chatSend(q) {
