@@ -2719,12 +2719,12 @@
     const html = `<div class="memo-h"><b>메모</b>${txt && atS ? `<span class="memo-at">${atS}</span>` : ""}<button type="button" class="memo-ed" id="memoEdit">${txt ? "고치기" : "+ 메모"}</button></div>`
       + notes.map((n) => `<div class="memo-n ${n.k}"><span class="memo-dot" aria-hidden="true"></span><div><b>${esc(n.t)}</b>${n.s ? `<span>${esc(n.s)}</span>` : ""}</div></div>`).join("")
       + (txt ? `<p class="memo-t">${esc(txt)}</p>` : notes.length ? "" : `<p class="memo-ph">공지·전달할 것을 적어 두면 모든 폰에 보여요</p>`)
-      + `<button type="button" class="memo-ask" id="memoAsk"><img class="oder-av" src="icons/oder-96.webp" alt="" width="36" height="36" decoding="async"><span><b>쿠리에게 물어보기</b><small>${esc(chatLast() || "발주·재고·휴무 무엇이든")}</small></span><em aria-hidden="true">›</em></button>`;
+      + (scope === "foh" ? "" : `<button type="button" class="memo-ask" id="memoAsk"><img class="oder-av" src="icons/oder-96.webp" alt="" width="36" height="36" decoding="async"><span><b>쿠리에게 물어보기</b><small>${esc(chatLast() || "발주·재고·휴무 무엇이든")}</small></span><em aria-hidden="true">›</em></button>`); /* 12/10 KM "FOH는 쿠리 안보이게해": FOH 발주 화면엔 쿠리 버튼 없음 */
     renderChat();
     if (el.dataset.h === html) return;
     el.dataset.h = html; el.innerHTML = html;
     $("memoEdit").onclick = memoEdit;
-    $("memoAsk").onclick = chatOpen;
+    if ($("memoAsk")) $("memoAsk").onclick = chatOpen;
   }
   // ---- 쿠리 채팅 (12/10 KM 이름 "오더" → 같은 날 "쿠리" · 처음 요청 "메모카드를 사이드채팅으로 · 클로드 챗 너랑 직통" → 앱 안 실시간 AI 고름) ----
   //  [클로드에게 물어보기] → 오른쪽에서 채팅창. 보내면 시트 서버(action "chat")가 Claude API를 부르고 묻고 답한 것을 boardChat에 남김(모든 폰에 같은 대화).
