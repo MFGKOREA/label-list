@@ -88,7 +88,7 @@ g.post({ action: "chat", text: "부라타 샐러드 만드는 법" });
 ok(lastB.system.includes("부라타샐러드] 재료") && !lastB.system.includes("1,234원"), "부라타 질문 → 부라타 레시피 조각 (단가 조각은 안 감)");
 const all = g.get({ api: "1" }).data;
 ok(!("kb.core" in all) && !("kb.chunks" in all) && "boardChat" in all, "앱 전체 읽기에는 학습 자료(kb.*)가 안 나감");
-ok(!g.get({ api: "1", keys: "kb.core,kb.chunks,boardChat" }).data["kb.core"] && g.get({ api: "1", keys: "kb.chunks,boardChat" }).data.boardChat, "주소(?keys=)로도 학습 자료(kb.*)는 안 읽힘 (12/10 내부 매뉴얼·시험 정리)");
+ok(!g.get({ api: "1", keys: "kb.core,kb.chunks" }).data["kb.core"], "keys=로도 안 나감 (12/10 주소 공개라 막음 · 올라갔는지는 chat dry의 kb 글자 수로 확인)");
 // 12/10 자료 1,000조각: 흔한 낱말·'수율' 같은 묻는 말보다 품목 이름이 앞, 영어 레시피는 한글 이름으로도
 g.post({ action: "set", key: "kb.chunks", value: [
   { t: "시험 정리 · 3쪽", k: "수율|셀프라이프|yield|shelf|라인|소스", x: "[시험 정리] 수율과 셀프라이프 문제 모음" },
@@ -99,6 +99,15 @@ const kbAt = lastB.system.indexOf("이 질문과 관련된");
 ok(kbAt > 0 && lastB.system.indexOf("Mad Oil (매드오일)] Yield", kbAt) > 0 && lastB.system.indexOf("Mad Oil (매드오일)] Yield", kbAt) < (lastB.system.indexOf("[시험 정리]", kbAt) + 1 || 1e9), "매드오일 질문 → Mad Oil 레시피가 '수율' 시험 정리보다 앞", lastB.system.slice(kbAt, kbAt + 200));
 r = g.post({ action: "chat", text: "매드오일", dry: 1 });
 ok(r.ok && r.data.kbn === 32, "dry 결과에 학습 조각 수 (주소로 못 읽으니 올린 뒤 확인용)", r.data);
+// 12/10 kb.docs(PDF 레시피북·POS·시험 정리): 지식 열쇠를 아직 안 정했으면 모든 폰, 정했으면 열쇠 맞는 폰만
+g.post({ action: "set", key: "kb.docs", value: [{ t: "POS 매뉴얼 · 1쪽 · 가짜할인", k: "가짜할인|pos", x: "[POS 매뉴얼 · 가짜할인] 할인키 순서 가짜" }] });
+ok(!g.get({ api: "1", keys: "kb.docs" }).data["kb.docs"], "kb.docs도 주소로 안 읽힘");
+g.post({ action: "chat", text: "가짜할인 어떻게" });
+ok(lastB.system.includes("할인키 순서 가짜"), "열쇠를 아직 안 정함 → 모든 폰에 kb.docs 조각");
+g.props.KB_KEY_HASH = "0".repeat(64);
+g.post({ action: "chat", text: "가짜할인 어떻게" });
+ok(!lastB.system.includes("할인키 순서 가짜"), "열쇠를 정한 뒤 → 열쇠 없는 폰엔 kb.docs 안 감");
+delete g.props.KB_KEY_HASH;
 r = g.post({ action: "chat", text: "속도", dry: 1 });
 ok(r.ok && r.data.kb > 0, "dry 결과에 학습 자료 글자 수");
 

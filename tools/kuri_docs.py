@@ -1,5 +1,5 @@
 # 쿠리 학습 자료에 PDF(매뉴얼·레시피북·POS 안내·시험 정리)를 조각으로 더하기 — 12/10 KM "쿠리 학습"(PDF 10개)
-# 자료는 공개 저장소에 두지 않습니다. 이 스크립트에는 자료가 없고, KM이 준 PDF를 읽어 tools/oder_kb.py 가 만든 kb.json 에 조각을 붙입니다.
+# 자료는 공개 저장소에 두지 않습니다. 이 스크립트에는 자료가 없고, KM이 준 PDF를 읽어 tools/oder_kb.py 가 만든 kb.json 에 docs(시트 kb.docs)로 붙입니다.
 # 사용: python3 tools/kuri_docs.py --kb kb.json --out kb2.json --doc "manual|쿠리 매뉴얼 지식|a.pdf" --doc "recipe|라인 레시피 11/27|b.pdf" ...
 #  종류: manual = 두 단 편집 정리 문서(1쪽 목차의 'N 제목' 줄로 단원을 나눔) · recipe = 레시피북(한 쪽 = 한 레시피, 표 모양 유지)
 #        pages = 그 밖(쪽 단위, 길면 줄 단위로 나눔)
@@ -170,6 +170,6 @@ for c in chunks_out:
     add_k = [k for e, ko in alias.items() if e in head for k in ko if k not in c["k"]]
     if add_k: c["k"] = (c["k"] + "|" + "|".join(sorted(set(add_k))))[:4500]
 print("한글·영어 이름 짝", len(alias))
-kb["chunks"] = kb["chunks"] + chunks_out
+kb["docs"] = chunks_out  # 시트 kb.docs (서버: 지식 열쇠를 정했으면 열쇠 맞는 폰만) · kb.chunks 는 그대로
 json.dump(kb, open(A.out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
-print("전체 조각", before, "→", len(kb["chunks"]), "· chunks JSON", f"{len(json.dumps(kb['chunks'], ensure_ascii=False)):,}자")
+print("kb.chunks", before, "개 그대로 · kb.docs", len(chunks_out), "개 ·", f"{len(json.dumps(chunks_out, ensure_ascii=False)):,}자")

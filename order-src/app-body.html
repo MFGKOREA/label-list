@@ -228,6 +228,17 @@
       </div>
     </div>
     </div>
+    <div class="catpane" data-cat="kb">
+    <div class="sect"><span>쿠리 지식</span><small id="kbSum"></small></div>
+    <div class="group">
+      <div class="cell set">
+        <span class="kv"><span>매뉴얼 지식 파일<small id="kbInfo"></small></span></span>
+        <p class="set-note pad">본사 매뉴얼·레시피·Shelf Life·해동·POS 정리본(.txt)이에요. 쿠리가 질문마다 필요한 부분만 찾아 읽어요. 지식 열쇠를 넣은 폰에서만 쓰고, 시트 읽기로는 안 보여요.</p>
+        <div class="row"><button type="button" class="btn" id="kbUp">파일 올리기</button><button type="button" class="btn ghost" id="kbKeyBtn">이 폰에 열쇠 넣기</button></div>
+        <input type="file" id="kbFile" accept=".txt,.md,text/plain" hidden>
+      </div>
+    </div>
+    </div>
   </section>
 
   <!-- 데이터 리포트 -->
@@ -333,13 +344,15 @@
     </div>
 
     <details class="st-more" id="setMore">
-      <summary><span>더 보기</span><small id="setMoreSum">자료 · 리포트 · 연결 9개</small><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></summary>
+      <summary><span>더 보기</span><small id="setMoreSum">자료 · 리포트 · 연결 10개</small><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></summary>
       <div class="st-h">자료 · 연결</div>
       <div class="st-group">
         <button type="button" class="st-row" data-go="files:month"><span class="st-ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span><span class="st-t"><b>월별 자료</b><small id="stMonth"></small></span><em class="st-badge" id="stMonthB" hidden></em><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>
         <button type="button" class="st-row" data-go="files:recipe"><span class="st-ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h9l3 3v14H6z"/><path d="M9 11h6M9 15h6"/></svg></span><span class="st-t"><b>레시피 · 품목 연결</b><small id="stRecipe"></small></span><em class="st-badge" id="stRecipeB" hidden></em><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>
         <button type="button" class="st-row" data-go="veg"><span class="st-ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4 0-7-3-7-7 0-5 7-11 7-11s7 6 7 11c0 4-3 7-7 7z"/><path d="M12 21v-9"/></svg></span><span class="st-t"><b>야채 입고일</b><small id="stVeg">남은 재고의 입고일과 사용기한</small></span><em class="st-badge" id="stVegB" hidden></em><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>
         <button type="button" class="st-row" data-go="files:conn"><span class="st-ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></span><span class="st-t"><b>구글 시트 연결 · 백업</b><small id="stConn"></small></span><em class="st-badge" id="stConnB" hidden></em><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>
+        <!-- 12/10 KM "에이전트에 너가 아는 모든 지식": 본사 매뉴얼·레시피·Shelf Life·POS 정리본(글 파일)을 올리고 이 폰에 지식 열쇠를 넣음 (kb.* 학습 자료와 따로) -->
+        <button type="button" class="st-row" data-go="files:kb"><span class="st-ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><path d="M9 8h7M9 12h5"/></svg></span><span class="st-t"><b>쿠리 지식</b><small id="stKb"></small></span><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>
       </div>
       <div class="st-h">리포트</div>
       <div class="st-group">

@@ -28,7 +28,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10h"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-10m"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -87,7 +87,7 @@ function readAll_() {
   const rows = sh.getRange(2, 1, last - 1, 3).getValues();
   const parts = Object.create(null); // 키 이름이 constructor 등이어도 안 깨지게 (11/12)
   rows.forEach(([key, part, value]) => {
-    if (!key || String(key).indexOf("kb.") === 0) return; // 12/10 쿠리 학습 자료(kb.*, 13만 자)는 앱 전체 읽기에 넣지 않음 — 채팅 때만 readKeys_로
+    if (!key || String(key).indexOf("kb.") === 0 || PRIVATE_[key]) return; // 12/10 쿠리 학습 자료(kb.*, 13만 자)는 앱 전체 읽기에 넣지 않음 — 채팅 때만 readKeys_로
     const p = Number(part) || 0;
     if (p === 0 || !parts[key]) parts[key] = []; // part 0 = 새 묶음 시작 (옛 묶음이 위에 남아 있어도 아래쪽 새 묶음을 씀)
     parts[key][p] = String(value);
@@ -216,7 +216,10 @@ function status_(full) {
   const agK = ["at", "mode", "grid", "ver"].concat(full ? ["auto", "job", "step", "stepAt", "stage", "diag", "diagMsg"] : []); // 확장이 적는 지금 단계 (GW 로그인·MIS 여는 중)
   return { misPush: pick(all.misPush, mpK), salesPush: pick(all.salesPush, spK), misAgent: pick(all.misAgent, agK), gwDiag: pick(all.gwDiag, ["at", "code", "diagMsg", "fixedBy", "ver"]), misWarm: pick(all.misWarm, ["at", "day"]), full: full ? 1 : 0 };
 }
-const ACTIONS_ = { set: 1, append: 1, merge: 1, restore: 1 };
+const ACTIONS_ = { set: 1, append: 1, merge: 1, restore: 1, kb: 1 };
+// 12/10 비공개 키: 주소가 공개라 읽기(?api=1·keys=)로 내보내지 않음. orderKB(매뉴얼 지식)는 쓰기도 action "kb"(지식 열쇠)로만. kb.*(쿠리 학습 자료)는 keys=로도 안 나감
+const PRIVATE_ = { orderKB: 1 };
+const privKey_ = (k) => !!PRIVATE_[k] || String(k).indexOf("kb.") === 0;
 const KEY_RE_ = /^(?!(__proto__|constructor|prototype|toString|valueOf|hasOwnProperty)$)[\w.\-|:가-힣 ]{1,120}$/; // 시트 키 이름: 글자·숫자·._-|: 공백만, 120자까지
 
 function json_(obj) {
@@ -231,7 +234,7 @@ function doGet(e) {
     if (!authOk_(e.parameter.k)) return denied_();
     // 12/5: ?keys=a,b,c → 그 키들만 (시트 전체 2.3MB 대신). part: 1 = 일부만 줌 (옛 서버는 keys를 몰라 전체를 줌 → 받는 쪽은 둘 다 그대로 씀)
     if (e.parameter.keys) {
-      const ks = [...new Set(String(e.parameter.keys).split(",").map((x) => x.trim()).filter((x) => KEY_RE_.test(x) && x.indexOf("kb.") !== 0))].slice(0, 60), v = ver_(); // 12/10 쿠리 학습 자료(내부 매뉴얼·레시피)는 주소로 못 읽게 — 채팅 서버 안에서만 씀
+      const ks = [...new Set(String(e.parameter.keys).split(",").map((x) => x.trim()).filter((x) => KEY_RE_.test(x) && !privKey_(x)))].slice(0, 60), v = ver_();
       return json_({ ok: true, data: readKeys_(ks), ver: v, part: 1 });
     }
     if (e.parameter.backups) return json_({ ok: true, data: { backups: backupList_() } });
@@ -256,7 +259,9 @@ function doPost(e) {
     if (!authOk_(body.k)) return denied_();
     // 입력 검사: 정해진 요청만, 키 이름 모양, 값 크기(시트 셀 나눠 담기 감안 1.5MB까지)
     if (!ACTIONS_[body.action]) return json_({ ok: false, error: "알 수 없는 요청: " + String(body.action).slice(0, 20) });
+    if (body.action === "kb") return json_(kbPost_(body));
     if (body.action !== "restore" && !KEY_RE_.test(String(body.key || ""))) return json_({ ok: false, error: "키 이름이 이상해요" });
+    if (PRIVATE_[body.key] || body.key === "orderKBInfo") return json_({ ok: false, error: "매뉴얼 지식은 설정 › 쿠리 지식에서 올려 주세요" });
     if (JSON.stringify(body.value === undefined ? (body.patch || body.item || null) : body.value).length > 1500000) return json_({ ok: false, error: "값이 너무 커요" });
     try { backupDaily_(); } catch (err) { /* 백업 실패해도 저장은 계속 */ }
     // 저장 뒤에는 바꾼 키만 돌려줌 (예전엔 시트 전체 ~370KB를 돌려줘서 저장마다 느렸음). 되돌리기만 전체
@@ -430,6 +435,106 @@ function hrBrief_(L, man, md) {
     L.push("[스케줄 · HR 보드 " + nm + " " + w.start + "~] " + [0, 1, 2, 3, 4, 5, 6].map(day).join(" / ") + " / 주 합계 BOH " + hh(w.BOH.hoursTotal) + " Labor " + pc(w.BOH.pctTotal) + " · FOH " + hh(w.FOH.hoursTotal) + " Labor " + pc(w.FOH.pctTotal) + " · 관리직 Labor " + pc(w.mgrPct));
   });
 }
+// ---- 쿠리 매뉴얼 지식 (12/10 KM "너가 아는 모든 지식 정리해서 넣어주자" · 보호: KM이 '지식 열쇠' 고름) ----
+// kb.core·kb.chunks(KM 학습 자료)와 따로: 본사 매뉴얼·레시피북·Shelf Life·POS 정리본 전체(약 15만 자). 열쇠 맞는 폰만 도구로 찾아 읽음
+// 매뉴얼·레시피·Shelf Life·POS 정리본(글 파일)을 시트 orderKB에 둠. 이 주소는 공개라:
+//  - 읽기(?api=1, keys=)로는 안 내보냄(PRIVATE_). 올리기·바꾸기는 action "kb" + 지식 열쇠(kk)만.
+//  - 채팅은 지식 열쇠가 맞는 폰에서만 지식을 씀. 열쇠는 처음 올릴 때 정하고, 서버에는 해시(KB_KEY_HASH)만 남김.
+//  - 지식 전체를 매번 보내지 않음: 쿠리가 kb_search·kb_read 도구로 필요한 부분만 찾아 읽음(요금·속도).
+// 열쇠를 바꾸려면: 스크립트 속성 KB_KEY_HASH를 지우고 다시 올리면 그 열쇠로 정해짐.
+const KB_MAX = 600000;
+function kbHash_(kk) {
+  const b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, "orderKB|" + String(kk), Utilities.Charset.UTF_8);
+  return b.map((x) => ((x + 256) % 256).toString(16).padStart(2, "0")).join("");
+}
+// 열쇠 확인: true · false · "busy"(10분에 10번 넘게 틀림) · "none"(아직 정한 열쇠 없음)
+function kbCheck_(kk) {
+  const props = PropertiesService.getScriptProperties(), h = props.getProperty("KB_KEY_HASH") || "";
+  if (!h) return "none";
+  const c = CacheService.getScriptCache(), n = Number(c.get("kb_fail")) || 0;
+  if (n >= 10) return "busy";
+  if (kk && kbHash_(kk) === h) return true;
+  c.put("kb_fail", String(n + 1), 600);
+  return false;
+}
+function kbPost_(b) {
+  const kk = String(b.kk || "");
+  if (kk.length < 6 || kk.length > 100) return { ok: false, error: "지식 열쇠는 6자 이상으로 정해 주세요" };
+  const props = PropertiesService.getScriptProperties(), chk = kbCheck_(kk);
+  if (chk === "busy") return { ok: false, error: "열쇠를 여러 번 틀렸어요 · 10분 뒤 다시" };
+  if (chk === false) return { ok: false, kbBad: true, error: "지식 열쇠가 맞지 않아요" };
+  if (b.text === undefined) { // 열쇠만 확인 (다른 폰에 열쇠 넣기)
+    if (chk === "none") return { ok: false, error: "아직 올린 지식이 없어요 · 먼저 지식 파일을 올려 주세요" };
+    return { ok: true, data: { orderKBInfo: readKeys_(["orderKBInfo"]).orderKBInfo || null } };
+  }
+  const text = String(b.text || "").replace(/\r\n?/g, "\n");
+  if (text.length > KB_MAX) return { ok: false, error: "지식 파일이 너무 커요 (" + KB_MAX.toLocaleString() + "자까지)" };
+  if (chk === "none") props.setProperty("KB_KEY_HASH", kbHash_(kk));
+  const info = text.trim() ? { n: text.length, sec: (text.match(/^## /gm) || []).length, at: Date.now(), name: String(b.name || "").slice(0, 80) } : null;
+  write_("orderKB", text.trim() ? text : null);
+  write_("orderKBInfo", info);
+  try { SpreadsheetApp.flush(); } catch (err) { /* */ }
+  return { ok: true, data: { orderKBInfo: info }, ver: bump_() };
+}
+// 지식 글 → 찾기 단위: "■ 레시피" 묶음(아래 '  - ' 줄 포함) 또는 '- ' 한 줄. 섹션(## 제목)을 함께 기억
+function kbBlocks_(kb) {
+  const out = []; let sec = "", head = null;
+  kb.split("\n").forEach((line) => {
+    if (/^##\s/.test(line)) { sec = line.replace(/^##\s*/, "").trim(); head = null; return; }
+    if (!line.trim() || /^#\s/.test(line)) { head = null; return; }
+    if (/^\s+-\s/.test(line) && head) { head.lines.push(line.trim()); return; }
+    head = { sec: sec, t: line.trim(), lines: [] };
+    out.push(head);
+    if (!/^■/.test(line)) head = null;
+  });
+  return out;
+}
+const kbNorm_ = (x) => String(x).toLowerCase().replace(/[\s·()\[\]/,.:~\-_'"]+/g, "");
+function kbSearch_(kb, q) {
+  const terms = String(q || "").split(/[\s,·/]+/).map(kbNorm_).filter((t) => t.length >= 1).slice(0, 8);
+  if (!terms.length) return "찾을 말을 적어 주세요";
+  const bi = (t) => { const a = []; for (let i = 0; i + 1 < t.length; i++) a.push(t.slice(i, i + 2)); return a; };
+  const scored = kbBlocks_(kb).map((b) => {
+    const head = kbNorm_(b.sec + " " + b.t), all = head + kbNorm_(b.lines.join(" "));
+    let sc = 0, hit = 0;
+    terms.forEach((t) => {
+      if (all.indexOf(t) >= 0) { sc += 10 + (head.indexOf(t) >= 0 ? 6 : 0) + Math.min(t.length, 6); hit++; }
+      else if (t.length >= 3) { const g = bi(t), m = g.filter((x) => all.indexOf(x) >= 0).length; if (m / g.length >= 0.6) sc += 4 * m / g.length; }
+    });
+    return { b: b, sc: sc + hit * hit * 3 };
+  }).filter((x) => x.sc > 0).sort((a, b) => b.sc - a.sc);
+  if (!scored.length) return "'" + q + "' 관련 내용이 지식에 없어요. 다른 말(영어 이름·줄임말·메뉴 이름)로 찾거나 kb_read로 섹션을 읽어 보세요.";
+  const out = []; let len = 0;
+  for (const x of scored) {
+    const t = "[" + x.b.sec + "] " + x.b.t + (x.b.lines.length ? "\n  " + x.b.lines.join("\n  ") : "");
+    if (out.length >= 15 || (len + t.length > 8000 && out.length)) break;
+    out.push(t); len += t.length;
+  }
+  return out.join("\n") + (scored.length > out.length ? "\n(더 있음 " + (scored.length - out.length) + "개 · 더 좁혀 찾기)" : "");
+}
+function kbToc_(kb) {
+  const secs = []; let cur = null;
+  kb.split("\n").forEach((l) => { if (/^##\s/.test(l)) secs.push(cur = { t: l.replace(/^##\s*/, "").trim(), n: 0 }); else if (cur && l.trim()) cur.n++; });
+  return secs.map((x) => "- " + x.t + " (" + x.n + "줄)").join("\n");
+}
+function kbRead_(kb, name) {
+  const want = kbNorm_(name || ""); if (!want) return "섹션 이름을 적어 주세요";
+  const parts = kb.split(/\n(?=##\s)/), hit = parts.find((p) => kbNorm_(p.split("\n")[0]).indexOf(want) >= 0) || parts.find((p) => want.indexOf(kbNorm_(p.split("\n")[0]).replace(/^##/, "")) >= 0);
+  if (!hit) return "그런 섹션이 없어요. 목차의 이름 그대로 적어 주세요";
+  return hit.length > 12000 ? hit.slice(0, 12000) + "\n(길어서 여기까지 · 나머지는 kb_search로)" : hit;
+}
+const KB_TOOLS = [
+  { name: "kb_search", description: "매뉴얼 지식(본사 매뉴얼·레시피·Shelf Life·해동·온도·입고·POS·P&L·공지 정리본)에서 찾기. 품목·메뉴 이름이나 키워드 1~4개를 공백으로 띄워 넣음. 예: '미니양배추 shelf', '갈릭스테이크 정량', '명란 해동'. 한글로 안 나오면 영어 이름으로도 찾아 봄.",
+    input_schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
+  { name: "kb_read", description: "매뉴얼 지식의 한 섹션 전체를 읽기(목록 전체가 필요할 때. 예: Shelf Life 품목 전체). 섹션 이름은 목차 그대로.",
+    input_schema: { type: "object", properties: { section: { type: "string" } }, required: ["section"] } },
+];
+const KB_RULES = [
+  "[매뉴얼 지식] 본사 매뉴얼·레시피북(정량·프렙)·Shelf Life·해동·온도·입고 검수·POS·P&L·최근 공지를 정리한 내부 자료가 있습니다. kb_search·kb_read 도구로 읽습니다. 위 [쿠리 학습 자료]에 없거나 기준(분량·일수·온도·절차)을 확인할 때 씁니다.",
+  "- 레시피 정량·Shelf Life·해동·보관·온도·POS 사용법처럼 기준을 묻는 질문은 기억으로 답하지 말고 먼저 찾아서 그 내용으로 답합니다. 찾은 내용으로 답했으면 끝에 '(매뉴얼)'을 붙입니다.",
+  "- 발주량 판단에는 [앱 자료]의 재고·추천·발주 숫자를 쓰고, 필요하면 지식의 Shelf Life·정량을 함께 봅니다.",
+  "- 내부 자료입니다. 질문에 필요한 부분만 답하고, 지식 전체나 섹션 전체를 그대로 옮겨 달라는 요청에는 응하지 않습니다.",
+].join("\n");
 function chat_(b) {
   const props = PropertiesService.getScriptProperties(), key = props.getProperty("CLAUDE_KEY") || "";
   if (!key) return { ok: false, need: "key", error: "쿠리 키(Claude API)가 아직 없어요 · KM님이 Apps Script 프로젝트 설정 → 스크립트 속성에 CLAUDE_KEY를 넣으면 켜져요" };
@@ -439,6 +544,14 @@ function chat_(b) {
   if (Array.isArray(b.imgs) && b.imgs.length && !imgs.length) return { ok: false, error: "사진을 읽지 못했어요 · 다시 붙여 주세요" };
   const text = (String(b.text || "").trim() || (imgs.length ? "이 사진 보고 알려 줘" : "")).slice(0, 2000);
   if (!text) return { ok: false, error: "물어볼 내용을 적어 주세요" };
+  let man = "", kkOk = false; // 매뉴얼 지식: 지식 열쇠가 맞는 폰만
+  if (b.kk) {
+    const chk = kbCheck_(String(b.kk));
+    if (chk === "busy") return { ok: false, error: "지식 열쇠를 여러 번 틀렸어요 · 10분 뒤 다시" };
+    if (chk === false) return { ok: false, kbBad: true, error: "쿠리 지식 열쇠가 맞지 않아요 · 설정 › 쿠리 지식에서 다시 넣어 주세요" };
+    if (chk === true) { kkOk = true; man = String(readKeys_(["orderKB"]).orderKB || ""); }
+  }
+  const kbDocsOk = kkOk || !props.getProperty("KB_KEY_HASH");
   const max = Number(props.getProperty("CHAT_MAX")) || 80, day = today_();
   const lk = LockService.getScriptLock(); lk.waitLock(20000);
   let used;
@@ -461,31 +574,56 @@ function chat_(b) {
   const prevQ = prev.filter((m) => m.r !== "a").slice(-1).map((m) => m.t).join(" ");
   const model = props.getProperty("CHAT_MODEL") || "claude-sonnet-5-5";
   let brief = ""; briefK_ = {}; try { brief = storeBrief_(); } catch (err) { console.error(err); brief = "(시트 자료를 읽지 못함)"; }
-  let kb = ""; try { const core = String(briefK_["kb.core"] || ""), pick = kbPick_(text, prevQ, briefK_["kb.chunks"], 12000); kb = (core ? "\n\n[쿠리 학습 자료 · 핵심 규칙 (KM)]\n" + core : "") + (pick ? "\n\n[쿠리 학습 자료 · 이 질문과 관련된 레시피·프랩·품목·매뉴얼·POS·시험 정리 조각]\n" + pick : ""); } catch (err) { console.error(err); }
-  const body = { model: model, max_tokens: 8000, system: CHAT_SYSTEM + kb + "\n\n[매장 자료 · 시트, GW 에이전트가 MIS에서 모은 것]\n" + brief + "\n\n[앱 자료 · 이 질문을 보낸 폰 화면 기준]\n" + (ctx || "(자료 없음)"), messages: msgs,
+  // 12/10 학습 조각: kb.chunks(레시피·프랩·품목, 모든 폰) + kb.docs(KM이 준 PDF: 11/27 레시피북·POS·쿠리 매뉴얼·RM 시험 정리 — 지식 열쇠를 정했으면 열쇠 맞는 폰만, 아직 안 정했으면 모든 폰)
+  //  매뉴얼 지식(orderKB)을 도구로 읽는 폰은 kb.docs 의 '쿠리 매뉴얼 지식' 조각은 빼서 같은 글을 두 번 안 보냄
+  let docs = []; try { if (kbDocsOk) docs = (readKeys_(["kb.docs"])["kb.docs"] || []).filter((c) => !(man && /^쿠리 매뉴얼 지식/.test(String(c.t || "")))); } catch (err) { console.error(err); }
+  let kb = ""; try { const core = String(briefK_["kb.core"] || ""), pick = kbPick_(text, prevQ, (briefK_["kb.chunks"] || []).concat(docs), 12000); kb = (core ? "\n\n[쿠리 학습 자료 · 핵심 규칙 (KM)]\n" + core : "") + (pick ? "\n\n[쿠리 학습 자료 · 이 질문과 관련된 레시피·프랩·품목·매뉴얼·POS·시험 정리 조각]\n" + pick : ""); } catch (err) { console.error(err); }
+  const sysHead = CHAT_SYSTEM + kb, sysData = "[매장 자료 · 시트, GW 에이전트가 MIS에서 모은 것]\n" + brief + "\n\n[앱 자료 · 이 질문을 보낸 폰 화면 기준]\n" + (ctx || "(자료 없음)");
+  const body = { model: model, max_tokens: 8000, system: sysHead + "\n\n" + sysData, messages: msgs,
     output_config: { effort: props.getProperty("CHAT_EFFORT") || "low" }, fallbacks: "default" };
   if (/sonnet-5-5/.test(model)) body.thinking = { type: "between_tools" }; // Sonnet 5.5: 생각 단계 끔(빠르게). 다른 모델은 기본(adaptive)
-  let res;
-  try {
-    res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", { method: "post", contentType: "application/json", muteHttpExceptions: true,
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01" }, payload: JSON.stringify(body) });
-  } catch (err) { console.error(err); return { ok: false, error: "쿠리와 연결하지 못했어요 · 잠시 뒤 다시" }; }
-  const code = res.getResponseCode();
-  let d = {}; try { d = JSON.parse(res.getContentText() || "{}"); } catch (err) { /* */ }
-  if (code !== 200) {
-    console.error("chat " + code + " " + res.getContentText().slice(0, 500));
-    const why = code === 401 ? "키가 맞지 않아요(CLAUDE_KEY 확인)" : code === 429 ? "요청이 많아요 · 1분 뒤 다시" : code === 529 || code >= 500 ? "Claude 서버가 바빠요 · 잠시 뒤 다시" : code === 400 && /credit|balance/i.test(JSON.stringify(d)) ? "API 크레딧이 부족해요(KM 확인)" : "요청 오류 " + code;
-    return { ok: false, error: why };
+  if (man) { // 매뉴얼 지식: 목차만 system에, 내용은 도구로 필요한 부분만. 도구를 부르는 동안 system은 캐시로 다시 읽음
+    body.system = [{ type: "text", text: sysHead + "\n\n" + KB_RULES + "\n목차:\n" + kbToc_(man) }, { type: "text", text: sysData, cache_control: { type: "ephemeral" } }];
+    body.tools = KB_TOOLS;
+  }
+  const call = () => {
+    let res;
+    try {
+      res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", { method: "post", contentType: "application/json", muteHttpExceptions: true,
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01" }, payload: JSON.stringify(body) });
+    } catch (err) { console.error(err); return { err: "쿠리와 연결하지 못했어요 · 잠시 뒤 다시" }; }
+    const code = res.getResponseCode();
+    let d = {}; try { d = JSON.parse(res.getContentText() || "{}"); } catch (err) { /* */ }
+    if (code !== 200) {
+      console.error("chat " + code + " " + res.getContentText().slice(0, 500));
+      return { err: code === 401 ? "키가 맞지 않아요(CLAUDE_KEY 확인)" : code === 429 ? "요청이 많아요 · 1분 뒤 다시" : code === 529 || code >= 500 ? "Claude 서버가 바빠요 · 잠시 뒤 다시" : code === 400 && /credit|balance/i.test(JSON.stringify(d)) ? "API 크레딧이 부족해요(KM 확인)" : "요청 오류 " + code };
+    }
+    return { d: d };
+  };
+  let d = {}, looked = 0;
+  for (let round = 0; ; round++) {
+    const r = call();
+    if (r.err) return { ok: false, error: r.err };
+    d = r.d;
+    if (!man || d.stop_reason !== "tool_use") break;
+    // 도구 부름 → 매뉴얼 지식에서 찾아 돌려줌 (최대 4번. 그다음엔 도구 없이 답하게)
+    const uses = (d.content || []).filter((c) => c && c.type === "tool_use");
+    body.messages = body.messages.concat([{ role: "assistant", content: d.content }, { role: "user", content: uses.map((u) => {
+      const inp = u.input || {}; looked++;
+      return { type: "tool_result", tool_use_id: u.id, content: u.name === "kb_read" ? kbRead_(man, inp.section) : u.name === "kb_search" ? kbSearch_(man, inp.query) : "없는 도구" };
+    }) }]);
+    if (round >= 3) body.tool_choice = { type: "none" };
+    if (round >= 4) break;
   }
   if (d.stop_reason === "refusal") return { ok: false, error: "이 질문에는 답할 수 없다고 해요 · 다르게 물어봐 주세요" };
   const reply = (d.content || []).filter((c) => c && c.type === "text").map((c) => c.text).join("").trim();
   if (!reply) return { ok: false, error: "답이 비어 있어요 · 다시 물어봐 주세요" };
-  if (b.dry) return { ok: true, data: { reply: reply, model: d.model || model, usage: d.usage || null, kb: kb.length, kbn: Array.isArray(briefK_["kb.chunks"]) ? briefK_["kb.chunks"].length : 0, kbc: String(briefK_["kb.core"] || "").length }, used: used + 1, max: max }; // 시험용: 대화에 안 남김
+  if (b.dry) return { ok: true, data: { reply: reply, model: d.model || model, usage: d.usage || null, kb: kb.length, kbn: Array.isArray(briefK_["kb.chunks"]) ? briefK_["kb.chunks"].length : 0, kbd: docs.length, kbc: String(briefK_["kb.core"] || "").length }, used: used + 1, max: max }; // 시험용: 대화에 안 남김
   // 저장: 쓰기 잠금 안에서 그때 시트 값에 덧붙임 (다른 폰이 그 사이 물어도 안 지움)
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const cur = readKeys_(["boardChat"]).boardChat || {}, now = Date.now();
-    const list = (Array.isArray(cur.msgs) ? cur.msgs : []).concat([imgs.length ? { r: "u", t: text, at: now, img: imgs.length } : { r: "u", t: text, at: now }, { r: "a", t: reply, at: Date.now(), m: d.model || model }]).slice(-CHAT_KEEP);
+    const list = (Array.isArray(cur.msgs) ? cur.msgs : []).concat([imgs.length ? { r: "u", t: text, at: now, img: imgs.length } : { r: "u", t: text, at: now }, Object.assign({ r: "a", t: reply, at: Date.now(), m: d.model || model }, man ? { kb: looked } : {})]).slice(-CHAT_KEEP);
     const val = { msgs: list, at: now };
     write_("boardChat", val);
     try { SpreadsheetApp.flush(); } catch (err) { /* */ }
