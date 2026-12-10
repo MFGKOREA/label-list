@@ -2142,3 +2142,11 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 @keyframes oderIn { from { opacity: 0; transform: translateY(8px) scale(.92); } to { opacity: 1; transform: none; } }
 .chat-empty b { display: block; color: var(--fg); font-size: 16px; font-weight: 800; margin-bottom: 4px; }
 @media (prefers-reduced-motion: reduce) { .chat-row.busy .oder-av, .oder-hero { animation: none; } }
+
+/* 12/10 KM "상단 걍 안보이게하자": 발주 화면 맨 위 두 줄(매장명·사전발주·사용방법 / BOH 발주·마감·날짜)을 숨김. 사전발주·사용방법은 설정 맨 위.
+   사전발주를 켠 동안에는 모르고 지나가지 않게 그 단추만 남김(눌러서 끌 수 있음) */
+#v-main > .hdr { display: none; }
+#v-main > .topbtns { justify-content: flex-end; margin: 0; }
+#v-main > .topbtns > :not(.prebtn.on) { display: none; }
+#v-main > .topbtns:not(:has(.prebtn.on)) { display: none; }
+#v-main > .tiles { margin-top: 8px; }

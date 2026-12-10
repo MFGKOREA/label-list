@@ -2535,6 +2535,8 @@
   }
   catSync();
   $("preBtn")?.addEventListener("click", () => { setPre(!preMode); renderMain(); });
+  $("stPreRow")?.addEventListener("click", () => { setPre(!preMode); syncPreRow(); renderMain(); toast(`사전발주 ${preMode ? "ON · 발주 화면이 사전발주로 바뀌었어요" : "OFF"}`); });
+  function syncPreRow() { const r = $("stPreRow"), b = $("stPre"); if (!r || !b) return; r.setAttribute("aria-pressed", preMode); b.textContent = preMode ? "ON" : "OFF"; b.className = "st-badge" + (preMode ? "" : " soft"); }
   // 맨 위로 (11/20 KM "맨 위로 버튼 좋은데"): 화면을 한 화면 반 넘게 내리면 독 위 오른쪽에 [↑ 맨 위로] + 지금 보는 품목 순번(발주·FOH 목록에서만)
   (() => {
     const btn = $("toTop"), pos = $("toTopPos"); if (!btn) return; let raf = 0;
@@ -4809,6 +4811,7 @@
     if (top.length) groups = new Map([["발주 필요", top], ...groups]);
     // "발주 필요 N" 줄은 항상 (오른쪽에 사전발주 ON 버튼)
     // 11/20 KM "사전발주 버튼 그냥 제일 맨 위로": 목록 위 줄에서 화면 맨 위(매장명 줄, #preBtn)로 옮김
+    syncPreRow();
     { const pb = $("preBtn"); if (pb) { pb.className = "tb prebtn" + (preMode ? " on" : ""); pb.setAttribute("aria-pressed", preMode); pb.textContent = `사전발주 ${preMode ? "ON" : "OFF"}`; } }
     // 사전발주: 발주할 날 고르기 (오늘부터 일주일, 일요일 빼고) + 그날 발주분 입고일로 화살표
     if (preMode) {

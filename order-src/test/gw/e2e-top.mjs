@@ -1,0 +1,60 @@
+// 발주 화면 맨 위 줄 숨김 시험 (12/10 KM "여기 상단 걍 안보이게하자"): 매장명·BOH 발주·사전발주·사용방법·마감·날짜 줄이 안 보이고,
+//  사전발주·사용방법은 설정 맨 위에서 쓸 수 있으며, 사전발주를 켠 동안에는 발주 화면 맨 위에 [사전발주 ON]만 남아 눌러 끌 수 있음
+// 사용: node order-src/test/gw/e2e-top.mjs [--shot 폴더]
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { load } from "../gas/sim.mjs";
+const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" + m + "/index.mjs"));
+const { chromium } = await req("playwright");
+const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../..");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SHOT = process.argv.includes("--shot") ? process.argv[process.argv.indexOf("--shot") + 1] : "";
+const kst = (d = 0) => new Date(Date.now() + 9 * 3600e3 + d * 864e5).toISOString().slice(0, 10);
+let fails = 0;
+const ok = (c, m, x) => { console.log((c ? "통과 " : "실패 ") + m + (c || x === undefined ? "" : " :: " + x)); if (!c) fails++; };
+const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined, args: ["--no-sandbox"] });
+const gas = load(REPO + "/apps-script/order/Code.gs");
+gas.post({ action: "set", key: "btnLock", value: { salt: "s", hash: "h" } });
+gas.post({ action: "set", key: "master.order", value: { rows: [{ name: "부채살", code: "C1", vendor: "온세물류", unit: "PK" }] } });
+gas.post({ action: "set", key: "input." + kst(), value: { "부채살": { s: 2, o: 3, r: 3 } } });
+const ctx = await b.newContext({ timezoneId: "Asia/Seoul", viewport: { width: 390, height: 844 }, colorScheme: "light" });
+await ctx.route("https://script.google.com/**", async (r) => {
+  const q = r.request(), u = new URL(q.url());
+  if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.get(Object.fromEntries(u.searchParams))) });
+  let body = {}; try { body = JSON.parse(q.postData() || "{}"); } catch {}
+  return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.post(body)) });
+});
+await ctx.route("https://app.test/**", (r) => r.fulfill({ status: 404, body: "" }));
+await ctx.route("https://app.test/order.html", (r) => r.fulfill({ path: REPO + "/order.html", contentType: "text/html" }));
+const pg = await ctx.newPage(), errs = [];
+pg.on("pageerror", (e) => errs.push(e.message));
+await pg.goto("https://app.test/order.html");
+await pg.waitForSelector("#memoAsk", { timeout: 20000 }); await sleep(300);
+const vis = (sel) => pg.$eval(sel, (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)).catch(() => false);
+ok(!(await vis("#mainTitle")), "BOH 발주 제목 안 보임");
+ok(!(await vis("#storeName")) && !(await vis("#preBtn")) && !(await vis("#todayPill")) && !(await vis("#v-main .tb.help")), "매장명·사전발주·날짜·사용방법 줄 안 보임");
+const top = await pg.$eval("#v-main .tiles", (e) => e.getBoundingClientRect().top);
+ok(top < 40, "Forecast 칸이 화면 맨 위로", top);
+if (SHOT) await pg.screenshot({ path: SHOT + "/main.png" });
+await pg.click("[data-dock='set']"); await sleep(300);
+ok(await vis("#stPreRow") && /OFF/.test(await pg.textContent("#stPre")), "설정 맨 위 사전발주 OFF");
+ok(await vis("#v-set [data-go='help']"), "설정에 사용방법");
+if (SHOT) await pg.screenshot({ path: SHOT + "/set.png" });
+await pg.click("#stPreRow"); await sleep(300);
+ok(/ON/.test(await pg.textContent("#stPre")), "설정에서 사전발주 켬 → ON");
+await pg.click("[data-dock='order']"); await sleep(400);
+ok(await vis("#preBtn") && /ON/.test(await pg.textContent("#preBtn")), "켜 있는 동안 발주 화면 맨 위에 [사전발주 ON]만 보임");
+ok(!(await vis("#mainTitle")) && !(await vis("#storeName")), "그래도 제목·매장명은 안 보임");
+if (SHOT) await pg.screenshot({ path: SHOT + "/main-pre.png" });
+await pg.click("#preBtn"); await sleep(300);
+ok(!(await vis("#preBtn")), "[사전발주 ON]을 눌러 끄면 줄이 다시 사라짐");
+await pg.click("[data-dock='set']"); await sleep(200);
+ok(/OFF/.test(await pg.textContent("#stPre")), "설정에도 OFF로");
+await pg.click("#v-set [data-go='help']"); await sleep(300);
+ok(await vis("#v-help"), "설정 → 사용방법 열림");
+ok(!(await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)), "가로로 넘치지 않음");
+ok(!errs.length, "화면 오류 없음", errs.join(" | "));
+await b.close();
+console.log(fails ? `실패 ${fails}개` : "모두 통과");
+process.exit(fails ? 1 : 0);
