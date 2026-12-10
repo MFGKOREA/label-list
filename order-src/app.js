@@ -15,6 +15,11 @@
   const mmdd = (s) => `${s.slice(5, 7)}.${s.slice(8, 10)}`;
   const monthKey = (s) => s.slice(0, 7);
   const TODAY = iso(new Date());
+  /* 12/11 구매팀 공지 중 발주 시트(swap·from)로 안 잡히는 바뀐 품목: 카드 노란 '변경' + 메모 카드 한 줄(until까지). 품목 자체는 11/20·11/27에 시트에 이미 반영됨 */
+  const ITEM_CHG = [
+    { code: "340002228", t: "백명란 → 백명란버터스프레드", s: "삼양사 800g · 코드 340002228", until: "2026-12-24" },
+    { code: "340002221", t: "고춧가루 → 임가네고춧가루", s: "코드 340002221로 바뀜", until: "2026-12-24" },
+  ];
   // 영업일 = 일요일 제외. 발주 후 2영업일 뒤 입고
   const addBiz = (s, n) => { let d = s; while (n > 0) { d = addDays(d, 1); if (dow(d) !== 0) n--; } return d; };
   const delivery = (orderDay) => addBiz(orderDay, 2);
@@ -922,6 +927,9 @@
       if (it.swap && it.swap.at) { const on = TODAY < it.swap.at, m = num(on ? it.mult : it.swap.mult); if (m > 0 && it.pk) it.pk = { ...it.pk, mult: m }; if (on && it.tag && !it.star) it.star = String(it.tag); it.disp = on && it.nameNow ? String(it.nameNow) : ""; } /* nameNow: 대체 기간 카드에 보일 이름(KM 12/9 "기존꺼 숨기고 변경된거 보이고") — 키·기록은 옛 이름 그대로 */
       /* 12/10 구매팀 공지(미니부라타 10pk 단위 340000063 → 8pk 단위 340002235, 12/10 주문부터 · 되돌림 없음): swap 없이 from(바뀌는 첫 주문일)·mult·nameNow만 있으면 그날부터 계속 */
       else if (num(it.mult) > 0 && (!it.from || TODAY >= it.from)) { if (it.pk) it.pk = { ...it.pk, mult: num(it.mult) }; it.disp = it.nameNow ? String(it.nameNow) : ""; }
+      /* 12/11 KM "계란 옆 노란 NEW처럼 변동 있는 거 표시": 구매팀 공지로 바뀐 품목 이름 옆 노란 '변경'(.nwtag.chgtag) — 임시 대체는 원복 주문일 전까지, from 변경은 그날부터 2주, ITEM_CHG(코드)는 until까지 */
+      it.chg = it.swap && it.swap.at ? (TODAY < it.swap.at ? `임시 대체 · ${it.swap.at.slice(5).replace("-", "/")} 주문부터 원래 품목` : "") : num(it.mult) > 0 && it.from && TODAY >= it.from && TODAY <= addDays(it.from, 13) ? `${it.from.slice(5).replace("-", "/")} 주문부터 ${num(it.mult)}${it.unit || ""} 단위${it.code ? ` · 코드 ${it.code}` : ""}` : "";
+      if (!it.chg) { const x = ITEM_CHG.find((x) => TODAY <= x.until && [it.code, ...(it.codes || [])].map(String).includes(x.code)); if (x) it.chg = x.s; }
       it.outStep = (c && c.outStep) || 0; // 꺼내 쓰는 단위 (버터라이스: 박스째 라인 리치인으로 → 재고가 40개씩 줄어듦)
       it.thaw = (c && c.thaw) || 0; // 냉동 품목 해동 일수: 입고 다음 날부터 쓸 수 있음 (고기·폭립·부라타·스프 등 24시간)
       it.recipeOnly = !!(c && c.recipeOnly); // 레시피에만 쓰는 품목 (파마산=라인, 설탕=프랩): 수불(A) 대신 레시피(B)로만 계산
@@ -2701,13 +2709,14 @@
     const out = [], end = addDays(TODAY, 9), dd = (d) => `${mmdd(d)}(${DOW[dow(d)]})`;
     Object.entries(db.vendorCfg || {}).forEach(([v, c]) => {
       const off = (c && Array.isArray(c.off) ? c.off : []).filter((d) => d >= TODAY && d <= end).sort();
-      if (off.length) out.push({ k: "off", t: `${v} ${off.map(dd).join("·")} 발주 없음`, s: c.note ? String(c.note).replace(/^구매팀\s*휴무\s*공지\s*:\s*/, "") : "" });
+      if (off.length) out.push({ k: "off", t: `${v} ${off.map(dd).join("·")} 발주 없음 (반영완료)`, s: c.note ? String(c.note).replace(/^구매팀\s*휴무\s*공지\s*:\s*/, "") : "" });
     });
     (((db["master.order"] || {}).rows) || []).forEach((r) => {
       if (!r || r.off) return;
-      if (r.swap && r.swap.at && TODAY < r.swap.at) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} 임시 대체 중`, s: `${dd(r.swap.at)} 주문부터 원래 품목${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}` });
-      else if (r.from && num(r.mult) > 0 && TODAY >= r.from && TODAY <= addDays(r.from, 13)) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} ${num(r.mult)}${r.unit || ""} 단위로 바뀜`, s: `${dd(r.from)} 주문부터${r.code ? ` · 코드 ${r.code}` : ""}` });
+      if (r.swap && r.swap.at && TODAY < r.swap.at) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} 임시 대체 중 (반영완료)`, s: `${dd(r.swap.at)} 주문부터 원래 품목${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}` });
+      else if (r.from && num(r.mult) > 0 && TODAY >= r.from && TODAY <= addDays(r.from, 13)) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} ${num(r.mult)}${r.unit || ""} 단위로 바뀜 (반영완료)`, s: `${dd(r.from)} 주문부터${r.code ? ` · 코드 ${r.code}` : ""}` });
     });
+    ITEM_CHG.forEach((x) => { if (TODAY <= x.until) out.push({ k: "chg", t: `${x.t} (반영완료)`, s: x.s }); }); /* 12/11 KM "메모에 (반영완료)" */
     return out;
   }
   function renderMemo() {
@@ -3715,7 +3724,7 @@
     // 품절 기록 (11/15 KM "2주안 기획들 실행해", 3번): 86 위험·검색한 품목·0을 센 품목·이미 기록한 품목에만 [품절 기록] → soldout.날짜 = {품목: "18:12"}.
     //  다시 누르면 지움. 품절 횟수를 재야 86 알림 효과("품절 −50%")를 볼 수 있음. 계산에는 아직 안 씀
     const soldMap = () => db["soldout." + TODAY] || {}, showSold = !preMode && (!!soldMap()[it.key] || !!rk86 || !!($("q") && $("q").value.trim()) || (counted(v) && num(v.s) === 0));
-    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.disp || it.name)}" data-short="${esc(cardName(it))}">${cardName(it) !== (it.disp || it.name) ? `<button type="button" class="nmbtn" aria-expanded="false">${esc(cardName(it))}</button>` : `<span class="nmt">${esc(cardName(it))}</span>`}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
+    const top = `<div class="c-top"><h2 class="c-name" style="--nmw:${Math.max(...cardName(it).split(/\s+/).map((w) => w.length))}" data-full="${esc(it.disp || it.name)}" data-short="${esc(cardName(it))}">${cardName(it) !== (it.disp || it.name) ? `<button type="button" class="nmbtn" aria-expanded="false">${esc(cardName(it))}</button>` : `<span class="nmt">${esc(cardName(it))}</span>`}${it.star ? `<span class="star" title="${esc(it.star)}" aria-label="${esc(it.star)}">★</span>` : ""}${it.nw ? `<span class="nwtag" title="MIS 주문등록에만 있던 품목 (11/20 추가)">NEW</span>` : ""}${it.chg ? `<span class="nwtag chgtag" title="${esc(it.chg)}">변경</span>` : ""}${vcfg(it).days ? `<span class="odtag" title="${esc(it.vendor || "")} 발주 요일">${vcfg(it).days.map((x) => DOW[x]).join("·")} 발주</span>` : ""}</h2>${tag86 || wkTag || tagShow ? `<span class="c-tags">${tag86}${wkTag}${tagShow}</span>` : ""}</div>`; /* 12/2 KM "예상재고 쪽에 보정·오차 등 글씨 안 보이게": 일치·보정·불일치 칩, 오차 % 칩, ± 범위는 카드에서 뺌(계산·리포트엔 그대로) */
     // 사전발주 ON: 예상 재고와 사전발주 필요량 두 칸만
     if (preMode) {
       const d0 = pDay(), pc = preCalc(it, v, d0), w0 = pc.w, inc0 = incomingOf(it, d0); // 입고예정은 실제로 넣은 발주만
