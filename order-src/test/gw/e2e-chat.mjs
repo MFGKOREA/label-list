@@ -113,6 +113,14 @@ await sleep(1500);
 ok((await pg.$$("#chatPics .chat-pic")).length === 3, "한 번에 최대 3장");
 await pg.click("#chatPics .chat-pic button"); await sleep(150);
 ok((await pg.$$("#chatPics .chat-pic")).length === 2, "[×]로 한 장 빼기");
+// 12/10 피클 ↔ 쿠리: 피클이 물은 말풍선에 '피클' 표시 · 쿠리가 피클에게 보낸 답에 '피클에게 보냄'
+gas.post({ action: "set", key: "boardChat", value: { msgs: [{ r: "u", t: "오늘 매출 어때?", at: Date.now() - 60e3, src: "pickle" }, { r: "a", t: "결론: 시험 답", at: Date.now() - 50e3 }, { r: "u", t: "피클한테 전해 줘", at: Date.now() - 40e3 }, { r: "a", t: "보냈어요", at: Date.now() - 30e3, pk: 1 }], at: Date.now() } });
+await pg.keyboard.press("Escape"); await sleep(300);
+await pg.reload(); await pg.waitForSelector("#memoAsk", { timeout: 20000 }); await sleep(600);
+await pg.click("#memoAsk"); await sleep(500);
+const pk = await pg.evaluate(() => ({ src: [...document.querySelectorAll(".chat-m.u.pk .chat-src")].map((x) => x.textContent), u: document.querySelectorAll(".chat-m.u:not(.pk)").length, sent: [...document.querySelectorAll(".chat-m.a .chat-pk")].map((x) => x.textContent) }));
+ok(pk.src.join() === "피클" && pk.u === 1 && pk.sent.join() === "피클에게 보냄", "피클 질문 말풍선 '피클' · 보낸 답 '피클에게 보냄'", JSON.stringify(pk));
+if (SHOT) await pg.screenshot({ path: SHOT + "/chat-pickle.png" });
 ok(await pg.evaluate(() => document.documentElement.scrollWidth <= 390), "가로로 넘치지 않음");
 ok(!errs.length, "화면 오류 없음", errs.join(" | "));
 await b.close();

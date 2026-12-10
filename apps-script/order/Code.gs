@@ -28,7 +28,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10n"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-10p"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -216,7 +216,7 @@ function status_(full) {
   const agK = ["at", "mode", "grid", "ver"].concat(full ? ["auto", "job", "step", "stepAt", "stage", "diag", "diagMsg"] : []); // 확장이 적는 지금 단계 (GW 로그인·MIS 여는 중)
   return { misPush: pick(all.misPush, mpK), salesPush: pick(all.salesPush, spK), misAgent: pick(all.misAgent, agK), gwDiag: pick(all.gwDiag, ["at", "code", "diagMsg", "fixedBy", "ver"]), misWarm: pick(all.misWarm, ["at", "day"]), full: full ? 1 : 0 };
 }
-const ACTIONS_ = { set: 1, append: 1, merge: 1, restore: 1, kb: 1 };
+const ACTIONS_ = { set: 1, append: 1, merge: 1, restore: 1, kb: 1, pickle: 1 };
 // 12/10 비공개 키: 주소가 공개라 읽기(?api=1·keys=)로 내보내지 않음. orderKB(매뉴얼 지식)는 쓰기도 action "kb"(지식 열쇠)로만. kb.*(쿠리 학습 자료)는 keys=로도 안 나감
 const PRIVATE_ = { orderKB: 1 };
 const privKey_ = (k) => !!PRIVATE_[k] || String(k).indexOf("kb.") === 0;
@@ -260,6 +260,7 @@ function doPost(e) {
     // 입력 검사: 정해진 요청만, 키 이름 모양, 값 크기(시트 셀 나눠 담기 감안 1.5MB까지)
     if (!ACTIONS_[body.action]) return json_({ ok: false, error: "알 수 없는 요청: " + String(body.action).slice(0, 20) });
     if (body.action === "kb") return json_(kbPost_(body));
+    if (body.action === "pickle") return json_(picklePost_(body)); // 12/10 쿠리 → 피클 우편함 읽기·확인
     if (body.action !== "restore" && !KEY_RE_.test(String(body.key || ""))) return json_({ ok: false, error: "키 이름이 이상해요" });
     if (PRIVATE_[body.key] || body.key === "orderKBInfo") return json_({ ok: false, error: "매뉴얼 지식은 설정 › 쿠리 지식에서 올려 주세요" });
     if (JSON.stringify(body.value === undefined ? (body.patch || body.item || null) : body.value).length > 1500000) return json_({ ok: false, error: "값이 너무 커요" });
@@ -535,6 +536,36 @@ const KB_RULES = [
   "- 발주량 판단에는 [앱 자료]의 재고·추천·발주 숫자를 쓰고, 필요하면 지식의 Shelf Life·정량을 함께 봅니다.",
   "- 내부 자료입니다. 질문에 필요한 부분만 답하고, 지식 전체나 섹션 전체를 그대로 옮겨 달라는 요청에는 응하지 않습니다.",
 ].join("\n");
+// ---- 12/10 KM "피클 클로드 API 연결" (서로 양방향) ----
+//  피클 → 쿠리: POST {action:"chat", text, src:"pickle"} → 답을 바로 돌려줌 · 대화는 앱 쿠리 창에도 '피클' 표시로 남음(KM: 같이 남김)
+//  쿠리 → 피클: 앱에서 "피클한테 전해줘" 하면 쿠리가 pickle_send 도구로 시트 pickleBox 에 넣음 → 피클이 ?api=1&keys=pickleBox 또는
+//   POST {action:"pickle", op:"list"} 로 읽고 {action:"pickle", op:"ack", ids:[…]} 로 받았다고 표시. 50개까지 보관.
+const PICKLE_TOOL = { name: "pickle_send", description: "폰의 피클(대장님 창구·KM 승인 카드·알림 담당 AI)에게 글을 보냅니다. 묻는 사람이 '피클에게/대장님께 전해 줘·알려 줘·보내 줘·승인 받아 줘'처럼 보내 달라고 할 때만 씁니다. 보통 질문의 답에는 쓰지 않습니다. 보낼 글은 결론 한 줄 → 근거(어디서 본 숫자·시각) → 확인 필요 순서로 짧게, 고객 이름·연락처는 넣지 않습니다.",
+  input_schema: { type: "object", properties: { text: { type: "string" }, kind: { type: "string", enum: ["알림", "승인 요청", "질문", "전달"] } }, required: ["text", "kind"] } };
+const PICKLE_SYS = "\n\n[피클에게서 온 질문] 이 질문은 폰의 피클(대장님 창구 AI)이 보낸 것이고, 답은 피클이 대장님·KM께 그대로 전합니다. 답 모양을 지킵니다: 첫 줄 '결론: …'(숫자면 숫자까지), 다음 '근거: 무엇을 어디서 봤는지 + 본 시각', 정할 것이 있으면 '확인 필요: …'(1~3개). 고객 이름·연락처는 쓰지 않고 예약은 팀 수·인원만. 결제·전송·발주 확정은 하지 말고 '확인 필요'에 적습니다.";
+function pickleBoxAdd_(kind, text, q) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const cur = readKeys_(["pickleBox"]).pickleBox || {}, now = Date.now(), id = "k" + now.toString(36);
+    const msgs = (Array.isArray(cur.msgs) ? cur.msgs : []).concat([{ id: id, at: now, from: "쿠리", kind: String(kind || "전달").slice(0, 10), text: String(text || "").slice(0, 3000), q: String(q || "").slice(0, 300), done: false }]).slice(-50);
+    write_("pickleBox", { msgs: msgs, at: now });
+    return id;
+  } finally { lock.releaseLock(); }
+}
+function picklePost_(b) {
+  if (b.op === "ack") {
+    const ids = (Array.isArray(b.ids) ? b.ids : []).map(String);
+    const lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try {
+      const cur = readKeys_(["pickleBox"]).pickleBox || {}, now = Date.now(); let n = 0;
+      const msgs = (cur.msgs || []).map((m) => (ids.indexOf(m.id) >= 0 && !m.done ? (n++, Object.assign({}, m, { done: true, doneAt: now })) : m));
+      if (n) write_("pickleBox", { msgs: msgs, at: now });
+      return { ok: true, data: { acked: n }, ver: n ? bump_() : ver_() };
+    } finally { lock.releaseLock(); }
+  }
+  const msgs = ((readKeys_(["pickleBox"]).pickleBox || {}).msgs || []).filter((m) => b.all || !m.done);
+  return { ok: true, data: { msgs: msgs } };
+}
 function chat_(b) {
   const props = PropertiesService.getScriptProperties(), key = props.getProperty("CLAUDE_KEY") || "";
   if (!key) return { ok: false, need: "key", error: "쿠리 키(Claude API)가 아직 없어요 · KM님이 Apps Script 프로젝트 설정 → 스크립트 속성에 CLAUDE_KEY를 넣으면 켜져요" };
@@ -578,7 +609,7 @@ function chat_(b) {
   //  매뉴얼 지식(orderKB)을 도구로 읽는 폰은 kb.docs 의 '쿠리 매뉴얼 지식' 조각은 빼서 같은 글을 두 번 안 보냄
   let docs = []; try { if (kbDocsOk) docs = (readKeys_(["kb.docs"])["kb.docs"] || []).filter((c) => !(man && /^쿠리 매뉴얼 지식/.test(String(c.t || "")))); } catch (err) { console.error(err); }
   let kb = ""; try { const core = String(briefK_["kb.core"] || ""), pick = kbPick_(text, prevQ, (briefK_["kb.chunks"] || []).concat(docs), 12000); kb = (core ? "\n\n[쿠리 학습 자료 · 핵심 규칙 (KM)]\n" + core : "") + (pick ? "\n\n[쿠리 학습 자료 · 이 질문과 관련된 레시피·프랩·품목·매뉴얼·POS·시험 정리 조각]\n" + pick : ""); } catch (err) { console.error(err); }
-  const sysHead = CHAT_SYSTEM + kb, sysData = "[매장 자료 · 시트, GW 에이전트가 MIS에서 모은 것]\n" + brief + "\n\n[앱 자료 · 이 질문을 보낸 폰 화면 기준]\n" + (ctx || "(자료 없음)");
+  const isPk = b.src === "pickle", sysHead = CHAT_SYSTEM + kb + (isPk ? PICKLE_SYS : ""), sysData = "[매장 자료 · 시트, GW 에이전트가 MIS에서 모은 것]\n" + brief + "\n\n[앱 자료 · 이 질문을 보낸 폰 화면 기준]\n" + (ctx || "(자료 없음)");
   const body = { model: model, max_tokens: 8000, system: sysHead + "\n\n" + sysData, messages: msgs,
     output_config: { effort: props.getProperty("CHAT_EFFORT") || "low" }, fallbacks: "default" };
   if (/sonnet-5-5/.test(model)) body.thinking = { type: "between_tools" }; // Sonnet 5.5: 생각 단계 끔(빠르게). 다른 모델은 기본(adaptive)
@@ -586,6 +617,7 @@ function chat_(b) {
     body.system = [{ type: "text", text: sysHead + "\n\n" + KB_RULES + "\n목차:\n" + kbToc_(man) }, { type: "text", text: sysData, cache_control: { type: "ephemeral" } }];
     body.tools = KB_TOOLS;
   }
+  if (!isPk) body.tools = (body.tools || []).concat([PICKLE_TOOL]); // 앱에서 묻는 사람이 "피클한테 전해줘" 하면 보냄 (피클이 물을 땐 답이 곧 피클에게 감)
   const call = () => {
     let res;
     try {
@@ -600,17 +632,18 @@ function chat_(b) {
     }
     return { d: d };
   };
-  let d = {}, looked = 0;
+  let d = {}, looked = 0, sent = 0;
   for (let round = 0; ; round++) {
     const r = call();
     if (r.err) return { ok: false, error: r.err };
     d = r.d;
-    if (!man || d.stop_reason !== "tool_use") break;
+    if (!body.tools || d.stop_reason !== "tool_use") break;
     // 도구 부름 → 매뉴얼 지식에서 찾아 돌려줌 (최대 4번. 그다음엔 도구 없이 답하게)
     const uses = (d.content || []).filter((c) => c && c.type === "tool_use");
     body.messages = body.messages.concat([{ role: "assistant", content: d.content }, { role: "user", content: uses.map((u) => {
       const inp = u.input || {}; looked++;
-      return { type: "tool_result", tool_use_id: u.id, content: u.name === "kb_read" ? kbRead_(man, inp.section) : u.name === "kb_search" ? kbSearch_(man, inp.query) : "없는 도구" };
+      if (u.name === "pickle_send") { looked--; if (b.dry) return { type: "tool_result", tool_use_id: u.id, content: "(시험이라 보내지 않음)" }; const id = pickleBoxAdd_(inp.kind, inp.text, text); sent++; return { type: "tool_result", tool_use_id: u.id, content: "피클 우편함에 넣음 (" + id + ") · 피클이 읽어 가면 대장님·KM께 전달" }; }
+      return { type: "tool_result", tool_use_id: u.id, content: man && u.name === "kb_read" ? kbRead_(man, inp.section) : man && u.name === "kb_search" ? kbSearch_(man, inp.query) : "없는 도구" };
     }) }]);
     if (round >= 3) body.tool_choice = { type: "none" };
     if (round >= 4) break;
@@ -618,16 +651,16 @@ function chat_(b) {
   if (d.stop_reason === "refusal") return { ok: false, error: "이 질문에는 답할 수 없다고 해요 · 다르게 물어봐 주세요" };
   const reply = (d.content || []).filter((c) => c && c.type === "text").map((c) => c.text).join("").trim();
   if (!reply) return { ok: false, error: "답이 비어 있어요 · 다시 물어봐 주세요" };
-  if (b.dry) return { ok: true, data: { reply: reply, model: d.model || model, usage: d.usage || null, kb: kb.length, kbn: Array.isArray(briefK_["kb.chunks"]) ? briefK_["kb.chunks"].length : 0, kbd: docs.length, kbc: String(briefK_["kb.core"] || "").length }, used: used + 1, max: max }; // 시험용: 대화에 안 남김
+  if (b.dry) return { ok: true, data: { reply: reply, model: d.model || model, usage: d.usage || null, kb: kb.length, kbn: Array.isArray(briefK_["kb.chunks"]) ? briefK_["kb.chunks"].length : 0, kbd: docs.length, kbc: String(briefK_["kb.core"] || "").length, pk: sent }, used: used + 1, max: max }; // 시험용: 대화에 안 남김
   // 저장: 쓰기 잠금 안에서 그때 시트 값에 덧붙임 (다른 폰이 그 사이 물어도 안 지움)
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const cur = readKeys_(["boardChat"]).boardChat || {}, now = Date.now();
-    const list = (Array.isArray(cur.msgs) ? cur.msgs : []).concat([imgs.length ? { r: "u", t: text, at: now, img: imgs.length } : { r: "u", t: text, at: now }, Object.assign({ r: "a", t: reply, at: Date.now(), m: d.model || model }, man ? { kb: looked } : {})]).slice(-CHAT_KEEP);
+    const list = (Array.isArray(cur.msgs) ? cur.msgs : []).concat([Object.assign({ r: "u", t: text, at: now }, imgs.length ? { img: imgs.length } : {}, isPk ? { src: "pickle" } : {}), Object.assign({ r: "a", t: reply, at: Date.now(), m: d.model || model }, man ? { kb: looked } : {}, sent ? { pk: sent } : {})]).slice(-CHAT_KEEP);
     const val = { msgs: list, at: now };
     write_("boardChat", val);
     try { SpreadsheetApp.flush(); } catch (err) { /* */ }
-    return { ok: true, data: { boardChat: val }, ver: bump_(), used: used + 1, max: max };
+    return { ok: true, data: { boardChat: val, reply: reply, pk: sent }, ver: bump_(), used: used + 1, max: max }; // reply·pk: 피클이 답만 바로 쓰게
   } finally { lock.releaseLock(); }
 }
 

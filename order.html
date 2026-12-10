@@ -2133,6 +2133,12 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 .chat-list { overflow-y: auto; overscroll-behavior: contain; padding: 14px 14px 8px; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
 .chat-m { max-width: 86%; padding: 9px 12px; border-radius: 16px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-m.u { align-self: flex-end; background: var(--fg); color: var(--bg); border-bottom-right-radius: 6px; }
+/* 12/10 피클 ↔ 쿠리: 피클이 물은 말풍선 · 쿠리가 피클에게 보낸 답 표시 */
+.chat-m.u.pk { background: #2f6b4f; color: #fff; }
+.chat-src { display: block; font-size: 11px; font-weight: 700; opacity: .85; margin-bottom: 2px; }
+.chat-pk { display: block; margin-top: 6px; font-size: 11px; font-weight: 700; color: #2f6b4f; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chat-pk { color: #7fc8a0; } }
+:root[data-theme="dark"] .chat-pk { color: #7fc8a0; }
 .chat-m.a { align-self: flex-start; background: var(--surface); box-shadow: var(--shadow); border-bottom-left-radius: 6px; }
 .chat-m.a b { font-weight: 800; }
 .chat-m.err { align-self: stretch; max-width: none; background: color-mix(in srgb, #e5484d 12%, transparent); color: var(--fg); font-size: 13px; }
@@ -5573,7 +5579,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     $("chatGo").disabled = chatBusy; $("chatNew").hidden = !ms.length || chatBusy;
     if (sig === chatSig) return; chatSig = sig;
     let html = "", lastT = 0;
-    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${CHAT_AV}<div class="chat-m a">${chatFmt(m.t)}</div></div>` : `<div class="chat-m u">${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
+    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${CHAT_AV}<div class="chat-m a">${chatFmt(m.t)}${m.pk ? `<span class="chat-pk">피클에게 보냄</span>` : ""}</div></div>` : `<div class="chat-m u${m.src === "pickle" ? " pk" : ""}">${m.src === "pickle" ? `<span class="chat-src">피클</span>` : ""}${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
     if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
     if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;

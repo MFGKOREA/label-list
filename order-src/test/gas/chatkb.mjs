@@ -32,7 +32,7 @@ g.cache.kb_fail = "0";
 // 채팅: 열쇠 없으면 지식 없이 (예전 그대로)
 script = [(b) => ({ stop_reason: "end_turn", content: [{ type: "text", text: "모름" }] })];
 r = g.post({ action: "chat", text: "미니양배추 shelf?" });
-ok(r.ok && typeof calls[0].system === "string" && !calls[0].tools && !calls[0].system.includes("Shelf Life 품목") && !calls[0].system.includes("[매뉴얼 지식]"), "열쇠 없는 폰: 도구·매뉴얼 지식 없음");
+ok(r.ok && typeof calls[0].system === "string" && (calls[0].tools || []).map((t) => t.name).join() === "pickle_send" && !calls[0].system.includes("Shelf Life 품목") && !calls[0].system.includes("[매뉴얼 지식]"), "열쇠 없는 폰: 매뉴얼 도구·지식 없음 (피클 보내기 도구만, 12/10)");
 r = g.post({ action: "chat", text: "a", kk: "nope-nope" });
 ok(!r.ok && r.kbBad && calls.length === 1, "틀린 열쇠: API 안 부르고 안내");
 
@@ -46,7 +46,7 @@ r = g.post({ action: "chat", text: "미니양배추 며칠 써?", kk: "fake-test
 const c0 = calls[0], c1 = calls[1];
 ok(r.ok && calls.length === 2, "도구 한 번 → 답 (API 2번)", JSON.stringify(r).slice(0, 200));
 ok(Array.isArray(c0.system) && c0.system[0].text.includes("Shelf Life 품목 (2줄)") && !c0.system[0].text.includes("SECRET-LINE") && c0.system[1].text.includes("오늘 12/10") && c0.system[1].cache_control.type === "ephemeral", "system: 규칙+목차(내용 없음) · 앱 자료에 캐시 표시");
-ok(c0.tools.map((t) => t.name).join() === "kb_search,kb_read", "도구 두 개");
+ok(c0.tools.map((t) => t.name).join() === "kb_search,kb_read,pickle_send", "도구: 매뉴얼 찾기·읽기 + 피클 보내기(12/10)");
 ok(c0.system[0].text.includes("[매뉴얼 지식]") && c0.system[0].text.includes("이름은 '쿠리'") && c0.system[1].text.includes("[매장 자료"), "이름 쿠리 · 매장 자료는 뒤 블록");
 const tr = c1.messages.at(-1).content;
 ok(c1.messages.at(-2).role === "assistant" && c1.messages.at(-2).content[1].id === "t1" && tr[0].tool_use_id === "t1" && /미니양배추.*3일/.test(tr[0].content) && /5℃ 이하/.test(tr[1].content), "찾은 줄·섹션을 tool_result로 돌려줌", JSON.stringify(tr).slice(0, 300));

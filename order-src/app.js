@@ -2814,7 +2814,7 @@
     $("chatGo").disabled = chatBusy; $("chatNew").hidden = !ms.length || chatBusy;
     if (sig === chatSig) return; chatSig = sig;
     let html = "", lastT = 0;
-    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${CHAT_AV}<div class="chat-m a">${chatFmt(m.t)}</div></div>` : `<div class="chat-m u">${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
+    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${CHAT_AV}<div class="chat-m a">${chatFmt(m.t)}${m.pk ? `<span class="chat-pk">피클에게 보냄</span>` : ""}</div></div>` : `<div class="chat-m u${m.src === "pickle" ? " pk" : ""}">${m.src === "pickle" ? `<span class="chat-src">피클</span>` : ""}${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
     if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
     if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
