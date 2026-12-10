@@ -169,13 +169,13 @@ ok(supRows === 0, "소모품·세제는 인벤토리에서 뺌");
 // 최첨단판(11/26): 더하기 셈 · MIS 단위(계란 판=30개) · 예상과 차이 · 안 센 것 거르기
 const setRaw = (re, v) => p.evaluate(([re, v]) => { const i = [...document.querySelectorAll("#invBody input[data-part=raw]")].find((x) => new RegExp(re).test(x.getAttribute("aria-label"))); i.value = v; i.dispatchEvent(new Event("change", { bubbles: true })); }, [re, v]);
 await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200);
-await setRaw("계란", "60+30");
+await setRaw("계란", "2+1"); // 12/10 KM "계란은 한팩에 30알": 앱에서 판으로 셈(실제 기록 5.5·2.5) → MIS 판 1:1
 await setRaw("꿀\\(사양벌꿀\\)", "3+2+0.5");
 const honey = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row")].find((r) => /꿀\(사양벌꿀\)/.test(r.textContent)).querySelector(".inv-eq").textContent);
 ok(honey === "= 5.5", "더하기 셈 3+2+0.5 = 5.5");
 const rowsAll = await p.evaluate(() => window.__orderCalc.invRows());
 const egg = rowsAll.find((r) => /계란/.test(r.name));
-ok(egg && egg.mis === "판" && Math.abs(egg.f - 1 / 30) < 1e-3, "계란: 앱 EA → MIS 판(30개) 환산 " + JSON.stringify(egg));
+ok(egg && egg.mis === "판" && egg.f === 1 && egg.pkEa === 30, "계란: 앱 1(판 30개) = MIS 1판 " + JSON.stringify(egg));
 ok(rowsAll.some((r) => r.misOnly) && !rowsAll.some((r) => /와인|Sauvignon|콜라|사이다/.test(r.name)), "MIS에만 있는 품목도 셈 · 주류·음료는 뺌");
 await p.click("#invFilt [data-f=todo]"); await p.waitForTimeout(150);
 const todoHasEgg = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row")].some((r) => /계란/.test(r.textContent)));
@@ -183,7 +183,7 @@ ok(!todoHasEgg, "안 센 것: 센 품목(계란)은 안 보임");
 await p.click("#invFilt [data-f=all]");
 await p.click("#invSeg [data-iv=sum]"); await p.waitForTimeout(200);
 const eggSum = await p.evaluate(() => { const r = [...document.querySelectorAll(".inv-t tbody tr")].find((x) => /계란/.test(x.textContent)); return r && [...r.children].map((c) => c.textContent); });
-ok(eggSum && /^3판/.test(eggSum[4]), "합계: 계란 90개 = MIS 3판 " + JSON.stringify(eggSum));
+ok(eggSum && /^3판/.test(eggSum[4]), "합계: 계란 2+1판 = MIS 3판 " + JSON.stringify(eggSum));
 // 엔터 = 저장하고 다음 품목 셈 칸으로 (11/26 KM)
 await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200);
 const ids0 = await p.$$eval("#invBody input[data-part=raw]", (a) => { const k = a.findIndex((x, i) => i >= 5 && !x.value && a[i + 1] && !a[i + 1].value); return a.slice(k, k + 2).map((x) => x.dataset.id); }); // 앞 시험이 채운 칸은 피함(품목이 늘면 자리가 밀림)

@@ -6619,6 +6619,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const ac = it.pk.g || it.pk.ml ? { g: it.pk.g || it.pk.ml } : it.pk.ea ? { ea: it.pk.ea } : null;
     const r4 = (v) => Math.round(v * 1e9) / 1e9; // 1/30처럼 나누어떨어지지 않는 값도 그대로 (300개 = 10판, 9.99판 아님)
     if (ac && mc && ac.g && mc.g) { const f = r4(ac.g / mc.g); return { f, how: f === 1 && au === mu ? "" : `1${au} ${won(ac.g)}g = MIS ${invF(f)}${mr.unit}` }; }
+    // 12/10 KM "계란은 한팩에 30알": 앱에서 판(팩)으로 세는 품목(설정 1팩 = 30개 = MIS 1판 30개)은 1:1 — 예전엔 낱개로 보고 ÷30 (5.5판 → MIS 0.18판)
+    if (ac && ac.ea > 1 && mc && mc.ea > 1 && !mc.g) { const f = r4(ac.ea / mc.ea); return { f, how: f === 1 ? `앱 1 = 1${mr.unit} (${mc.ea}개)` : `앱 1 = ${ac.ea}개 = MIS ${invF(f)}${mr.unit}` }; }
     if (mc && mc.ea > 1 && /^(EA|개)$/.test(au)) return { f: r4(1 / mc.ea), how: `1${mr.unit} = ${mc.ea}개`, soft: !ac };
     if (/^(EA|PK|CAN|BTL|단)$/.test(au) && /^(EA|PK|CAN|BTL)$/.test(mu)) return { f: 1, how: `${au} 1 = ${mr.unit} 1로 봄`, soft: true };
     return null;
