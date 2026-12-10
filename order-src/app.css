@@ -2075,3 +2075,19 @@ button.bm-row:active { background: var(--fill); }
 #pOrder details.fbox[open] .fb-s::before { content: "접기 ▴"; }
 #pOrder details.fbox[open] > summary { margin-bottom: 6px; }
 #pOrder details.fbox > .filters { margin-bottom: 0; }
+
+/* 12/10 메모 카드 (GW 전송 카드와 요일 칸 사이) */
+.memo { background: var(--surface); border-radius: 16px; padding: 12px 14px; box-shadow: var(--shadow); margin-bottom: 14px; display: grid; gap: 8px; }
+.memo-h { display: flex; align-items: center; gap: 8px; }
+.memo-h b { font-size: 14px; font-weight: 700; }
+.memo-at { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.memo-ed { margin-left: auto; border: 0; background: var(--fill); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; border-radius: 999px; padding: 6px 12px; min-height: 32px; touch-action: manipulation; }
+.memo-n { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 8px; align-items: start; font-size: 13px; line-height: 1.45; }
+.memo-n b { font-weight: 700; display: block; }
+.memo-n span:not(.memo-dot) { color: var(--muted); display: block; text-wrap: pretty; }
+.memo-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 6px; background: var(--accent, #3d8a6a); }
+.memo-n.off .memo-dot { background: #e5484d; }
+.memo-t { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.memo-ph { margin: 0; font-size: 13px; color: var(--muted); }
+.memo-in { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; line-height: 1.45; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--fg); resize: vertical; }
+.memo-act { display: flex; justify-content: flex-end; gap: 8px; }

@@ -2686,8 +2686,48 @@
   }
   window.addEventListener("resize", () => { if (!$("v-main").hidden) { drawWeekArc(); drawWeekArc($("preArc"), $("preStrip")); } });
   let risk86Open = false; /* 86 위험 접힘 (12/6) — 다시 그려도 펼친 상태 유지 */
+  // ---- 메모 카드 (12/10 KM "발주 전송이랑 요일칸 사이에 메모카드") ----
+  //  자동: 업체 발주 없는 날(vendorCfg.off, 오늘~9일 뒤) · 품목 바뀜(master.order swap = 임시 대체 기간, from = 바뀐 뒤 2주)
+  //  자유 메모: 시트 boardMemo = { text, at } (모든 폰에 보임). 고치는 동안은 다시 그리지 않음(memoEditing)
+  let memoEditing = false;
+  const memoShort = (n) => String(n || "").replace(/_+\d+\s*(?:pk|개|ea)?\s*단위\s*발주.*$/i, "").trim();
+  function memoNotes() {
+    const out = [], end = addDays(TODAY, 9), dd = (d) => `${mmdd(d)}(${DOW[dow(d)]})`;
+    Object.entries(db.vendorCfg || {}).forEach(([v, c]) => {
+      const off = (c && Array.isArray(c.off) ? c.off : []).filter((d) => d >= TODAY && d <= end).sort();
+      if (off.length) out.push({ k: "off", t: `${v} ${off.map(dd).join("·")} 발주 없음`, s: c.note ? String(c.note).replace(/^구매팀\s*휴무\s*공지\s*:\s*/, "") : "" });
+    });
+    (((db["master.order"] || {}).rows) || []).forEach((r) => {
+      if (!r || r.off) return;
+      if (r.swap && r.swap.at && TODAY < r.swap.at) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} 임시 대체 중`, s: `${dd(r.swap.at)} 주문부터 원래 품목${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}` });
+      else if (r.from && num(r.mult) > 0 && TODAY >= r.from && TODAY <= addDays(r.from, 13)) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} ${num(r.mult)}${r.unit || ""} 단위로 바뀜`, s: `${dd(r.from)} 주문부터${r.code ? ` · 코드 ${r.code}` : ""}` });
+    });
+    return out;
+  }
+  function renderMemo() {
+    const el = $("memoCard"); if (!el || memoEditing) return;
+    if (preMode) { el.hidden = true; return; }
+    const m = db.boardMemo || {}, txt = String(m.text || "").trim(), notes = memoNotes();
+    el.hidden = false;
+    const at = m.at ? new Date(m.at) : null, atS = at ? `${at.getMonth() + 1}.${String(at.getDate()).padStart(2, "0")} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "";
+    const html = `<div class="memo-h"><b>메모</b>${txt && atS ? `<span class="memo-at">${atS}</span>` : ""}<button type="button" class="memo-ed" id="memoEdit">${txt ? "고치기" : "+ 메모"}</button></div>`
+      + notes.map((n) => `<div class="memo-n ${n.k}"><span class="memo-dot" aria-hidden="true"></span><div><b>${esc(n.t)}</b>${n.s ? `<span>${esc(n.s)}</span>` : ""}</div></div>`).join("")
+      + (txt ? `<p class="memo-t">${esc(txt)}</p>` : notes.length ? "" : `<p class="memo-ph">공지·전달할 것을 적어 두면 모든 폰에 보여요</p>`);
+    if (el.dataset.h === html) return;
+    el.dataset.h = html; el.innerHTML = html;
+    $("memoEdit").onclick = memoEdit;
+  }
+  function memoEdit() {
+    const el = $("memoCard"), m = db.boardMemo || {};
+    memoEditing = true; el.dataset.h = "";
+    el.innerHTML = `<div class="memo-h"><b>메모</b></div><textarea class="memo-in" id="memoIn" rows="4" maxlength="600" placeholder="예) 12/11 새싹농산 발주 없음 → 오늘 월요일 사용량까지">${esc(m.text || "")}</textarea><div class="memo-act"><button type="button" class="btn ghost" id="memoCancel">취소</button><button type="button" class="btn" id="memoSave">저장</button></div>`;
+    const ta = $("memoIn"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    $("memoCancel").onclick = () => { memoEditing = false; renderMemo(); };
+    $("memoSave").onclick = () => { const t = ta.value.replace(/\s+$/, "").slice(0, 600); memoEditing = false; setKey("boardMemo", { text: t, at: Date.now() }); renderMemo(); toast(t ? "메모 저장 · 모든 폰에 보여요" : "메모를 지웠어요"); };
+  }
   function renderMain() {
     renderTop();
+    renderMemo();
     // 사전발주 ON면 고른 발주일 기준으로 요일 띠·안내를 보여줌
     const od = preMode ? pDay() : TODAY;
     const M = model(), win = orderWindow(od);
