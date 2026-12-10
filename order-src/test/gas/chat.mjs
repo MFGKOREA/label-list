@@ -83,7 +83,7 @@ g.post({ action: "set", key: "kb.chunks", value: [
   { t: "라인 레시피 X-2 부라타샐러드", k: "부라타샐러드|미니부라타치즈|샐러드믹스", x: "[라인 레시피 X-2 부라타샐러드] 재료: 채소 1컵" },
   { t: "품목 양송이스프", k: "양송이스프가짜|000000001", x: "[품목 양송이스프(가짜)] 단가 1,234원" }] });
 g.post({ action: "chat", text: "방울양배추 내일 사용량" });
-ok(lastB.system.includes("[오더 학습 자료 · 핵심 규칙") && lastB.system.includes("가짜고기 1 = 가짜 스테이크") && lastB.system.includes("방울양배추 포션] 원재료 미니양배추") && !lastB.system.includes("부라타샐러드] 재료") && !lastB.system.includes("1,234원"), "학습 자료: 핵심 규칙은 늘 · 질문에 맞는 조각(방울양배추)만", lastB.system.slice(lastB.system.indexOf("[오더 학습"), lastB.system.indexOf("[오더 학습") + 300));
+ok(lastB.system.includes("[쿠리 학습 자료 · 핵심 규칙") && lastB.system.includes("가짜고기 1 = 가짜 스테이크") && lastB.system.includes("방울양배추 포션] 원재료 미니양배추") && !lastB.system.includes("부라타샐러드] 재료") && !lastB.system.includes("1,234원"), "학습 자료: 핵심 규칙은 늘 · 질문에 맞는 조각(방울양배추)만", lastB.system.slice(lastB.system.indexOf("[오더 학습"), lastB.system.indexOf("[오더 학습") + 300));
 g.post({ action: "chat", text: "부라타 샐러드 만드는 법" });
 ok(lastB.system.includes("부라타샐러드] 재료") && !lastB.system.includes("1,234원"), "부라타 질문 → 부라타 레시피 조각 (단가 조각은 안 감)");
 const all = g.get({ api: "1" }).data;

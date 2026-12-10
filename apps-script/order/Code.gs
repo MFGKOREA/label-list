@@ -28,7 +28,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10e"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-10f"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -87,7 +87,7 @@ function readAll_() {
   const rows = sh.getRange(2, 1, last - 1, 3).getValues();
   const parts = Object.create(null); // 키 이름이 constructor 등이어도 안 깨지게 (11/12)
   rows.forEach(([key, part, value]) => {
-    if (!key || String(key).indexOf("kb.") === 0) return; // 12/10 오더 학습 자료(kb.*, 13만 자)는 앱 전체 읽기에 넣지 않음 — 채팅 때만 readKeys_로
+    if (!key || String(key).indexOf("kb.") === 0) return; // 12/10 쿠리 학습 자료(kb.*, 13만 자)는 앱 전체 읽기에 넣지 않음 — 채팅 때만 readKeys_로
     const p = Number(part) || 0;
     if (p === 0 || !parts[key]) parts[key] = []; // part 0 = 새 묶음 시작 (옛 묶음이 위에 남아 있어도 아래쪽 새 묶음을 씀)
     parts[key][p] = String(value);
@@ -304,7 +304,7 @@ function doPost(e) {
 // 12/10 KM 'GW 에이전트랑 연결해서 데이터 알도록': 질문마다 시트에서 GW Agent가 모은 자료(매출·점장 예상·메뉴 판매·MIS 발주/입고/이동·날씨·행사·품절·전송 상태)를 요약(storeBrief_)해 같이 줌
 const CHAT_KEEP = 60, CHAT_HIST = 16;
 const CHAT_SYSTEM = [
-  "당신의 이름은 '오더'입니다. MG 수원점 발주·프랩 앱 안에 있는 도우미이고, Anthropic의 Claude 모델로 움직입니다. 점장 KM(신우 님)과 직원이 발주·재고·프랩·입고를 물어봅니다.",
+  "당신의 이름은 '쿠리'입니다. MG 수원점 발주·프랩 앱 안에 있는 도우미이고, Anthropic의 Claude 모델로 움직입니다. 점장 KM(신우 님)과 직원이 발주·재고·프랩·입고를 물어봅니다.",
   "- 한국어로 짧게, 결론 먼저. 휴대폰 채팅창이라 표(|)·제목(#)은 쓰지 말고 '- ' 목록과 **굵게**만 씁니다. 긴 설명은 피합니다.",
   "- 숫자는 아래 [매장 자료](시트 · GW 에이전트가 MIS에서 모음)와 [앱 자료](질문한 폰의 발주 화면 계산)에 있는 것만 쓰고, 어디서 나온 숫자인지 짧게 밝힙니다(예: MIS 입고, 앱 계산, 점장 예상). 자료에 없으면 '모름'이라고 하고 어디서 확인할지 알려 줍니다.",
   "- 당신은 읽고 답만 합니다. 시트에 쓰기·MIS 전송·배포·설정 변경은 못 합니다. 그런 일은 앱에서 직접 하거나, 앱 고치기는 개발 담당 클로드(Claude 앱 대화)에 말해 달라고 안내합니다.",
@@ -315,12 +315,12 @@ const CHAT_SYSTEM = [
   "- 내일·모레 매출은 [매장 자료]의 '앞으로 7일 점장 예상'과 [앱 자료]의 '앞으로 3일 하루 매출'을 봅니다. 품목의 그날 사용량은 [앱 자료] 품목 줄의 '하루 사용'(재고 단위)입니다.",
   "- 품목 이름이 조금 달라도(방울양배추 → 미니양배추500g) 가장 가까운 품목으로 답하고 어떤 품목인지 밝힙니다.",
   "- 자료는 질문마다 새로 옵니다. 앞 대화에서 자료가 없다거나 모른다고 했어도 지금 자료를 다시 보고 답합니다.",
-  "- [오더 학습 자료]는 KM이 준 레시피·프랩·품목 규격·운영 규칙입니다. 레시피 분량 × 메뉴 판매 수량처럼 계산할 수 있으면 계산하고, 어느 레시피(번호)로 계산했는지 밝힙니다. 학습 자료에 없는 레시피·분량은 지어내지 않습니다.",
+  "- [쿠리 학습 자료]는 KM이 준 레시피·프랩·품목 규격·운영 규칙입니다. 레시피 분량 × 메뉴 판매 수량처럼 계산할 수 있으면 계산하고, 어느 레시피(번호)로 계산했는지 밝힙니다. 학습 자료에 없는 레시피·분량은 지어내지 않습니다.",
   "- 사진이 오면 사진에 보이는 것(라벨 날짜, 재고, 화면 숫자 등)을 읽어 답하고, 잘 안 보이는 부분은 안 보인다고 말합니다.",
 ].join("\n");
-// 오더에게 주는 매장 자료 요약 (시트의 GW Agent 수집 값). 사람 이름·HR은 넣지 않음. 키를 골라 읽어 전체(2MB+)를 읽지 않음
+// 쿠리에게 주는 매장 자료 요약 (시트의 GW Agent 수집 값). 사람 이름·HR은 넣지 않음. 키를 골라 읽어 전체(2MB+)를 읽지 않음
 let briefK_ = {};
-// 12/10 오더 학습 자료(KM 파일 → tools/oder_kb.py → 시트 kb.core · kb.chunks): 질문 낱말과 겹치는 조각만 골라 보냄(전부 보내면 느리고 비쌈).
+// 12/10 쿠리 학습 자료(KM 파일 → tools/oder_kb.py → 시트 kb.core · kb.chunks): 질문 낱말과 겹치는 조각만 골라 보냄(전부 보내면 느리고 비쌈).
 //  낱말이 조각의 찾는 말에 그대로 있으면 3점, 두 글자씩 잘라 절반 넘게 겹치면 1점(방울양배추 → 미니양배추). 지난 질문 낱말은 절반 점수
 const KB_STOP_ = { "오늘": 1, "내일": 1, "어제": 1, "얼마": 1, "얼마나": 1, "몇": 1, "어떻게": 1, "알려줘": 1, "알려": 1, "있어": 1, "있나": 1, "뭐야": 1, "필요": 1, "사용": 1, "사용량": 1, "레시피": 1, "그거": 1, "이거": 1, "사진": 1 };
 function kbPick_(q, prevQ, chunks, budget) {
@@ -387,7 +387,7 @@ function storeBrief_() {
 }
 function chat_(b) {
   const props = PropertiesService.getScriptProperties(), key = props.getProperty("CLAUDE_KEY") || "";
-  if (!key) return { ok: false, need: "key", error: "오더 키(Claude API)가 아직 없어요 · KM님이 Apps Script 프로젝트 설정 → 스크립트 속성에 CLAUDE_KEY를 넣으면 켜져요" };
+  if (!key) return { ok: false, need: "key", error: "쿠리 키(Claude API)가 아직 없어요 · KM님이 Apps Script 프로젝트 설정 → 스크립트 속성에 CLAUDE_KEY를 넣으면 켜져요" };
   const ctx = String(b.ctx || "").slice(0, 24000);
   // 12/10 KM "사진첨부도 가능하게": 사진 3장까지(폰에서 줄여 JPEG로 보냄). 시트에는 사진을 저장하지 않고 '사진 N장'만 남김
   const imgs = (Array.isArray(b.imgs) ? b.imgs : []).slice(0, 3).filter((m) => m && /^image\/(jpeg|png|webp|gif)$/.test(m.t) && typeof m.d === "string" && m.d.length > 100 && m.d.length < 4.5e6 && /^[A-Za-z0-9+/=]+$/.test(m.d.slice(0, 200)));
@@ -401,7 +401,7 @@ function chat_(b) {
     used = props.getProperty("CHAT_DAY") === day ? Number(props.getProperty("CHAT_N")) || 0 : 0;
     if (used < max) { props.setProperty("CHAT_DAY", day); props.setProperty("CHAT_N", String(used + 1)); }
   } finally { lk.releaseLock(); }
-  if (used >= max) return { ok: false, error: "오늘 오더 질문 " + max + "번을 다 썼어요 · 내일 다시" };
+  if (used >= max) return { ok: false, error: "오늘 쿠리 질문 " + max + "번을 다 썼어요 · 내일 다시" };
   // 지난 대화(최근 CHAT_HIST개) + 이번 질문. 역할이 번갈아 오게 같은 역할은 합침, 첫 줄은 user
   const prev = ((readKeys_(["boardChat"]).boardChat || {}).msgs || []).slice(-CHAT_HIST);
   const msgs = [];
@@ -416,7 +416,7 @@ function chat_(b) {
   const prevQ = prev.filter((m) => m.r !== "a").slice(-1).map((m) => m.t).join(" ");
   const model = props.getProperty("CHAT_MODEL") || "claude-sonnet-5-5";
   let brief = ""; briefK_ = {}; try { brief = storeBrief_(); } catch (err) { console.error(err); brief = "(시트 자료를 읽지 못함)"; }
-  let kb = ""; try { const core = String(briefK_["kb.core"] || ""), pick = kbPick_(text, prevQ, briefK_["kb.chunks"], 10000); kb = (core ? "\n\n[오더 학습 자료 · 핵심 규칙 (KM)]\n" + core : "") + (pick ? "\n\n[오더 학습 자료 · 이 질문과 관련된 레시피·프랩·품목]\n" + pick : ""); } catch (err) { console.error(err); }
+  let kb = ""; try { const core = String(briefK_["kb.core"] || ""), pick = kbPick_(text, prevQ, briefK_["kb.chunks"], 10000); kb = (core ? "\n\n[쿠리 학습 자료 · 핵심 규칙 (KM)]\n" + core : "") + (pick ? "\n\n[쿠리 학습 자료 · 이 질문과 관련된 레시피·프랩·품목]\n" + pick : ""); } catch (err) { console.error(err); }
   const body = { model: model, max_tokens: 8000, system: CHAT_SYSTEM + kb + "\n\n[매장 자료 · 시트, GW 에이전트가 MIS에서 모은 것]\n" + brief + "\n\n[앱 자료 · 이 질문을 보낸 폰 화면 기준]\n" + (ctx || "(자료 없음)"), messages: msgs,
     output_config: { effort: props.getProperty("CHAT_EFFORT") || "low" }, fallbacks: "default" };
   if (/sonnet-5-5/.test(model)) body.thinking = { type: "between_tools" }; // Sonnet 5.5: 생각 단계 끔(빠르게). 다른 모델은 기본(adaptive)
@@ -424,7 +424,7 @@ function chat_(b) {
   try {
     res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", { method: "post", contentType: "application/json", muteHttpExceptions: true,
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01" }, payload: JSON.stringify(body) });
-  } catch (err) { console.error(err); return { ok: false, error: "오더에 연결하지 못했어요 · 잠시 뒤 다시" }; }
+  } catch (err) { console.error(err); return { ok: false, error: "쿠리와 연결하지 못했어요 · 잠시 뒤 다시" }; }
   const code = res.getResponseCode();
   let d = {}; try { d = JSON.parse(res.getContentText() || "{}"); } catch (err) { /* */ }
   if (code !== 200) {

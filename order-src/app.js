@@ -2715,14 +2715,14 @@
     const html = `<div class="memo-h"><b>메모</b>${txt && atS ? `<span class="memo-at">${atS}</span>` : ""}<button type="button" class="memo-ed" id="memoEdit">${txt ? "고치기" : "+ 메모"}</button></div>`
       + notes.map((n) => `<div class="memo-n ${n.k}"><span class="memo-dot" aria-hidden="true"></span><div><b>${esc(n.t)}</b>${n.s ? `<span>${esc(n.s)}</span>` : ""}</div></div>`).join("")
       + (txt ? `<p class="memo-t">${esc(txt)}</p>` : notes.length ? "" : `<p class="memo-ph">공지·전달할 것을 적어 두면 모든 폰에 보여요</p>`)
-      + `<button type="button" class="memo-ask" id="memoAsk"><img class="oder-av" src="icons/oder-96.webp" alt="" width="36" height="36" decoding="async"><span><b>오더에게 물어보기</b><small>${esc(chatLast() || "발주·재고·휴무 무엇이든")}</small></span><em aria-hidden="true">›</em></button>`;
+      + `<button type="button" class="memo-ask" id="memoAsk"><img class="oder-av" src="icons/oder-96.webp" alt="" width="36" height="36" decoding="async"><span><b>쿠리에게 물어보기</b><small>${esc(chatLast() || "발주·재고·휴무 무엇이든")}</small></span><em aria-hidden="true">›</em></button>`;
     renderChat();
     if (el.dataset.h === html) return;
     el.dataset.h = html; el.innerHTML = html;
     $("memoEdit").onclick = memoEdit;
     $("memoAsk").onclick = chatOpen;
   }
-  // ---- 오더 채팅 (12/10 KM 이름 "오더" · 처음 요청 "메모카드를 사이드채팅으로 · 클로드 챗 너랑 직통" → 앱 안 실시간 AI 고름) ----
+  // ---- 쿠리 채팅 (12/10 KM 이름 "오더" → 같은 날 "쿠리" · 처음 요청 "메모카드를 사이드채팅으로 · 클로드 챗 너랑 직통" → 앱 안 실시간 AI 고름) ----
   //  [클로드에게 물어보기] → 오른쪽에서 채팅창. 보내면 시트 서버(action "chat")가 Claude API를 부르고 묻고 답한 것을 boardChat에 남김(모든 폰에 같은 대화).
   //  질문마다 이 폰의 오늘 발주 칸(재고·추천·발주)·메모·입고 날을 앱 자료로 같이 보냄. 클로드는 읽고 답만 함(시트 쓰기·전송 없음).
   let chatBusy = false, chatErr = "", chatPendT = "", chatSig = "";
@@ -2803,7 +2803,7 @@
     } catch (e) { L.push("(앱 자료를 다 못 모음)"); }
     return L.join("\n").slice(0, 24000);
   }
-  const CHAT_AV = '<img class="oder-av" src="icons/oder-96.webp" alt="" width="28" height="28" decoding="async">'; /* 12/10 KM이 보낸 오더 캐릭터(초록 배경을 지운 것) */
+  const CHAT_AV = '<img class="oder-av" src="icons/oder-96.webp" alt="" width="28" height="28" decoding="async">'; /* 12/10 KM이 보낸 쿠리 캐릭터(초록 배경을 지운 것) */
   function renderChat() {
     const dlg = $("chatDlg"), list = $("chatList"); if (!dlg || !dlg.open || !list) return;
     const ms = chatMsgs(), sig = JSON.stringify([ms.length, ms.length ? ms[ms.length - 1].at : 0, chatBusy, chatErr, chatPendT]);
@@ -2814,7 +2814,7 @@
     if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
     if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
-    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 오더예요</b>오늘 발주 칸·메모·입고 날을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
+    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 쿠리예요</b>오늘 발주 칸·메모·입고 날을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
     list.innerHTML = html;
     list.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => chatSend(b.dataset.q)));
     list.scrollTop = list.scrollHeight;
@@ -2834,7 +2834,7 @@
   async function chatSend(q) {
     const t0q = String(q || "").trim(); if ((!t0q && !chatPics.length) || chatBusy) return;
     const t = t0q || "이 사진 보고 알려 줘";
-    if (!API) { chatErr = "구글 시트 주소가 없어 오더를 부를 수 없어요 (설정 → 시트 주소)"; renderChat(); return; }
+    if (!API) { chatErr = "구글 시트 주소가 없어 쿠리를 부를 수 없어요 (설정 → 시트 주소)"; renderChat(); return; }
     chatBusy = true; chatErr = ""; chatPendT = t; chatPendPics = chatPics; chatPics = []; chatPicsRender(); $("chatIn").value = ""; chatGrow(); renderChat();
     const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + "초"; }, 1000); /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
     try {

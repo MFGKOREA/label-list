@@ -1,4 +1,4 @@
-# 오더(앱 안 Claude 채팅) 학습 자료 묶기 — 12/10 KM "이거 다 오더 학습자료로 넣어줘"
+# 쿠리(앱 안 Claude 채팅, 12/10 이름 오더 → 쿠리) 학습 자료 묶기 — 12/10 KM "이거 다 오더 학습자료로 넣어줘"
 # 매장 자료(레시피·프랩·품목 단가·프로모션·운영 규칙)는 공개 저장소에 두지 않습니다. 이 스크립트에는 자료가 없고,
 # KM이 준 파일을 읽어 시트 키 kb.core(늘 보내는 규칙 글) · kb.chunks(질문마다 골라 보내는 조각)에 넣을 JSON을 만듭니다.
 # 사용: python3 tools/oder_kb.py --core core.txt --rag mfg_knowledge_rag.json --inv live_inventory_cache.json --promo store_promotions.json --out kb.json

@@ -2129,7 +2129,7 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 .chat-go:active { transform: scale(.94); }
 .chat-go:disabled { opacity: .35; }
 
-/* 12/10 오더 캐릭터 (KM 그림, 배경 투명 webp) */
+/* 12/10 쿠리 캐릭터 (KM 그림, 배경 투명 webp) */
 .oder-av { display: block; flex: none; width: 28px; height: 28px; object-fit: contain; -webkit-user-drag: none; user-select: none; }
 .memo-ask .oder-av { width: 36px; height: 36px; margin: -2px 0; }
 .chat-h .oder-av.hd { width: 36px; height: 36px; }
@@ -2151,7 +2151,7 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 #v-main > .topbtns:not(:has(.prebtn.on)) { display: none; }
 #v-main > .tiles { margin-top: 8px; }
 
-/* 12/10 오더 사진 붙이기 */
+/* 12/10 쿠리 사진 붙이기 */
 .chat-f { flex-wrap: wrap; }
 .chat-pics { flex: 0 0 100%; display: flex; gap: 8px; padding: 2px 0 4px; }
 .chat-pic { position: relative; width: 56px; height: 56px; border-radius: 10px; overflow: hidden; background: var(--fill); }
