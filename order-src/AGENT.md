@@ -987,3 +987,7 @@ KM에게 먼저 묻는다:
 - 시험(12/10): chat.mjs 32개 · e2e-chat 23개(사진 8개 포함).
 - 12/10 KM 아이폰 "채팅 누르면 창이 짤린다": 키보드가 뜨면 iOS는 보이는 칸(visualViewport)만 줄이고 화면을 밀어 100dvh 채팅창 머리가 잘리고 입력칸 밑이 빔 → `chatFit()`이 열려 있는 동안 창 높이·위치를 visualViewport 에 맞춤(`dialog.chat.kb`면 홈 표시줄 여백 뺌). 시험: e2e-chat 가짜 visualViewport(`__kb(높이, 위치)`).
 - 12/10 KM "FOH 탭 키는 사람들은 그냥 항상 FOH로 바로 켜지게 고정": 폰마다 localStorage `order-start-scope` — 하단 [FOH 발주]를 누르면 "foh", [BOH 발주]를 누르면 "boh". 켤 때 foh면 FOH 발주로 시작. 프랩·인벤토리·설정은 안 바꿈. 시험 `e2e-start.mjs`(5개).
+- 12/10 KM "쿠리 에이전트랑 PL보드 HR보드 둘다 연결" (고른 것: 그대로 연결 = 공개 주소인 줄 알고 금액까지 · PL 이번 달 예상 + 일별 목표 · HR 날짜·부서별 인건비 + 이번 주 스케줄 인원). 수원 한 곳만, 이름·시급 없음.
+  - PL: pl-dashboard 매일 순환이 `node backtest/kuri_pl.cjs --post`로 시트 `plSuwon`에 씀(화면 = 문지기 값일 때만). 서버 `plBrief_`가 `[손익 · PL 보드]`·`[PL 일별 목표]` 줄로.
+  - HR: 서버 `hrBrief_`가 질문 때 HR 보드 `GET /api/kuri`(hr-board `lib/kuri.ts`)를 읽음. 열쇠 = 스크립트 속성 `HR_BOARD_TOKEN`(= HR 보드 Vercel 환경변수 PL_API_TOKEN, KM만 넣음), 주소 `HR_BOARD_URL`(기본 hr-board-teal.vercel.app). 10분 캐시. 열쇠 없으면 "모름".
+  - system: PL % = 인건비 ÷ Total Sales, HR 보드 Labor % = 인건비 ÷ (Gross × 78%) → 어느 쪽 숫자인지 밝히게. 시험 chat.mjs 39개.

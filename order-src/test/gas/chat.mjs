@@ -91,3 +91,28 @@ ok(!("kb.core" in all) && !("kb.chunks" in all) && "boardChat" in all, "앱 전�
 ok(g.get({ api: "1", keys: "kb.core" }).data["kb.core"], "키로는 읽힘(확인용)");
 r = g.post({ action: "chat", text: "속도", dry: 1 });
 ok(r.ok && r.data.kb > 0, "dry 결과에 학습 자료 글자 수");
+
+// 12/10 PL·HR 보드 연결 (가짜 값 · 수원 한 곳 · 이름 없음)
+r = g.post({ action: "chat", text: "인건비", dry: 1 });
+ok(lastB.system.includes("[손익 · PL 보드] 자료 없음") && /HR_BOARD_TOKEN/.test(lastB.system), "PL 자료·HR 열쇠 없으면 '없음/모름'으로 알려 줌 (HR 안 부름)");
+g.post({ action: "set", key: "plSuwon", value: { store: "수원컨벤션센터점", today: "2026-12-10", at: "2026-12-10T05:00:00Z", month: "12월 · 9일 지남", day: 9, mtdTS: 41000000, S: 230000000, op: 8000000, ebitda: 17000000, bep: 219000000, prob: "손익분기 달성 확률 75%", range: "10번 중 8번은 −1,000만 ~ 3,000만원", labor: 71000000, laborPct: 30.9, goalTS: 219000000, goalOp: 0,
+  days: [{ d: 9, plan: 4000000, planLaborPct: 50, exp: 4100000, expLaborPct: 49, act: 4100000, kind: "실적" }, { d: 10, plan: 4300000, planLaborPct: 50.6, exp: 5000000, expLaborPct: 45.8, act: null, kind: "예상" }] } });
+g.props.HR_BOARD_TOKEN = "hr-test-token";
+const hrJson = { app: "hr-board", kind: "kuri", version: 1, today: "2026-12-10",
+  labor: { month: "2026-12", mtd: { day: 9, amt: 21000000, BOH: 15000000, FOH: 6000000, basis: "mixed", missing: [] }, total: { amt: 70000000 }, days: [{ date: "2026-12-09", BOH: { amt: 1500000, h: 60, ot: 1, src: "actual" }, FOH: { amt: 700000, h: 30, ot: 0, src: "sched" }, amt: 2200000 }] },
+  week: { start: "2026-12-07", days: [0, 1, 2, 3, 4, 5, 6].map((i) => ({ date: "2026-12-" + String(7 + i).padStart(2, "0"), dow: "월화수목금토일"[i], gross: 5000000, events: i === 5 ? "단체 예약" : "", conv: "" })),
+    BOH: { people: [7, 7, 7, 7, 8, 9, 9], lunch: [4, 4, 4, 4, 4, 5, 5], close: [3, 3, 3, 3, 3, 4, 4], hours: [52, 52, 52, 52, 60, 70, 70], theory: [50, 50, 50, 50, 50, 50, 50], amt: [0, 0, 0, 0, 0, 0, 0], pct: [18.2, 18, 18, 18, 19, 20, 20], hoursTotal: 408, amtTotal: 0, pctTotal: 18.9 },
+    FOH: { people: [5, 5, 5, 5, 6, 7, 7], lunch: [3, 3, 3, 3, 3, 4, 4], close: [2, 2, 2, 2, 2, 3, 3], hours: [35, 35, 35, 35, 40, 50, 50], theory: [30, 30, 30, 30, 30, 30, 30], amt: [0, 0, 0, 0, 0, 0, 0], pct: [9, 9, 9, 9, 9, 9, 9], hoursTotal: 280, amtTotal: 0, pctTotal: 9 }, mgrPct: 3.6 }, next: null };
+let hrCalls = []; g.ctx.__fetch = (u, o) => {
+  if (/\/api\/kuri$/.test(u)) { hrCalls.push({ u, o }); return { getResponseCode: () => 200, getContentText: () => JSON.stringify(hrJson) }; }
+  lastB = JSON.parse(o.payload); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }) };
+};
+r = g.post({ action: "chat", text: "이번 주 인건비랑 손익", dry: 1 });
+ok(r.ok && hrCalls.length === 1 && hrCalls[0].u === "https://hr-board-teal.vercel.app/api/kuri" && hrCalls[0].o.headers.Authorization === "Bearer hr-test-token", "HR 보드 /api/kuri 를 읽기 열쇠로 부름", JSON.stringify(hrCalls[0] || {}).slice(0, 200));
+const sy = lastB.system;
+ok(/\[손익 · PL 보드 12월 · 9일 지남[^\]]*\] 9일까지 누적 Total Sales 4,100만 · 예상 Total Sales 23,000만 · 예상 영업이익 800만/.test(sy) && sy.includes("손익분기 달성 확률 75%") && /12\/10\(목\) 목표 430만 인건비 50.6% \/ 예상 500만/.test(sy), "PL: 이번 달 예상·일별 목표가 들어감", sy.slice(sy.indexOf("[손익 · PL"), sy.indexOf("[손익 · PL") + 400));
+ok(sy.includes("[인건비 · HR 보드 2026-12] 9일까지 누적 2,100만 (BOH 1,500만 · FOH 600만, 실적+스케줄 예상)") && /12\/9\(수\) BOH 150만 60시간\(실적\) · FOH 70만 30시간\(예상\)/.test(sy), "HR: 날짜·부서별 인건비", sy.slice(sy.indexOf("[인건비 · HR"), sy.indexOf("[인건비 · HR") + 300));
+ok(/\[스케줄 · HR 보드 이번 주 2026-12-07~\] 12\/7\(월\) Gross 500만 · BOH 7명\(런치 4·마감 3\) 52시간\/이론 50시간 Labor 18.2%/.test(sy) && sy.includes("[단체 예약]") && sy.includes("관리직 Labor 3.6%"), "HR: 이번 주 요일·부서별 인원·시간·이론·Labor %", sy.slice(sy.indexOf("[스케줄 · HR"), sy.indexOf("[스케줄 · HR") + 300));
+ok(/PL 인건비 % = 인건비 ÷ Total Sales/.test(sy) && /HR 보드 Labor % = 인건비 ÷ \(Gross × 78%\)/.test(sy), "PL·HR의 % 기준이 다르다고 system에 적음");
+g.post({ action: "chat", text: "다시", dry: 1 });
+ok(hrCalls.length === 1, "HR은 10분 캐시 (두 번째 질문엔 안 부름)");

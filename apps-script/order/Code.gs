@@ -28,7 +28,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10f"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-10g"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -317,6 +317,8 @@ const CHAT_SYSTEM = [
   "- 자료는 질문마다 새로 옵니다. 앞 대화에서 자료가 없다거나 모른다고 했어도 지금 자료를 다시 보고 답합니다.",
   "- [쿠리 학습 자료]는 KM이 준 레시피·프랩·품목 규격·운영 규칙입니다. 레시피 분량 × 메뉴 판매 수량처럼 계산할 수 있으면 계산하고, 어느 레시피(번호)로 계산했는지 밝힙니다. 학습 자료에 없는 레시피·분량은 지어내지 않습니다.",
   "- 사진이 오면 사진에 보이는 것(라벨 날짜, 재고, 화면 숫자 등)을 읽어 답하고, 잘 안 보이는 부분은 안 보인다고 말합니다.",
+  "- [손익 · PL 보드]는 PL 대시보드가 MIS 손익·일별 매출로 계산한 수원점 이번 달 예상과 일별 목표입니다. PL의 Total Sales = 순매출 + 수수료매출(Gross 아님), PL 인건비 % = 인건비 ÷ Total Sales. 손익은 '흑자/적자' 대신 '손익분기 달성'이라고 말합니다.",
+  "- [인건비 · HR 보드]와 [스케줄 · HR 보드]는 HR 보드(주간 스케줄·HR 근태 실적)의 합계입니다. HR 보드 Labor % = 인건비 ÷ (Gross × 78%)로 PL의 %와 기준이 다르니 어느 쪽 숫자인지 꼭 밝힙니다. 인원·시간은 관리직(KM·FM 등) 빼고 센 값, 이론 시간은 그날 Gross로 계산한 본사 기준 시간입니다. 직원 이름·시급은 자료에 없고 말하지 않습니다.",
 ].join("\n");
 // 쿠리에게 주는 매장 자료 요약 (시트의 GW Agent 수집 값). 사람 이름·HR은 넣지 않음. 키를 골라 읽어 전체(2MB+)를 읽지 않음
 let briefK_ = {};
@@ -346,7 +348,7 @@ function storeBrief_() {
   const man = (v) => { const n = Number(v); return v === "" || v == null || !isFinite(n) || !n ? "-" : Math.round(n / 1e4).toLocaleString() + "만"; };
   const hm = (t) => t ? Utilities.formatDate(new Date(t), "Asia/Seoul", "M/d HH:mm") : "-";
   const days = (a, b) => { const o = []; for (let i = a; i <= b; i++) o.push(D(i)); return o; };
-  const keys = ["forecast", "nowSales", "menuNow", "setNow", "misAgent", "misPush", "salesPush", "weather", "events", "promoEv", "schoolEv", "closeChk", "vendorCfg", "lineCheck." + T, "menuDay." + D(-1), "setDay." + D(-1)]
+  const keys = ["plSuwon", "forecast", "nowSales", "menuNow", "setNow", "misAgent", "misPush", "salesPush", "weather", "events", "promoEv", "schoolEv", "closeChk", "vendorCfg", "lineCheck." + T, "menuDay." + D(-1), "setDay." + D(-1)]
     .concat(days(-4, 0).map((d) => "misOrder." + d), days(-2, 0).map((d) => "misRecv." + d), days(-2, 0).map((d) => "misXfer." + d), days(-7, 0).map((d) => "soldout." + d));
   const k = readKeys_(keys.concat(["kb.core", "kb.chunks"])), L = []; briefK_ = k; // 학습 자료도 같은 읽기로 (시트를 두 번 훑지 않게)
   L.push("오늘 " + T + "(" + dw(T) + ")");
@@ -383,7 +385,45 @@ function storeBrief_() {
   const ag = k.misAgent || {}, mp = k.misPush || {}, sp = k.salesPush || {};
   L.push("[GW 에이전트] 매장 PC 마지막 신호 " + hm(ag.at) + (ag.ver ? " · 확장 " + ag.ver : "") + " · 발주 전송 " + (mp.date || "-") + " " + (mp.status || "-") + (mp.text ? " (" + String(mp.text).split("\n")[0].slice(0, 80) + ")" : "") + " · 매출 받기 " + (sp.status || "-") + " " + hm(sp.doneAt || sp.at));
   const lc = k["lineCheck." + T]; if (lc && lc.status) L.push("[오늘 라인체크] " + Object.keys(lc.status).map((x) => x + " " + lc.status[x]).join(", "));
-  return L.join("\n").slice(0, 14000);
+  try { plBrief_(k.plSuwon, L, man, md); } catch (err) { console.error(err); }
+  try { hrBrief_(L, man, md); } catch (err) { console.error(err); L.push("[HR 보드] 읽지 못함"); }
+  return L.join("\n").slice(0, 20000);
+}
+// 12/10 KM "쿠리 에이전트랑 PL보드 HR보드 둘다 연결" (고른 것: 그대로 연결 · PL 이번 달 예상 + 일별 목표 · HR 날짜·부서별 인건비 + 이번 주 스케줄 인원)
+//  PL: PL 대시보드 매일 순환이 시트 plSuwon 에 씀(pl-dashboard backtest/kuri_pl.cjs, 수원 한 곳만, 화면 = 문지기와 같은 값일 때만)
+function plBrief_(p, L, man, md) {
+  if (!p || !p.S) { L.push("[손익 · PL 보드] 자료 없음"); return; }
+  const ymd = (d) => (p.today || "").slice(0, 8) + String(d).padStart(2, "0"), pc = (x) => (x == null ? "-" : x + "%");
+  L.push("[손익 · PL 보드 " + (p.month || "") + " · " + String(p.at || "").slice(0, 10) + " 계산] " + (p.day ? p.day + "일까지 누적 Total Sales " + man(p.mtdTS) + " · " : "") + "예상 Total Sales " + man(p.S) + " · 예상 영업이익 " + man(p.op) + " · 예상 EBITDA " + man(p.ebitda)
+    + " · 손익분기 Total Sales " + man(p.bep) + " · " + (p.prob || "") + " · 영업이익 " + (p.range || "") + " · 예상 인건비 " + man(p.labor) + " (Total Sales의 " + pc(p.laborPct) + ")" + (p.goalTS ? " · 목표(영업이익 " + man(p.goalOp) + ") Total Sales " + man(p.goalTS) : ""));
+  const rows = (p.days || []).map((x) => md(ymd(x.d)) + " 목표 " + man(x.plan) + " 인건비 " + pc(x.planLaborPct) + " / " + (x.kind || "예상") + " " + man(x.kind === "실적" ? x.act : x.exp) + (x.expLaborPct != null ? " 인건비 " + pc(x.expLaborPct) : ""));
+  if (rows.length) L.push("[PL 일별 목표 · Total Sales] " + rows.join(" · "));
+}
+//  HR: 질문 때 HR 보드 /api/kuri 를 읽음(읽기 전용 열쇠 HR_BOARD_TOKEN = HR 보드의 PL_API_TOKEN, KM만 넣음). 10분 캐시
+function hrBrief_(L, man, md) {
+  const props = PropertiesService.getScriptProperties(), tok = props.getProperty("HR_BOARD_TOKEN") || "", url = (props.getProperty("HR_BOARD_URL") || "https://hr-board-teal.vercel.app").replace(/\/+$/, "");
+  if (!tok) { L.push("[HR 보드] 연결 열쇠가 아직 없음(스크립트 속성 HR_BOARD_TOKEN) · 인건비·스케줄은 모름"); return; }
+  const c = CacheService.getScriptCache(); let h = null; const hit = c.get("kuriHR");
+  if (hit) h = JSON.parse(hit);
+  else {
+    const res = UrlFetchApp.fetch(url + "/api/kuri", { headers: { Authorization: "Bearer " + tok }, muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) { L.push("[HR 보드] 읽지 못함 (응답 " + res.getResponseCode() + ")"); return; }
+    h = JSON.parse(res.getContentText()); const t = JSON.stringify(h); if (t.length < 90000) c.put("kuriHR", t, 600);
+  }
+  if (!h || h.kind !== "kuri") { L.push("[HR 보드] 모양이 달라 읽지 못함"); return; }
+  const lb = h.labor || {}, m = lb.mtd || {}, hh = (x) => (x == null ? "-" : x + "시간"), pc = (x) => (x == null ? "-" : x + "%");
+  const B = { actual: "실적", mixed: "실적+스케줄 예상", scheduled: "스케줄 예상" };
+  L.push("[인건비 · HR 보드 " + (lb.month || "") + "] " + (m.day ? m.day + "일까지 누적 " + man(m.amt) + " (BOH " + man(m.BOH) + " · FOH " + man(m.FOH) + ", " + (B[m.basis] || m.basis || "") + ")" : "누적 없음")
+    + " · 이번 달 스케줄 포함 합계 " + man((lb.total || {}).amt) + ((m.missing || []).length ? " · 자료 없는 날 " + m.missing.length + "일" : ""));
+  const S = { actual: "실적", sched: "예상", none: "없음" };
+  const dl = (lb.days || []).filter((d) => d.amt > 0).map((d) => md(d.date) + " BOH " + man(d.BOH.amt) + " " + hh(d.BOH.h) + (d.BOH.src ? "(" + (S[d.BOH.src] || d.BOH.src) + ")" : "") + " · FOH " + man(d.FOH.amt) + " " + hh(d.FOH.h) + (d.FOH.src ? "(" + (S[d.FOH.src] || d.FOH.src) + ")" : ""));
+  if (dl.length) L.push("[HR 날짜·부서별 인건비] " + dl.join(" / "));
+  [["이번 주", h.week], ["다음 주", h.next]].forEach(([nm, w]) => {
+    if (!w) return;
+    const day = (i) => { const d = w.days[i]; const dep = (k) => { const x = w[k]; return k + " " + x.people[i] + "명(런치 " + x.lunch[i] + "·마감 " + x.close[i] + ") " + hh(x.hours[i]) + "/이론 " + hh(x.theory[i]) + " Labor " + pc(x.pct[i]); };
+      return md(d.date) + " Gross " + man(d.gross) + (d.events ? " [" + d.events + "]" : "") + (d.conv ? " [컨벤션 " + d.conv + "]" : "") + " · " + dep("BOH") + " · " + dep("FOH"); };
+    L.push("[스케줄 · HR 보드 " + nm + " " + w.start + "~] " + [0, 1, 2, 3, 4, 5, 6].map(day).join(" / ") + " / 주 합계 BOH " + hh(w.BOH.hoursTotal) + " Labor " + pc(w.BOH.pctTotal) + " · FOH " + hh(w.FOH.hoursTotal) + " Labor " + pc(w.FOH.pctTotal) + " · 관리직 Labor " + pc(w.mgrPct));
+  });
 }
 function chat_(b) {
   const props = PropertiesService.getScriptProperties(), key = props.getProperty("CLAUDE_KEY") || "";
