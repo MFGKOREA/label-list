@@ -97,6 +97,9 @@ const fill = async (auto) => {
 
   const list = [...want.values()];
   const prog = (m) => { try { if (typeof window.__misProg === "function") window.__misProg(m); } catch (e) {} }; // 폰 로딩바 위 글 (자동 대기가 켤 때만)
+  // 12/9 KM "발주전송 오류있으면 전송취소 버튼" → "보내는 중만 멈추기": 폰이 취소하면(자동 대기의 __misCancel) 다음 주문그룹을 열기 전·넣기 전에 멈춤. 이미 저장한 그룹은 그대로
+  const stopAsked = async () => { try { return typeof window.__misCancel === "function" && !!(await window.__misCancel()); } catch (e) { return false; } };
+  let stopped = false;
   prog(`발주 ${list.length}개 확인 · MIS에 넣기 시작`);
   if (!auto && !origConfirm.call(W, `발주앱 오늘(${TODAY.slice(5)}) 발주 ${list.length}개를 MIS에 넣고 저장할까요?\n\n${list.map((w) => `${w.vendor ? "[" + w.vendor + "] " : ""}${w.name}  ${w.q}`).join("\n")}`)) return null;
 
@@ -124,6 +127,7 @@ const fill = async (auto) => {
     for (const grp of [...order, ...extra]) {
       const main = MAIN.has(grp.name);
       if (!main && !left.size) break; // 찾을 품목이 남았을 때만 다른 그룹을 엶
+      if (await stopAsked()) { stopped = true; break; }
       prog(`${grp.name} 주문그룹 여는 중`);
       let rows = await loadGroup(grp.code);
       const here = [];
@@ -146,6 +150,7 @@ const fill = async (auto) => {
         if (misMoved && mis !== app) { const nm = byCode.get(code).name; follow.push(`[${grp.name}] ${nm} MIS ${mis} (앱 ${app || 0} → ${mis})`); adopt[nm] = mis; return; }
         if (app !== mis) todo.push({ idx, code, q: app, name });
       });
+      if (todo.length && (await stopAsked())) { stopped = true; here.forEach((h) => left.set(h.code, h)); break; } /* 넣기 전 → 이 그룹은 안 넣음 */
       if (todo.length) {
         prog(`${grp.name} ${todo.length}개 넣는 중`);
         // 사람이 칸에 입력한 것처럼: 편집 시작 → 값 넣기 → 편집 끝 (MIS가 금액·입고일 다시 계산)
@@ -183,15 +188,16 @@ const fill = async (auto) => {
   // "최근 15일동안 주문한 수량보다 많습니다"는 무시 (KM 요청). 저장 실패·시간·품목 확인 같은 안내만 보여줌
   const warn = [...new Set(notes.filter((m) => !/최근 15일/.test(m) && /확인하세요|없습니다|아닙니다|실패|오류/.test(m)))];
   const text = (
-    (bad.length ? "⚠ 확인 필요\n" + bad.join("\n") + "\n\n" : "✓ 모두 저장됐어요\n\n") +
+    (stopped ? `⏹ 전송 취소함 · 폰에서 멈춤\n저장된 그룹은 그대로, 남은 품목은 안 넣음\n\n` : "") +
+    (stopped ? "" : bad.length ? "⚠ 확인 필요\n" + bad.join("\n") + "\n\n" : "✓ 모두 저장됐어요\n\n") +
     report.join("\n") +
     (follow.length ? `\n\nMIS 기준으로 맞춤 ${follow.length}개 (MIS에서 직접 넣은 값 · 앱 발주칸도 이 값으로):\n${follow.join("\n")}` : "") +
     (keep.length ? `\n\n앱에 없는 품목의 MIS 발주 ${keep.length}개는 그대로 둠:\n${keep.join("\n")}` : "") +
-    (left.size ? `\n\nMIS 주문그룹에서 못 찾은 품목 ${left.size}개:\n${[...left.values()].map((w) => `${w.name} ${w.q}`).join("\n")}` : "") +
+    (left.size ? `\n\n${stopped ? "안 넣은 품목" : "MIS 주문그룹에서 못 찾은 품목"} ${left.size}개:\n${[...left.values()].map((w) => `${w.name} ${w.q}`).join("\n")}` : "") +
     (warn.length ? `\n\nMIS 안내:\n${warn.slice(0, 6).join("\n")}` : "") +
     (RECORD && rec.length ? `\n\n다운로드 폴더의 mis_기록_${TODAY}.txt 파일을 채팅에 보내 주세요 (폰 자동 입력 만들 때 씀).` : "")
   );
-  return { ok: !bad.length && !left.size, text, saved: list.length - left.size - bad.length, total: list.length, known, adopt };
+  return { ok: !stopped && !bad.length && !left.size, cancelled: stopped, text, saved: list.length - left.size - bad.length, total: list.length, known, adopt };
 };
 let called = false;
 window.__misFill = (auto) => { called = true; return fill(auto); };

@@ -81,6 +81,10 @@
         await new Promise((ok) => setTimeout(ok, 1200));
         const q = (await get()).misPush || {}; // 상태(id·by)만 보면 됨 → 가벼운 확인으로
         if (q.by !== ME || q.id !== p.id) { await preQ; window.__misDb = null; return; }
+        // 12/9 KM "전송취소": 폰이 취소하면 misPush.status = "cancel" (가벼운 확인에도 보이는 칸). mis.js가 주문그룹마다 물어봄 → 멈추고 결과를 적음
+        window.__misCancel = async () => { const c = (await get()).misPush || {}; return c.id === p.id && /cancel|error/.test(c.status || ""); }; /* error = 폰이 아직 pending으로 보고 바로 취소함 (PC가 맡은 것과 엇갈림) */
+        if (q.status === "error") { state = "전송 취소됨"; badge(); window.__misCancel = null; await preQ; window.__misDb = null; return; } /* 폰이 맡기 전에 취소(글은 폰이 적음) */
+        if (q.status === "cancel") { await merge("misPush", { status: "error", doneAt: Date.now(), text: "⏹ 전송 취소함 · 폰에서 멈춤\nMIS에 아무것도 안 넣었어요" }); state = "전송 취소됨"; badge(); window.__misCancel = null; await preQ; window.__misDb = null; return; }
         tm.claim = sec();
         state = "MIS 입력 중"; badge();
         // 11/17 KM "로딩바 위에 어떤 상황인지": 단계 글을 misPush.prog에 (화면 띄움 → 넣는 중 → 저장 → 확인). 같은 글은 안 쓰고, 쓰는 중이면 마지막 것만
@@ -95,11 +99,12 @@
         try { r = await window.__misFill(true); } catch (e) { r = { ok: false, text: "중간에 멈춤: " + (e && e.message ? e.message : e) }; }
         if (!r) r = { ok: false, text: "실행 안 됨" };
         tm.fill = sec();
-        window.__misProg = null; progNext = null; // 12/5: 남은 단계 글은 버림 (결과가 바로 뒤에 감 · 예전엔 단계 글 쓰기를 기다린 뒤 결과를 씀)
+        window.__misProg = null; window.__misCancel = null; progNext = null; // 12/5: 남은 단계 글은 버림 (결과가 바로 뒤에 감 · 예전엔 단계 글 쓰기를 기다린 뒤 결과를 씀)
         if (/이미 입력 중/.test(r.text || "")) { await set("misPush", { ...p, status: "pending" }); state = "대기 중"; return; } // 다른 입력이 끝나면 다음 확인 때 다시
         // 결과를 적기 직전에 요청이 아직 내 것인지 다시 봄 (11/16 #16): 입력하는 사이 새 요청이 들어왔으면 이 결과는 넘김 — 덮어써서 새 요청이 사라지지 않게
         const q2 = (await get()).misPush || {};
         if (q2.id !== p.id || q2.by !== ME) { state = "새 요청이 들어와 이 결과는 넘김"; badge(); return; }
+        if (!r.cancelled && /cancel|error/.test(q2.status || "")) r = { ...r, ok: false, cancelled: true, text: "⏹ 전송 취소함 · 폰에서 멈춤 (이미 다 넣은 뒤라 아래 결과 그대로)\n\n" + (r.text || "") }; /* 다 넣고 결과를 적기 직전에 취소가 옴 */
         // 11/28 KM "앱이 MIS를 따라가야지": 이번에 맞춰진 MIS 값(misKnown) · MIS에서 직접 넣은 값을 앱 오늘 발주칸에(adopt, 바뀐 칸만)
         // 12/5: 지난 대조값(misKnown)은 다음 전송 때만 씀 → 결과와 같이 보냄(기다리지 않음). MIS 값을 앱에 옮기는 것(adopt)은 결과보다 먼저 (폰이 결과를 보고 다시 읽을 때 들어 있게)
         if (r.adopt && Object.keys(r.adopt).length) { const patch = {}; Object.entries(r.adopt).forEach(([n, q]) => { patch[n] = { o: q > 0 ? String(q) : "", mis: 1 }; }); await merge("input." + today(), patch).catch(() => {}); }
@@ -107,7 +112,7 @@
         const doneQ = merge("misPush", { status: r.ok ? "done" : "error", doneAt: Date.now(), text: r.text, saved: r.saved, total: r.total, adopt: r.adopt && Object.keys(r.adopt).length ? Object.keys(r.adopt).length : 0, tm });
         const knownQ = r.known && Object.keys(r.known).length ? set("misKnown", { date: today(), at: Date.now(), q: r.known }).catch(() => {}) : null; // 결과 바로 뒤에 (시트는 한 번에 하나씩 씀 → 결과가 먼저)
         await doneQ; await knownQ; await progQ.catch(() => {});
-        state = r.ok ? `${hm(Date.now())} 저장 완료` : `${hm(Date.now())} 확인 필요`;
+        state = r.ok ? `${hm(Date.now())} 저장 완료` : r.cancelled ? `${hm(Date.now())} 전송 취소됨` : `${hm(Date.now())} 확인 필요`;
       }
       // MIS 로그인 유지: 10분마다 지금 화면 주소를 다시 요청 (화면은 안 바뀜)
       if (W && Date.now() - aliveAt > 600000) { aliveAt = Date.now(); fetch(W.location.href, { credentials: "include" }).catch(() => {}); }

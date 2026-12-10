@@ -32,11 +32,11 @@ ok(spRun > lSales, `매출 읽는 중 ${min(spRun)} > 확장이 스스로 끝내
 const bgSales = pick(bg, /salesWaiting = .*< ([\d\s.*e]+?)\s*(?:&&|;)/, "확장 salesWaiting"); // 11/16 bg.js에 "&& !ownStale" 꼬리가 붙어 숫자만 잡음
 ok(bgSales <= spOff, `확장이 받아 주는 매출 요청 나이 ${min(bgSales)} ≤ 앱이 기다리는 ${min(spOff)} (그 사이는 앱·collect.py가 다시 보냄 — STATES.md "알려진 틈")`);
 // ---- 4) 상태 낱말 ----
-const ST = new Set(["pending", "running", "done", "error"]);
+const ST = new Set(["pending", "running", "cancel", "done", "error"]); // 12/10 cancel: 폰 [전송 취소] → PC(mis-agent)가 다음 그룹 전에 멈추고 error("⏹ …")로 끝냄
 for (const [name, src] of [["앱", app], ["collect.py", col], ["확장 bg.js", bg], ["확장 auto.js", auto], ["mis-sales.js", sales]]) {
   const used = new Set([...src.matchAll(/status(?:"\))?\s*(?:[:=]|===?|!==?)\s*"([a-z]+)"/g)].map((m) => m[1]));
   const extra = [...used].filter((x) => !ST.has(x));
-  ok(extra.length === 0, `${name}: 요청 상태 낱말은 pending·running·done·error뿐 (${[...used].sort().join("·") || "없음"}${extra.length ? " · 모르는 낱말 " + extra.join(",") : ""})`);
+  ok(extra.length === 0, `${name}: 요청 상태 낱말은 pending·running·cancel·done·error뿐 (${[...used].sort().join("·") || "없음"}${extra.length ? " · 모르는 낱말 " + extra.join(",") : ""})`);
 }
 // 수집 기록 원인: collect.py가 남기는 why ⊆ 앱이 아는 WHY
 const whyApp = new Set([...(/const WHY = \{([^}]+)\}/.exec(app) || ["", ""])[1].matchAll(/(\w+):/g)].map((m) => m[1]));

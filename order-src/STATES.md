@@ -10,7 +10,7 @@
 
 | # | 무엇 | 낱말 | 판단하는 곳 (하나) | 저장되는 곳 |
 |---|---|---|---|---|
-| 1 | 요청 수명 (발주 전송·매출 불러오기) | `pending` → `running` → `done` · `error` | 쓰는 쪽: 앱·collect.py(`pending`), 확장(`running`·`done`·`error`) | 시트 `misPush` · `salesPush` |
+| 1 | 요청 수명 (발주 전송·매출 불러오기) | `pending` → `running` → `done` · `error` (발주만 `running` → `cancel` → `error`) | 쓰는 쪽: 앱·collect.py(`pending`·`cancel`), 확장(`running`·`done`·`error`) | 시트 `misPush` · `salesPush` |
 | 2 | 발주 전송 화면 상태 | `idle` · `run` · `wait` · `ok` · `bad` | `misState()` | 계산 (misPush + 시각 + PC 신호) |
 | 3 | 매출·메뉴 버튼 상태 | `idle` · `run` · `wait` · `ok` · `bad` | `salesState(kind)` | 계산 (salesPush + 시각 + PC 신호) |
 | 4 | 매장 PC | 켜짐 · 꺼짐 | `pcAlive()` | 시트 `misAgent.at` |
@@ -34,7 +34,9 @@
                                                     └─ PC가 끝내 안 집어 감 → 화면에서만 "응답 없음"(시트 값은 pending 그대로)
 ```
 
-시트에는 네 낱말만 있습니다. "응답 없음"과 "PC 켜면 받아요"는 시트에 없는 **계산된 상태**라서, 시각과 PC 신호를 같이 봐야 압니다. 그 계산이 `misState()` · `salesState()`입니다.
+발주 [전송 취소] (12/10): 시작 전(pending)·응답 없음이면 폰이 바로 `error`(글 "⏹ 전송 취소함…")로 끝냄. PC가 넣는 중(running)이면 폰이 `cancel`로 바꾸고, PC(mis-agent)가 다음 주문그룹 전에 보고 멈춘 뒤 `error`("⏹ …", 이미 저장한 그룹은 그대로)로 끝냄. `cancel`도 시간이 지나면 응답 없음 → 다시 눌러 끝냄. 화면은 "⏹ 시각 전송 취소".
+
+시트에는 네 낱말(발주는 `cancel`까지 다섯)만 있습니다. "응답 없음"과 "PC 켜면 받아요"는 시트에 없는 **계산된 상태**라서, 시각과 PC 신호를 같이 봐야 압니다. 그 계산이 `misState()` · `salesState()`입니다.
 
 | 화면 낱말 | 뜻 | 발주 전송 | 매출·메뉴 |
 |---|---|---|---|
