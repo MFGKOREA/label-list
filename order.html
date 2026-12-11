@@ -2815,7 +2815,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   let online = false, pulled = false, pullTried = false, trackT = null, lastVer = null; // pulled: 이번에 켠 뒤 시트 전체를 한 번이라도 받았나
   /* 12/3 KM "입력할 때 렉": 칸 하나 저장마다 2MB 넘는 자료 전체를 이 기기에 두 번씩 써서 느렸음 → 잠깐(0.4초) 모아 한 번 씀. 앱을 닫거나 다른 앱으로 가면 바로 씀. 시트로 보내는 것(pend)은 그대로 바로 */
   let lsT = 0;
-  const lsSaveNow = () => { clearTimeout(lsT); lsT = 0; try { localStorage.setItem(LS, JSON.stringify(db)); } catch {} };
+  /* 12/11 KM "워크인 왔다갔다하면 입력이 날아감": 자료가 200만 자를 넘어 아이폰 저장 한도(약 5MB)에 가까움 → 못 쓰면 조용히 넘어가던 것을, 다시 받을 수 있는 옛 날짜 자료부터 빼고 줄여서라도 씀. 아직 못 보낸 값은 늘 남김(pend.val에도 따로) */
+  let lsLevel = 0; // 0 = 전부, 1~4 = 최근 28·14·7·3일만, 5 = 품목·설정과 오늘만
+  const LS_KEEP = [0, 28, 14, 7, 3, 0];
+  const slimDb = (lv) => { const cut = lv < 5 ? addDays(TODAY, -LS_KEEP[lv]) : TODAY, out = {};
+    Object.keys(db).forEach((k) => { const m = k.match(/\.(\d{4}-\d\d-\d\d)$/);
+      if (pend.set[k] || (m ? m[1] >= cut : lv < 5 ? !/^(onhand\.archive|lineCheckProbe|stockProbe)$/.test(k) : /^(master\.|itemCfg$|prepCfg$|map$|forecast$|settings$)/.test(k))) out[k] = db[k]; });
+    return out; };
+  const lsSaveNow = () => { clearTimeout(lsT); lsT = 0;
+    for (let lv = lsLevel; lv <= 5; lv++) { try { localStorage.setItem(LS, JSON.stringify(lv ? slimDb(lv) : db)); lsLevel = lv; return true; } catch {} }
+    try { localStorage.removeItem(LS); } catch {} return false; };
   const lsSave = () => { clearTimeout(lsT); lsT = setTimeout(lsSaveNow, 400); };
   addEventListener("pagehide", () => { if (lsT) lsSaveNow(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && lsT) lsSaveNow(); });
@@ -2828,9 +2837,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const askKey = () => askingKey || (askingKey = new Promise((ok) => setTimeout(() => { const v = prompt("가게 키를 입력해 주세요 (점장·KM에게 받은 키)"); askingKey = null; if (v && v.trim()) { setAppKey(v); ok(true); } else ok(false); }, 0)));
   const withKey = (u) => u + (appKey ? (u.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(appKey) : "");
   async function apiCall(body, retried) {
-    const res = body
-      ? await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(appKey ? { ...body, k: appKey } : body) })
-      : await fetch(withKey(API + "?api=1&t=" + Date.now()));
+    // 12/11: 칸 저장(merge·set·append)은 30초 안에 답이 없으면 끊고 다시 보냄 — 신호가 약한 곳에서 떠난 요청이 영영 안 끝나면 그 키가 앱을 다시 켤 때까지 안 갔음. 쿠리 답·파일 올리기 같은 긴 요청은 그대로
+    const ac = body && /^(merge|set|append)$/.test(body.action) && typeof AbortController === "function" ? new AbortController() : null, acT = ac ? setTimeout(() => ac.abort(), 30000) : 0;
+    let res;
+    try {
+      res = body
+        ? await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(appKey ? { ...body, k: appKey } : body), ...(ac ? { signal: ac.signal } : {}) })
+        : await fetch(withKey(API + "?api=1&t=" + Date.now()));
+    } finally { clearTimeout(acT); }
     if (!res.ok) throw new Error("HTTP " + res.status);
     const j = await res.json();
     if (!j.ok && j.auth && !retried && (await askKey())) return apiCall(body, true);
@@ -2883,7 +2897,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     });
     if (Object.keys(at).length) node._at = at;
   }
-  let syncBase = {}, noMerge = false;
+  // 12/11: 못 보낸 값은 대기열(pend.val)에 값까지 같이 둠 → 큰 사본을 못 썼거나 쓰기 전에 앱이 꺼져도 다시 켜면 되살아남
+  ["set", "add", "base"].forEach((f) => { if (!isObj(pend[f])) pend[f] = {}; }); Object.keys(pend.add).forEach((k) => { if (!Array.isArray(pend.add[k])) delete pend.add[k]; }); // 깨진 대기열로 앱이 안 켜지는 일 없게
+  Object.keys(pend.set).forEach((k) => { if (!(pend.val && k in pend.val) && db[k] === undefined) { delete pend.set[k]; delete pend.base[k]; } }); // 값이 어디에도 없는 '보낼 것' 표시(옛 판이 남긴 것 + 사본이 낡음)는 버림 — 그대로 보내면 시트의 그 키를 지움
+  Object.keys(pend.set).forEach((k) => { if (!pend.val || !(k in pend.val)) return; if (pend.val[k] === null) delete db[k]; else db[k] = pend.val[k]; });
+  Object.keys(pend.add).forEach((k) => { const arr = Array.isArray(db[k]) ? db[k] : (db[k] = []); (pend.add[k] || []).forEach((it) => { const j = JSON.stringify(it); if (!arr.some((x) => JSON.stringify(x) === j)) arr.push(it); }); });
+  let syncBase = {}, noMerge = false, opSeq = 0, hadFail = false; const sentSeq = {}; // sentSeq: 키마다 마지막으로 시트에 보낸 차례 (그 전에 떠난 '받기'가 늦게 와서 덮지 않게)
+  // 12/11 켠 직후(첫 받기 전) 기준 = 이 기기 사본(마지막으로 알던 시트 값). 예전엔 기준이 비어 있어, 신호 없는 곳에서 앱이 새로 켜진 뒤 넣으면 오늘 칸을 통째로 보내 다른 기기가 고친 칸을 옛 값으로 되돌렸음
+  //  아직 못 보낸 키 가운데 기준(pend.base)이 없는 것은 사본에 못 보낸 값이 섞여 있어 기준으로 안 씀(예전처럼 이 기기 칸을 얹음)
+  try { syncBase = JSON.parse(localStorage.getItem(LS)) || {}; } catch { syncBase = {}; }
+  Object.keys(pend.set).forEach((k) => { if (!(k in pend.base)) delete syncBase[k]; });
   const baseOf = (k) => (k in pend.base ? pend.base[k] : syncBase[k]);
   // 한 키를 시트로: 기준이 있는 객체면 바뀐 칸만(merge), 아니면 통째로(set). 옛 Apps Script면 set으로
   async function pushKey(key) {
@@ -2891,43 +2914,70 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const value = clone(db[key] ?? null), hadBase = isObj(baseOf(key)), base = hadBase ? baseOf(key) : {};
     let data;
     if (!noMerge && isObj(value)) {
-      const patch = diffObj(base, value);
-      if (!Object.keys(patch).length) return;
-      if (hadBase) stampPatch(patch, Date.now());
+      const patch = clone(diffObj(base, value)); // 사본에 도장 (value 안 줄에 _at이 붙으면 아래 '또 고친 칸' 비교가 어긋남)
+      if (!Object.keys(patch).length) { pendDone(key); return; }
+      if (hadBase) stampPatch(patch, (pend.at && pend.at[key]) || Date.now()); // 넣은 시각으로 (신호 없는 곳에서 넣은 옛 값이 그 뒤 다른 기기가 고친 칸을 덮지 않게)
       try { data = await apiCall({ action: "merge", key, patch }); }
       catch (e) { if (!/알 수 없는 요청/.test(e.message)) throw e; noMerge = true; }
     }
     if (!data) data = await apiCall({ action: "set", key, value });
     const srv = clone(data[key]);
-    syncBase[key] = srv;
+    syncBase[key] = srv; sentSeq[key] = ++opSeq;
     // 보내는 동안 이 기기에서 또 고친 칸은 시트 값 위에 다시 얹음 (다른 기기가 넣은 칸은 받아 옴)
-    if (isObj(srv) && isObj(db[key])) { const later = diffObj(value, db[key]); db[key] = mergeObj(srv, later); lsSave(); }
-    if (JSON.stringify(db[key] ?? null) === JSON.stringify(value)) { delete pend.set[key]; delete pend.base[key]; savePend(); }
-    else if (key in pend.base) { pend.base[key] = clone(srv); savePend(); } // 아직 못 보낸 칸은 시트 값을 기준으로 (다른 기기 칸을 내 옛 복사본으로 되돌리지 않게)
+    // 12/11: '다 보냈나'는 보내는 동안 또 고친 칸이 있나로 봄. 예전엔 여기서 못 지운 표시를 flush가 무조건 지워서, 다시 보내는 중에 넣은 값이 '보냄'으로 처리돼 사라졌음
+    let dirty;
+    if (isObj(srv) && isObj(db[key]) && isObj(value)) { const later = diffObj(value, db[key]); dirty = Object.keys(later).length > 0; db[key] = mergeObj(srv, later); lsSave(); }
+    else dirty = JSON.stringify(db[key] ?? null) !== JSON.stringify(value);
+    if (!dirty) pendDone(key);
+    else { if (isObj(srv)) pend.base[key] = clone(srv); savePend(); } // 아직 못 보낸 칸은 시트 값을 기준으로 (다른 기기 칸을 내 옛 복사본으로 되돌리지 않게)
   }
-  const savePend = () => { try { localStorage.setItem(LS_PEND, JSON.stringify(pend)); } catch {} };
+  const savePend = () => {
+    pend.val = {}; Object.keys(pend.set).forEach((k) => { pend.val[k] = db[k] === undefined ? null : db[k]; });
+    const put = () => { try { localStorage.setItem(LS_PEND, JSON.stringify(pend)); return true; } catch { return false; } };
+    if (!put()) { lsLevel = Math.min(5, lsLevel + 1); lsSaveNow(); if (!put()) { try { localStorage.removeItem(LS); } catch {} put(); } } // 공간이 없으면 큰 사본을 줄이고(그래도 안 되면 지우고) 못 보낸 값부터 지킴
+  };
+  const pendDone = (key) => { delete pend.set[key]; delete pend.base[key]; if (pend.at) delete pend.at[key]; savePend(); };
+  const pendLeft = () => Object.keys(pend.set).length + Object.keys(pend.add).length;
+  // 덧붙이기(재고 기록 등)는 대기열에 먼저 적고 한 줄로 차례대로 보냄 → 보내는 중에 앱이 꺼져도 남음
+  function drainAdd() {
+    return (appendQ = appendQ.then(async () => {
+      for (const k of Object.keys(pend.add)) { while (pend.add[k] && pend.add[k].length) { await apiCall({ action: "append", key: k, item: pend.add[k][0] }); pend.add[k].shift(); sentSeq[k] = ++opSeq; savePend(); } delete pend.add[k]; savePend(); }
+      return true;
+    }).catch(() => false));
+  }
   let flushing = false;
   async function flush() {
     if (!API || flushing) return; flushing = true;
     try {
-      for (const k of Object.keys(pend.set)) { if (inflight[k]) continue; await pushKey(k); delete pend.set[k]; delete pend.base[k]; savePend(); }
-      for (const k of Object.keys(pend.add)) { while (pend.add[k] && pend.add[k].length) { await apiCall({ action: "append", key: k, item: pend.add[k][0] }); pend.add[k].shift(); savePend(); } delete pend.add[k]; savePend(); }
+      let bad = 0; // 키 하나가 계속 거절돼도 나머지 키와 재고 기록은 보냄
+      for (const k of Object.keys(pend.set)) { if (inflight[k]) continue; inflight[k] = 1; try { await pushKey(k); } catch { bad++; } finally { const again = inflight[k] === 2; delete inflight[k]; if (again) send(k); } }
+      if (!(await drainAdd()) || bad) throw new Error("retry");
       online = true;
-    } catch { online = false; setTimeout(flush, 30000); } finally { flushing = false; }
+      if (Object.keys(pend.set).some((k) => !inflight[k])) setTimeout(flush, 5000); // 보내는 사이 값이 또 바뀐 키
+      else if (hadFail && !pendLeft()) { hadFail = false; toast("신호가 돌아와 못 보낸 입력을 시트에 보냈어요"); }
+    } catch { online = false; hadFail = true; setTimeout(flush, 30000); } finally { flushing = false; }
   }
+  addEventListener("online", () => { if (pendLeft()) flush(); });
   // 시트에서 받아옴. 바뀐 게 있으면 true (1분마다 자동으로 받을 때는 실패 알림 없이)
   let lastSig = "", pullKeys = null; // pullKeys: 마지막으로 받아올 때 바뀐 키 (12/3 렉: 내가 넣은 재고가 시트를 거쳐 돌아올 때마다 계산 전체를 다시 하던 것을 줄임)
   async function pull(quiet) {
     if (!API) { online = false; return false; }
+    const started = ++opSeq;
     try {
       const remote = await apiCall(), db0 = { ...db }; // db0: 받기 전 값 (바뀐 키를 고르려고)
       const sig = JSON.stringify(remote), changed = sig !== lastSig; lastSig = sig;
       const old = syncBase; syncBase = JSON.parse(sig);
+      // 12/11: 이 받기가 떠난 뒤에 이 기기가 시트에 보낸 키는, 받은 것이 보내기 전 옛 자료라 버리고 보낸 뒤 값을 씀 (신호가 돌아오는 순간 방금 보낸 재고가 화면에서 지워지던 것)
+      Object.keys(sentSeq).forEach((k) => { if (sentSeq[k] < started) return;
+        if (isObj(old[k])) { remote[k] = clone(old[k]); syncBase[k] = old[k]; } else if (db[k] !== undefined) remote[k] = db[k]; else delete remote[k];
+        lastVer = null; lastSig = ""; }); // 버린 자료에 다른 기기 값이 실려 있었을 수 있어 다음 10초 확인 때 다시 받음
       // 아직 시트에 못 보낸 값은 이 기기 값을 지킴 (객체는 이 기기에서 바꾼 칸만 시트 값 위에 얹음)
       Object.keys(pend.set).forEach((k) => {
         const loc = db[k], rem = remote[k], base = k in pend.base ? pend.base[k] : old[k];
         if (!(k in pend.base) && isObj(old[k])) pend.base[k] = clone(old[k]);
-        remote[k] = isObj(loc) && isObj(rem) ? (isObj(base) ? mergeObj(rem, diffObj(base, loc)) : { ...rem, ...loc }) : loc;
+        // 12/11: 이 기기가 바꾼 칸에 넣은 시각 도장을 찍어 얹음 → 그 뒤에 다른 기기가 고친 같은 칸은 시트 값이 남음(시트가 쓰는 규칙과 같게). 도장 없이 얹으면 시트의 새 도장을 물려받아 옛 값이 이겼음
+        const mine = () => { const d = clone(diffObj(base, loc)), t = pend.at && pend.at[k]; if (t) stampPatch(d, t); return d; };
+        remote[k] = isObj(loc) && isObj(rem) ? (isObj(base) ? mergeObj(rem, mine()) : { ...rem, ...loc }) : loc;
         db[k] = remote[k];
       });
       savePend();
@@ -2965,7 +3015,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (value === null) delete db[key]; else db[key] = value;
     lsSave(); light(key);
     if (key !== "learnlog" && key !== "learnsnap" && key !== "misWarm" && !/^soldout\./.test(key)) { clearTimeout(trackT); trackT = setTimeout(() => learnTrack(), 1500); }
-    if (API) { if (!(key in pend.base) && isObj(syncBase[key])) pend.base[key] = clone(syncBase[key]); pend.set[key] = 1; savePend(); send(key); }
+    if (API) { if (!(key in pend.base) && isObj(syncBase[key])) pend.base[key] = clone(syncBase[key]); pend.set[key] = 1; (pend.at = pend.at || {})[key] = Date.now(); savePend(); send(key); }
     if (key === "input." + TODAY || key === "misPush") setTimeout(renderMis, 0);
     if (key === "salesPush") setTimeout(renderSales, 0);
   }
@@ -2976,7 +3026,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     inflight[key] = 1;
     pushKey(key)
       .then(() => { online = true; })
-      .catch(() => { online = false; toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); })
+      .catch(() => { online = false; hadFail = true; toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); })
       .finally(() => { const again = inflight[key] === 2; delete inflight[key]; if (again) send(key); });
   }
   // 덧붙이기는 한 번에 하나씩 보냄 (11/6: 재고 130개를 한꺼번에 넣은 날마다 시트의 재고 기록이 통째로 사라진 적이 있어 동시 요청을 없앰)
@@ -2986,7 +3036,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     (db[key] = Array.isArray(db[key]) ? db[key] : []).push(item);
     lsSave(); light(key);
     clearTimeout(trackT); trackT = setTimeout(() => learnTrack(), 1500);
-    if (API) appendQ = appendQ.then(() => apiCall({ action: "append", key, item }).catch(() => { (pend.add[key] = pend.add[key] || []).push(item); savePend(); toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); }));
+    if (API) { (pend.add[key] = pend.add[key] || []).push(item); savePend(); drainAdd().then((ok) => { if (!ok) { online = false; hadFail = true; toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); } }); }
   }
   // 재고 기록(onhand)은 시트 값 + 보관본(onhand.archive, 11/6 복원) + 이 기기 값을 합쳐서 씀 (시트에서 또 지워져도 버팀). 같은 시각·품목·값은 하나로
   const mergeLogs = (...lists) => { const seen = new Set(), out = []; lists.forEach((l) => (Array.isArray(l) ? l : []).forEach((x) => { if (!x || !x.t || !x.k) return; const id = x.t + "|" + x.k + "|" + x.s; if (!seen.has(id)) { seen.add(id); out.push(x); } })); return out.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0)); };
@@ -8554,7 +8604,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
   function renderFiles() {
     $("connState").className = "conn" + (API && online ? "" : " off");
-    $("connState").innerHTML = API ? (online ? '<i class="mk"></i>구글 시트에 연결됨' : '<i class="mk wait"></i>구글 시트에 연결되지 않음 · 이 기기에만 저장 중') : '<i class="mk wait"></i>구글 시트 주소가 없어서 이 기기에만 저장 중이에요 (맨 아래에서 연결)';
+    $("connState").innerHTML = API ? (online ? '<i class="mk"></i>구글 시트에 연결됨' : '<i class="mk wait"></i>구글 시트에 연결되지 않음 · 이 기기에만 저장 중') + (pendLeft() ? " · 아직 못 보낸 입력 있음(신호가 잡히면 저절로 보냄)" : "") + (lsLevel ? ` · 이 기기엔 ${lsLevel < 5 ? "최근 " + LS_KEEP[lsLevel] + "일" : "오늘"} 자료만 보관(공간 부족)` : "") : '<i class="mk wait"></i>구글 시트 주소가 없어서 이 기기에만 저장 중이에요 (맨 아래에서 연결)';
     $("apiIn").value = API; renderBackups(); renderKb();
     if (document.activeElement !== $("wkIn")) $("wkIn").value = Math.round(weekendPlus() * 100);
     // 품목 목록
