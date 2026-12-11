@@ -15,10 +15,17 @@
   const mmdd = (s) => `${s.slice(5, 7)}.${s.slice(8, 10)}`;
   const monthKey = (s) => s.slice(0, 7);
   const TODAY = iso(new Date());
-  /* 12/11 구매팀 공지 중 발주 시트(swap·from)로 안 잡히는 바뀐 품목: 카드 노란 '변경'(until까지). 메모는 KM이 쓴 자유 메모(boardMemo)에 있어 자동 줄로 또 넣지 않음. 품목 자체는 11/20·11/27에 시트에 이미 반영됨 */
+  /* 12/11 KM "공지사항 메모, 품목카드 반영 표시·팁 등 공지기준 2주 지나면 삭제": 공지일 + 14일이 되는 날부터 안 보임(공지일 포함 14일 동안 보임).
+     공지일 = 시트 줄의 notice(master.order 줄 · vendorCfg[업체]) → 없으면 아래 NOTICE_AT(코드·업체 이름) → from 변경은 from 날 → 그래도 모르면 예전 규칙(임시 대체는 원복 주문일 전까지) */
+  const NOTICE_DAYS = 14;
+  const noticeOn = (n) => !!n && TODAY < addDays(n, NOTICE_DAYS);
+  const NOTICE_AT = { "340002234": "2026-12-09", "340002235": "2026-12-10", "새싹농산": "2026-12-05" }; /* 스파게티니 디벨라 대체 12/9 · 미니부라타 8pk 12/10 · 새싹농산 12/11 휴무 12/5(앱에 넣은 날) */
+  const rowNotice = (r) => (r && (r.notice || NOTICE_AT[r.code] || (!r.swap && r.from))) || "";
+  /* 12/11 구매팀 공지 중 발주 시트(swap·from)로 안 잡히는 바뀐 품목: 카드 노란 '변경'. 메모는 KM이 쓴 자유 메모(boardMemo)에 있어 자동 줄로 또 넣지 않음. 품목 자체는 11/20·11/27에 시트에 이미 반영됨.
+     notice 모름 → until(12/24)까지. 공지일을 알게 되면 notice만 넣으면 됨 */
   const ITEM_CHG = [
-    { code: "340002228", t: "백명란 → 백명란버터스프레드", s: "삼양사 800g · 코드 340002228", until: "2026-12-24" },
-    { code: "340002221", t: "고춧가루 → 임가네고춧가루", s: "코드 340002221로 바뀜", until: "2026-12-24" },
+    { code: "340002228", t: "백명란 → 백명란버터스프레드", s: "삼양사 800g · 코드 340002228", notice: "", until: "2026-12-24" },
+    { code: "340002221", t: "고춧가루 → 임가네고춧가루", s: "코드 340002221로 바뀜", notice: "", until: "2026-12-24" },
   ];
   // 영업일 = 일요일 제외. 발주 후 2영업일 뒤 입고
   const addBiz = (s, n) => { let d = s; while (n > 0) { d = addDays(d, 1); if (dow(d) !== 0) n--; } return d; };
@@ -928,8 +935,10 @@
       /* 12/10 구매팀 공지(미니부라타 10pk 단위 340000063 → 8pk 단위 340002235, 12/10 주문부터 · 되돌림 없음): swap 없이 from(바뀌는 첫 주문일)·mult·nameNow만 있으면 그날부터 계속 */
       else if (num(it.mult) > 0 && (!it.from || TODAY >= it.from)) { if (it.pk) it.pk = { ...it.pk, mult: num(it.mult) }; it.disp = it.nameNow ? String(it.nameNow) : ""; }
       /* 12/11 KM "계란 옆 노란 NEW처럼 변동 있는 거 표시": 구매팀 공지로 바뀐 품목 이름 옆 노란 '변경'(.nwtag.chgtag) — 임시 대체는 원복 주문일 전까지, from 변경은 그날부터 2주, ITEM_CHG(코드)는 until까지 */
-      it.chg = it.swap && it.swap.at ? (TODAY < it.swap.at ? `임시 대체 · ${it.swap.at.slice(5).replace("-", "/")} 주문부터 원래 품목` : "") : num(it.mult) > 0 && it.from && TODAY >= it.from && TODAY <= addDays(it.from, 13) ? `${it.from.slice(5).replace("-", "/")} 주문부터 ${num(it.mult)}${it.unit || ""} 단위${it.code ? ` · 코드 ${it.code}` : ""}` : "";
-      if (!it.chg) { const x = ITEM_CHG.find((x) => TODAY <= x.until && [it.code, ...(it.codes || [])].map(String).includes(x.code)); if (x) it.chg = x.s; }
+      { const n = rowNotice(it), sd = it.swap && it.swap.at ? it.swap.at.slice(5).replace("-", "/") : "";
+        it.chg = sd ? ((n ? noticeOn(n) : TODAY < it.swap.at) ? (TODAY < it.swap.at ? `임시 대체 · ${sd} 주문부터 원래 품목` : `${sd} 주문부터 원래 품목으로 돌아옴`) : "")
+          : num(it.mult) > 0 && it.from && TODAY >= it.from && noticeOn(n) ? `${it.from.slice(5).replace("-", "/")} 주문부터 ${num(it.mult)}${it.unit || ""} 단위${it.code ? ` · 코드 ${it.code}` : ""}` : ""; } /* 12/11 공지일+14일까지 */
+      if (!it.chg) { const x = ITEM_CHG.find((x) => (x.notice ? noticeOn(x.notice) : TODAY <= x.until) && [it.code, ...(it.codes || [])].map(String).includes(x.code)); if (x) it.chg = x.s; }
       it.outStep = (c && c.outStep) || 0; // 꺼내 쓰는 단위 (버터라이스: 박스째 라인 리치인으로 → 재고가 40개씩 줄어듦)
       it.thaw = (c && c.thaw) || 0; // 냉동 품목 해동 일수: 입고 다음 날부터 쓸 수 있음 (고기·폭립·부라타·스프 등 24시간)
       it.recipeOnly = !!(c && c.recipeOnly); // 레시피에만 쓰는 품목 (파마산=라인, 설탕=프랩): 수불(A) 대신 레시피(B)로만 계산
@@ -2704,24 +2713,27 @@
   //  자동: 업체 발주 없는 날(vendorCfg.off, 오늘~9일 뒤) · 품목 바뀜(master.order swap = 임시 대체 기간, from = 바뀐 뒤 2주)
   //  자유 메모: 시트 boardMemo = { text, at } (모든 폰에 보임). 고치는 동안은 다시 그리지 않음(memoEditing)
   let memoEditing = false;
+  /* 12/11 KM "공지사항 메모 … 공지기준 2주 지나면 삭제": 직접 적은 메모는 마지막 저장일 + 14일이 되는 날부터 안 보임(시트 값은 그대로 · 다음 저장 때 덮어씀) */
+  const memoOn = (m) => !(m && m.at) || TODAY < addDays(iso(new Date(m.at)), NOTICE_DAYS);
   const memoShort = (n) => String(n || "").replace(/_+\d+\s*(?:pk|개|ea)?\s*단위\s*발주.*$/i, "").trim();
   function memoNotes() {
     const out = [], end = addDays(TODAY, 9), dd = (d) => `${mmdd(d)}(${DOW[dow(d)]})`;
     Object.entries(db.vendorCfg || {}).forEach(([v, c]) => {
       const off = (c && Array.isArray(c.off) ? c.off : []).filter((d) => d >= TODAY && d <= end).sort();
-      if (off.length) out.push({ k: "off", t: `${v} ${off.map(dd).join("·")} 발주 없음 (반영완료)`, s: c.note ? String(c.note).replace(/^구매팀\s*휴무\s*공지\s*:\s*/, "") : "" });
+      if (off.length && (!(c.notice || NOTICE_AT[v]) || noticeOn(c.notice || NOTICE_AT[v]))) out.push({ k: "off", t: `${v} ${off.map(dd).join("·")} 발주 없음 (반영완료)`, s: c.note ? String(c.note).replace(/^구매팀\s*휴무\s*공지\s*:\s*/, "") : "" });
     });
     (((db["master.order"] || {}).rows) || []).forEach((r) => {
       if (!r || r.off) return;
-      if (r.swap && r.swap.at && TODAY < r.swap.at) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} 임시 대체 중 (반영완료)`, s: `${dd(r.swap.at)} 주문부터 원래 품목${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}` });
-      else if (r.from && num(r.mult) > 0 && TODAY >= r.from && TODAY <= addDays(r.from, 13)) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} ${num(r.mult)}${r.unit || ""} 단위로 바뀜 (반영완료)`, s: `${dd(r.from)} 주문부터${r.code ? ` · 코드 ${r.code}` : ""}` });
+      const n = rowNotice(r); /* 12/11 공지일+14일까지 (공지일 모르는 임시 대체는 원복 주문일 전까지) */
+      if (r.swap && r.swap.at && (n ? noticeOn(n) : TODAY < r.swap.at)) out.push(TODAY < r.swap.at ? { k: "chg", t: `${memoShort(r.nameNow || r.name)} 임시 대체 중 (반영완료)`, s: `${dd(r.swap.at)} 주문부터 원래 품목${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}` } : { k: "chg", t: `${memoShort(r.name)} 원래 품목으로 돌아옴 (반영완료)`, s: `${dd(r.swap.at)} 주문부터${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}${r.swap.code ? ` · 코드 ${r.swap.code}` : ""}` });
+      else if (!r.swap && r.from && num(r.mult) > 0 && TODAY >= r.from && noticeOn(n)) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} ${num(r.mult)}${r.unit || ""} 단위로 바뀜 (반영완료)`, s: `${dd(r.from)} 주문부터${r.code ? ` · 코드 ${r.code}` : ""}` });
     });
     return out;
   }
   function renderMemo() {
     const el = $("memoCard"); if (!el || memoEditing) return;
     if (preMode) { el.hidden = true; return; }
-    const m = db.boardMemo || {}, txt = String(m.text || "").trim(), notes = memoNotes();
+    const m = db.boardMemo || {}, txt = memoOn(m) ? String(m.text || "").trim() : "", notes = memoNotes();
     el.hidden = false;
     const at = m.at ? new Date(m.at) : null, atS = at ? `${at.getMonth() + 1}.${String(at.getDate()).padStart(2, "0")} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "";
     const html = `<div class="memo-h"><b>메모</b>${txt && atS ? `<span class="memo-at">${atS}</span>` : ""}<button type="button" class="memo-ed" id="memoEdit">${txt ? "고치기" : "+ 메모"}</button></div>`
@@ -2782,7 +2794,7 @@
       const dayWin = (d) => { const e = addDays(d, 1), g = dayGross(d, false).v; return { today: d, deliv: d, nextDeliv: e, end: e, days: 1, nEff: 1, gross: g, est: 0, covered: [], wkGross: wkGross(d, e), weGross: weSum(d, e, false), famGross: famSum(d, e, false), fcVar: fcVar(d, e, false) }; };
       try { L.push("[앞으로 3일 하루 매출 · 앱 계산에 쓰는 값] " + D3.map((d) => { const g = dayGross(d, false); return `${mmdd(d)}(${DOW[dow(d)]}) ${won(g.v)}원(${srcN[g.src] || g.src})`; }).join(" · ")); } catch (e) { /* */ }
       const notes = memoNotes(); if (notes.length) { L.push("[메모 · 자동]"); notes.forEach((n) => L.push(`- ${n.t}${n.s ? ` (${n.s})` : ""}`)); }
-      const m = db.boardMemo || {}; if (String(m.text || "").trim()) L.push("[메모 · 직접 적은 것]\n" + String(m.text).trim());
+      const m = db.boardMemo || {}; if (memoOn(m) && String(m.text || "").trim()) L.push("[메모 · 직접 적은 것]\n" + String(m.text).trim());
       const mp = db.misPush || {}; if (mp.date) L.push(`[GW 전송] ${mp.date} ${mp.status || ""}${mp.text ? " · " + String(mp.text).split("\n")[0] : ""}`);
       const byName = new Map([...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].map((r) => [r.name, r]));
       // 12/10 KM "아는게 없는데": 품목마다 이 앱이 계산한 숫자를 같이 (발주 카드와 같은 calc). 재고 = 오늘 센 값(안 셌으면 앱 추정) · 입고 예정 = 이미 시킨 것
@@ -2934,7 +2946,7 @@
   function memoEdit() {
     const el = $("memoCard"), m = db.boardMemo || {};
     memoEditing = true; el.dataset.h = "";
-    el.innerHTML = `<div class="memo-h"><b>메모</b></div><textarea class="memo-in" id="memoIn" rows="4" maxlength="600" placeholder="예) 12/11 새싹농산 발주 없음 → 오늘 월요일 사용량까지">${esc(m.text || "")}</textarea><div class="memo-act"><button type="button" class="btn ghost" id="memoCancel">취소</button><button type="button" class="btn" id="memoSave">저장</button></div>`;
+    el.innerHTML = `<div class="memo-h"><b>메모</b></div><textarea class="memo-in" id="memoIn" rows="4" maxlength="600" placeholder="예) 12/11 새싹농산 발주 없음 → 오늘 월요일 사용량까지">${esc(memoOn(m) ? m.text || "" : "")}</textarea><div class="memo-act"><button type="button" class="btn ghost" id="memoCancel">취소</button><button type="button" class="btn" id="memoSave">저장</button></div>`;
     const ta = $("memoIn"); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
     $("memoCancel").onclick = () => { memoEditing = false; renderMemo(); };
     $("memoSave").onclick = () => { const t = ta.value.replace(/\s+$/, "").slice(0, 600); memoEditing = false; setKey("boardMemo", { text: t, at: Date.now() }); renderMemo(); toast(t ? "메모 저장 · 모든 폰에 보여요" : "메모를 지웠어요"); };
