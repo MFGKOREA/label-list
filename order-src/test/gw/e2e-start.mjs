@@ -21,7 +21,7 @@ gas.post({ action: "set", key: "master.foh", value: { rows: [{ name: "콜라캔"
 const ctx = await b.newContext({ timezoneId: "Asia/Seoul", viewport: { width: 390, height: 844 }, colorScheme: "light" });
 await ctx.route("https://script.google.com/**", async (r) => {
   const q = r.request(), u = new URL(q.url());
-  if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.get(Object.fromEntries(u.searchParams))) });
+  if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(await gas.getAsync(Object.fromEntries(u.searchParams))) });
   let body = {}; try { body = JSON.parse(q.postData() || "{}"); } catch {}
   return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.post(body)) });
 });

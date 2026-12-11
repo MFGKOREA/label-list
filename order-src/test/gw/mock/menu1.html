@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<!-- 속도 견주기용: 주문정보관리 › 주문등록(폴더) › 주문등록(화면)이 이미 그려져 있어 한 번에 열림 (실제 MIS 단계 시간에 맞춤) -->
+<ul id="tree">
+ <li><span class="tree-title">시스템관리</span></li>
+ <li><span class="tree-title" id="f1">주문정보관리</span>
+   <ul id="c1" style="display:none"><li><div><span class="tree-title">주문등록</span></div><ul><li><span class="tree-title" id="leaf">주문등록</span></li><li><span class="tree-title">주문현황</span></li></ul></li></ul></li>
+</ul>
+<script>
+document.getElementById("f1").onclick = function () { document.getElementById("c1").style.display = ""; };
+var opened = false; document.getElementById("leaf").onclick = function () { if (opened) return; opened = true; parent.openTab("grid"); };
+</script></body></html>

@@ -35,7 +35,7 @@ async function world(sc = {}) {
   await ctx.addInitScript(shiftDate, SHIFT);
   await ctx.route("https://script.google.com/**", async (r) => {
     const q = r.request(), u = new URL(q.url());
-    if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.get(Object.fromEntries(u.searchParams))) });
+    if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(await gas.getAsync(Object.fromEntries(u.searchParams))) });
     let body = {}; try { body = JSON.parse(q.postData() || "{}"); } catch {}
     posts.push(body);
     return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.post(body)) });

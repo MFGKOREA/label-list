@@ -8,40 +8,64 @@
 // 가게 키 (시트가 잠겨 있으면 필요): 자동 대기가 넣어 주면 주소의 k=, 북마크면 이 MIS 브라우저에 저장해 둔 값
 let KEY = ""; try { KEY = new URL(document.currentScript.src).searchParams.get("k") || ""; } catch (e) {}
 try { if (KEY) localStorage.setItem("orderAppKey", KEY); else KEY = localStorage.getItem("orderAppKey") || ""; } catch (e) {}
+// 주문등록 표가 있는 프레임 찾기 (MIS는 프레임 안에 프레임)
+// MIS 탭(주문현황·주문등록 …)마다 프레임이 있고 주문현황에도 dataGrid1이 있음 → 주문그룹 버튼(#custBtn)이 있는 주문등록 프레임을 고름
+const find = (top) => {
+  const all = [];
+  const walk = (w) => { try { if (w.jQuery && w.document.getElementById("dataGrid1")) all.push(w); for (let i = 0; i < w.frames.length; i++) walk(w.frames[i]); } catch (e) {} };
+  walk(top);
+  const has = (w, sel) => { try { return !!w.document.querySelector(sel); } catch (e) { return false; } };
+  return all.find((w) => has(w, "#custBtn input.btn_basic")) || all.find((w) => typeof w.fn_Save === "function" && has(w, "#custBtn")) || all.find((w) => typeof w.fn_Save === "function") || all[0] || null;
+};
+const num = (v) => { const n = parseFloat(String(v ?? "").replace(/,/g, "")); return isFinite(n) ? n : 0; };
+// MIS 함수가 window.event(키보드인지)를 보므로, 우리 작업도 이벤트 안에서 실행
+const inEventOf = (W) => (fn) => {
+  let res, err; const run = () => { try { res = fn(); } catch (e) { err = e; } };
+  const h = new W.Function("run", "return function () { run(); };")(run); // MIS 프레임 쪽 함수여야 그 프레임의 event가 잡힘
+  W.document.addEventListener("x-appfill", h); W.document.dispatchEvent(new W.Event("x-appfill")); W.document.removeEventListener("x-appfill", h);
+  if (err) throw err; return res;
+};
+// 주문그룹 버튼: <input value="온세물류" onclick="fn_Search('46492')">
+const groupsOf = ($) => $("#custBtn input.btn_basic").toArray().map((el) => { const m = /fn_Search\('([^']+)'\)/.exec(el.getAttribute("onclick") || ""); return m ? { code: m[1], name: el.value.trim() } : null; }).filter(Boolean);
+// 12/11 속도: 자동 대기가 전송을 맡는 동안(1~2초) 첫 주문그룹을 미리 열어 둠 — 조회만(fn_Search). 넣기(fill)가 그 그룹부터 열면 다시 부르지 않고 끝나길 기다림
+//  첫 그룹 = 지난 전송 때 처음 연 그룹(이 PC에 기억), 없으면 온세물류·새싹농산 중 버튼 순서로 첫째. MIS 알림창은 넣을 때처럼 모아 둠(자동 창이 알림창에 멈추지 않게) · 8초 안에 넣기가 안 오면 되돌림
+window.__misPreopen = () => {
+  try {
+    const W = find(window.top);
+    if (!W || W.__appFillRunning || W.__appPre || num(W.search_Length) > 0 || typeof W.fn_Search !== "function") return false;
+    const $ = W.jQuery, btns = groupsOf($);
+    let was = ""; try { was = localStorage.getItem("appFillFirst") || ""; } catch (e) {}
+    const first = btns.find((x) => x.code === was) || btns.find((x) => x.name === "온세물류" || x.name === "새싹농산");
+    if (!first) return false;
+    const pre = { code: first.code, at: Date.now(), before: $("#dataGrid1").datagrid("getRows"), notes: [], alert: W.alert, confirm: W.confirm };
+    const back = () => { if (W.__appPre === pre) { W.__appPre = null; W.alert = pre.alert; W.confirm = pre.confirm; } };
+    W.alert = (m) => { pre.notes.push(String(m)); }; W.confirm = (m) => { pre.notes.push("확인: " + m); return true; };
+    W.__appPre = pre;
+    setTimeout(back, 8000);
+    try { inEventOf(W)(() => W.fn_Search(first.code)); } catch (e) { back(); return false; }
+    return true;
+  } catch (e) { return false; }
+};
 const fill = async (auto) => {
   const stop = (msg) => ({ ok: false, text: msg });
   const API = "https://script.google.com/macros/s/AKfycbw56Q_Q3m0ZyZSHlAlRru2MZZ4-Lqj4tvfXFOfhH_YLi4HOiLn9Cj2yEbARK9LTk00t5Q/exec";
-  const num = (v) => { const n = parseFloat(String(v ?? "").replace(/,/g, "")); return isFinite(n) ? n : 0; };
   const pad = (n) => String(n).padStart(2, "0");
   const now = new Date(), TODAY = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // 주문등록 표가 있는 프레임 찾기 (MIS는 프레임 안에 프레임)
-  // MIS 탭(주문현황·주문등록 …)마다 프레임이 있고 주문현황에도 dataGrid1이 있음 → 주문그룹 버튼(#custBtn)이 있는 주문등록 프레임을 고름
-  const find = (top) => {
-    const all = [];
-    const walk = (w) => { try { if (w.jQuery && w.document.getElementById("dataGrid1")) all.push(w); for (let i = 0; i < w.frames.length; i++) walk(w.frames[i]); } catch (e) {} };
-    walk(top);
-    const has = (w, sel) => { try { return !!w.document.querySelector(sel); } catch (e) { return false; } };
-    return all.find((w) => has(w, "#custBtn input.btn_basic")) || all.find((w) => typeof w.fn_Save === "function" && has(w, "#custBtn")) || all.find((w) => typeof w.fn_Save === "function") || all[0] || null;
-  };
   const W = find(window.top);
   if (!W) return stop("MIS [주문등록] 화면이 아니에요. 주문등록 화면을 열어 두세요.");
   const $ = W.jQuery, g = $("#dataGrid1");
   if (W.__appFillRunning) return stop("이미 입력 중이에요.");
   if (num(W.search_Length) > 0) return stop("지금은 MIS 주문 가능 시간이 아니에요.");
 
-  // MIS 함수가 window.event(키보드인지)를 보므로, 우리 작업도 이벤트 안에서 실행
-  const inEvent = (fn) => {
-    let res, err; const run = () => { try { res = fn(); } catch (e) { err = e; } };
-    const h = new W.Function("run", "return function () { run(); };")(run); // MIS 프레임 쪽 함수여야 그 프레임의 event가 잡힘
-    W.document.addEventListener("x-appfill", h); W.document.dispatchEvent(new W.Event("x-appfill")); W.document.removeEventListener("x-appfill", h);
-    if (err) throw err; return res;
-  };
+  const inEvent = inEventOf(W);
   // MIS 알림창·확인창: 작업하는 동안은 확인은 자동으로 "예", 알림은 모아 두었다가 끝에 보여줌
+  //  12/11: 첫 주문그룹을 미리 열어 둔 것(__appPre)이 있으면 알림창은 그때부터 모으는 중 → 원래 알림창은 거기에 있음
   const notes = [];
-  const origAlert = W.alert, origConfirm = W.confirm;
-  const quiet = () => { W.alert = (m) => { notes.push(String(m)); }; W.confirm = (m) => { notes.push("확인: " + m); return true; }; };
+  const pre0 = W.__appPre || null;
+  const origAlert = pre0 ? pre0.alert : W.alert, origConfirm = pre0 ? pre0.confirm : W.confirm;
+  const quiet = () => { if (pre0) { if (W.__appPre === pre0) W.__appPre = null; notes.push(...pre0.notes); } W.alert = (m) => { notes.push(String(m)); }; W.confirm = (m) => { notes.push("확인: " + m); return true; }; };
   const loud = () => { W.alert = origAlert; W.confirm = origConfirm; };
   // EasyUI 메시지 창(comnMsg)이 뜨면 [확인]을 눌러 닫음
   const clickMessager = () => {
@@ -84,8 +108,7 @@ const fill = async (auto) => {
   Object.keys(inp).forEach((k) => { const q = num((inp[k] || {}).o), m = byName.get(k); if (q > 0 && m && m.code) want.set(codeNow(m), { name: k, q, vendor: m.vendor || "", alt: altOf(m) }); });
   if (!want.size) return stop(`발주앱에 오늘(${TODAY.slice(5)}) 발주수량이 없어요.`);
 
-  // 주문그룹 버튼: <input value="온세물류" onclick="fn_Search('46492')">
-  const groups = $("#custBtn input.btn_basic").toArray().map((el) => { const m = /fn_Search\('([^']+)'\)/.exec(el.getAttribute("onclick") || ""); return m ? { code: m[1], name: el.value.trim() } : null; }).filter(Boolean);
+  const groups = groupsOf($);
   if (!groups.length) return stop("주문그룹 버튼을 못 찾았어요. 매장을 먼저 선택해 주세요.");
   const vendors = new Set([...want.values()].map((w) => w.vendor));
   // 11/12 KM: 온세물류·새싹농산(+ 오늘 앱 업체)만 열어 봄 — 예전엔 모든 그룹을 열어 느렸음.
@@ -94,19 +117,72 @@ const fill = async (auto) => {
   //   앱은 앱에 수량이 있는 품목만 그 수량으로 넣음. MIS에만 있는 발주는 그대로 두고 결과 글에 'MIS에만 있는 발주 N개 그대로 둠'으로 알림
   const MAIN = new Set(["온세물류", "새싹농산", ...vendors]);
   const order = [...groups.filter((x) => MAIN.has(x.name))], extra = groups.filter((x) => !MAIN.has(x.name));
+  try { if (order.length || extra.length) localStorage.setItem("appFillFirst", (order[0] || extra[0]).code); } catch (e) {} /* 다음 전송 때 미리 열 첫 그룹 */
 
   const list = [...want.values()];
   const prog = (m) => { try { if (typeof window.__misProg === "function") window.__misProg(m); } catch (e) {} }; // 폰 로딩바 위 글 (자동 대기가 켤 때만)
   // 12/9 KM "발주전송 오류있으면 전송취소 버튼" → "보내는 중만 멈추기": 폰이 취소하면(자동 대기의 __misCancel) 다음 주문그룹을 열기 전·넣기 전에 멈춤. 이미 저장한 그룹은 그대로
-  const stopAsked = async () => { try { return typeof window.__misCancel === "function" && !!(await window.__misCancel()); } catch (e) { return false; } };
+  //  12/11 속도: 자동 대기(7~)가 뒤에서 지켜보다 세운 깃발(__misCancelNow)이 있으면 그것만 봄 — 예전엔 물어볼 때마다 시트를 읽어 2초씩 걸림(한 번 전송에 3번)
+  const stopAsked = async () => { try { if (typeof window.__misCancelNow === "function") return !!window.__misCancelNow(); return typeof window.__misCancel === "function" && !!(await window.__misCancel()); } catch (e) { return false; } };
   let stopped = false;
   prog(`발주 ${list.length}개 확인 · MIS에 넣기 시작`);
   if (!auto && !origConfirm.call(W, `발주앱 오늘(${TODAY.slice(5)}) 발주 ${list.length}개를 MIS에 넣고 저장할까요?\n\n${list.map((w) => `${w.vendor ? "[" + w.vendor + "] " : ""}${w.name}  ${w.q}`).join("\n")}`)) return null;
 
+  // 주문그룹 열기 → { rows, fresh }. fresh = 지금 줄이 '이번 조회로 새로 받은 줄'임을 확인함:
+  //   ① 표의 줄 묶음(rows 배열)이 새것으로 바뀜(MIS가 응답을 받아 다시 채움) ② 조회 요청이 오가는 것을 봤고 오류 없이 끝남(끝나고 0.4초 조용)
+  //   ③ 다른 그룹을 보다가 첫 줄이 이 그룹으로 바뀜(0.7초 뒤) ④ 묶음도 요청도 볼 수 없는 MIS면 예전처럼 시간으로(같은 그룹 3초)
+  //  12/11: 예전엔 0.1초마다 보고 0.12초를 더 기다렸고, 같은 그룹을 다시 열 때(저장 확인)는 0.22초 뒤 그냥 읽어 '방금 화면에 넣은 줄'을 MIS 값으로 볼 수 있었음(조회가 실패·지연되면 저장 안 된 것을 저장됨으로 보고)
+  //   → 같은 그룹은 ①·②로 확인될 때만 fresh. 끝까지(12초) 확인이 안 되면 fresh: false → 부른 쪽이 '저장 확인 못 함'으로 처리
+  const tmF = { n: 0, ld: 0, sv: 0, how: [], re: 0 }; // 걸린 시간(ms): 주문그룹 n번 여는 데 ld · 저장을 기다린 데 sv · how = 그룹마다 무엇으로 확인했나 → 결과의 tm (실제 MIS에서 어느 신호가 먹는지 봄)
+  const active = () => { try { return ($.active || 0) > 0; } catch (e) { return false; } };
+  const rowsNow = () => g.datagrid("getRows") || [];
+  const isGrp = (rows, code) => rows.length > 0 && (rows[0].CD_GROUP == null || String(rows[0].CD_GROUP) === code);
+  const idOk = (() => { try { return rowsNow() === rowsNow(); } catch (e) { return false; } })(); /* 표가 같은 줄 묶음을 그대로 주는 MIS일 때만 '묶음이 바뀜'을 믿음 (매번 새 묶음을 주면 못 씀) */
+  // MIS 요청이 성공·실패로 끝난 횟수 (jQuery 전역 이벤트 · 넣는 동안만 달아 둠): 실패로 끝난 조회를 '다 불러옴'으로 보지 않게
+  const ax = { ok: 0, err: 0, on: false, doc: null };
+  const axOn = () => { try { const d = $(W.document), f = d.on || d.bind; f.call(d, "ajaxSuccess.appfill", () => { ax.ok++; }); f.call(d, "ajaxError.appfill", () => { ax.err++; }); ax.doc = d; ax.on = true; } catch (e) {} };
+  const axOff = () => { try { if (ax.doc) (ax.doc.off || ax.doc.unbind).call(ax.doc, ".appfill"); } catch (e) {} };
+  let pre = pre0, idSeen = false;
   const loadGroup = async (code) => {
-    inEvent(() => W.fn_Search(code));
-    for (let t = 0; t < 120; t++) { await sleep(100); clickMessager(); const rows = g.datagrid("getRows") || []; if (rows.length && (rows[0].CD_GROUP == null || String(rows[0].CD_GROUP) === code)) { await sleep(120); return g.datagrid("getRows"); } }
-    return g.datagrid("getRows") || [];
+    const t0 = Date.now(), p = pre; pre = null;
+    let before, ax0, sawAct = false, idle = 0, preWait = false, how = "";
+    const search = () => { before = rowsNow(); ax0 = { ok: ax.ok, err: ax.err }; inEvent(() => W.fn_Search(code)); };
+    if (p && t0 - p.at < 15e3) {
+      if (p.code === code) { before = p.before; ax0 = { ok: -1, err: ax.err }; preWait = true; } /* 미리 열어 둔 그룹: 다시 부르지 않고 끝나길 기다림 (그 요청의 성공은 못 셌을 수 있음 → 오류만 봄) */
+      else for (let t = 0; t < 100 && (active() || (rowsNow() === p.before && Date.now() - p.at < 3000)); t++) { await sleep(50); clickMessager(); } /* 다른 그룹을 미리 여는 중이면 끝난 뒤에 (두 조회가 겹치지 않게) */
+    }
+    if (before === undefined) search();
+    const same = isGrp(before, code);
+    for (let t = 0; t < 240 && !how; t++) {
+      await sleep(50); clickMessager();
+      const rows = rowsNow(), el = Date.now() - t0, act = active();
+      if (act) { sawAct = true; idle = 0; } else if (!idle) idle = Date.now();
+      /* 미리 열기의 조회가 안 먹힘: 2초가 지나도 줄 묶음이 그대로고 오가는 요청도 못 봄 → 직접 다시 부름 (예전엔 12초를 기다리다 이 그룹 품목을 통째로 못 찾음) */
+      if (preWait && !sawAct && rows === before && Date.now() - p.at >= 2000) { preWait = false; tmF.re++; search(); continue; }
+      if (act) continue;
+      const still = Date.now() - idle, bad = ax.err > ax0.err, changed = idOk && rows !== before;
+      /* 요청을 봤고 오류 없이 끝남. 묶음을 믿는 MIS에서는 성공으로 끝난 것을 센 때만 · 이 MIS가 조회 때 묶음을 바꾸는 것을 이미 봤으면(idSeen) 안 씀 — 조회와 상관없는 다른 요청이 끝난 것에 속지 않게 */
+      const ended = sawAct && !bad && (idOk ? !idSeen && ax.on && ax.ok > ax0.ok && still >= 400 : !ax.on || ax.ok > ax0.ok);
+      if (isGrp(rows, code)) how = changed ? "c" : ended ? "e" : !same && el >= 700 ? "g" : same && !idOk && !sawAct && !bad && el >= 3000 ? "t" : "";
+      else if (!rows.length && still >= 400 && (changed || (sawAct && !idOk)) && !bad) how = "0"; /* 요청이 끝났는데 줄이 없음 = 빈 주문그룹 (예전엔 12초를 기다림) */
+    }
+    if (how === "c") idSeen = true;
+    if (how && how !== "0") await sleep(80);
+    tmF.n++; tmF.ld += Date.now() - t0; tmF.how.push(how || "x");
+    return { rows: rowsNow(), fresh: !!how };
+  };
+  // 저장 기다리기. 저장 요청이 오가는 것이 보였으면($.active) 끝나고 0.3초 조용할 때까지(적어도 0.5초), 안 보였으면 예전처럼 1.2초(알림창이 계속 뜨면 3초까지)
+  //  요청이 아직 오가는 중이면 30초까지 더 기다림 — 저장이 끝나기 전에 다시 조회하면 저장 전 수량을 읽어 '안 들어감'으로 잘못 봄 (예전엔 길어도 3초 · 처음 고친 판은 6초)
+  const waitSave = async () => {
+    const t0 = Date.now(); let sawAct = active(), idle = 0;
+    for (;;) {
+      await sleep(50);
+      const el = Date.now() - t0, act = active(), clicked = clickMessager() > 0;
+      if (act) sawAct = true;
+      if (act || clicked) idle = 0; else if (!idle) idle = Date.now();
+      if (sawAct ? (idle && Date.now() - idle >= 300 && el >= 500) || el >= 30000 : (idle && el >= 1200) || el >= 3000) break;
+    }
+    tmF.sv += Date.now() - t0;
   };
 
   // KM 요청: 폰에서 확정하면 구글이 대신 넣는 기능을 만들려고, 주문 관련 요청(주소·보낸 값)만 기록해 끝에 파일로 저장
@@ -117,11 +193,12 @@ const fill = async (auto) => {
     return origAjax.apply(this, arguments);
   };
   W.__appFillRunning = true;
-  const left = new Map(want), report = [], bad = [], keep = [], follow = [], known = {}, adopt = {}; let done = 0;
+  const left = new Map(want), report = [], bad = [], keep = [], follow = [], known = {}, unsure = {}, adopt = {}; let done = 0;
   const knownPrev = db.misKnown && db.misKnown.date === TODAY && db.misKnown.q ? db.misKnown.q : null;
   const kOf = (code) => (knownPrev && code in knownPrev ? num(knownPrev[code]) : undefined);
+  const unsurePrev = (db.misKnown && db.misKnown.date === TODAY && db.misKnown.u) || {}; /* 지난 전송에서 저장됐는지 확인하지 못한 품목 → MIS 값이 달라도 'MIS에서 직접 고침'으로 보지 않고 앱 값을 넣음 */
   const appOf = (code) => { const m = byCode.get(code); return m ? num((inp[m.name] || {}).o) : null; }; // 앱 품목이 아니면 null
-  quiet();
+  quiet(); axOn();
   try {
     // 온세물류·새싹농산·오늘 앱 업체 그룹을 열어 오늘 발주 품목을 넣음 (MIS에만 있는 수량은 세기만 함)
     for (const grp of [...order, ...extra]) {
@@ -129,7 +206,8 @@ const fill = async (auto) => {
       if (!main && !left.size) break; // 찾을 품목이 남았을 때만 다른 그룹을 엶
       if (await stopAsked()) { stopped = true; break; }
       prog(`${grp.name} 주문그룹 여는 중`);
-      let rows = await loadGroup(grp.code);
+      const ld = await loadGroup(grp.code); let rows = ld.rows;
+      if (!ld.fresh && rows.length) throw new Error(`${grp.name} 주문그룹을 새로 불러오지 못함 (MIS 응답 없음) → 다시 전송해 주세요`); /* 옛 줄을 보고 넣지 않음 */
       const here = [];
       left.forEach((w, code) => {
         let idx = rows.findIndex((r) => String(r.CD_ITEM) === code);
@@ -146,11 +224,13 @@ const fill = async (auto) => {
         if (!code || code === "null" || code === "undefined") return;
         const mis = num(r.QT_ORDER), app = appOf(code), k = kOf(code), name = rowName(r);
         if (app == null) { if (mis > 0) keep.push(`[${grp.name}] ${name} ${mis}`); return; }
-        const misMoved = k === undefined ? mis > 0 : mis !== k;
+        const misMoved = unsurePrev[code] ? false : k === undefined ? mis > 0 : mis !== k;
         if (misMoved && mis !== app) { const nm = byCode.get(code).name; follow.push(`[${grp.name}] ${nm} MIS ${mis} (앱 ${app || 0} → ${mis})`); adopt[nm] = mis; return; }
         if (app !== mis) todo.push({ idx, code, q: app, name });
       });
       if (todo.length && (await stopAsked())) { stopped = true; here.forEach((h) => left.set(h.code, h)); break; } /* 넣기 전 → 이 그룹은 안 넣음 */
+      if (todo.length) { const cur = rowsNow(); if (todo.some((h) => !cur[h.idx] || String(cur[h.idx].CD_ITEM) !== h.code)) throw new Error(`${grp.name} 표가 넣기 직전에 바뀜 (MIS 화면을 다른 곳에서 건드림) → 다시 전송해 주세요`); } /* 12/11: 줄 번호로 넣으므로, 그 줄이 살펴본 품목 그대로일 때만 넣음 (다른 품목 줄에 수량이 들어가지 않게) */
+      let unver = false;
       if (todo.length) {
         prog(`${grp.name} ${todo.length}개 넣는 중`);
         // 사람이 칸에 입력한 것처럼: 편집 시작 → 값 넣기 → 편집 끝 (MIS가 금액·입고일 다시 계산)
@@ -162,14 +242,16 @@ const fill = async (auto) => {
         }));
         prog(`${grp.name} 저장 중`);
         inEvent(() => W.fn_Save());
-        for (let t = 0; t < 10; t++) { await sleep(300); if (!clickMessager() && t > 2) break; }
+        await waitSave();
         // 저장됐는지: 그룹을 다시 불러와 대조
         prog(`${grp.name} 저장 확인 중`);
-        rows = await loadGroup(grp.code);
+        const v = await loadGroup(grp.code); rows = v.rows; unver = !v.fresh;
       }
-      const miss = todo.filter((h) => { const r = rows.find((x) => String(x.CD_ITEM) === h.code); return !r || num(r.QT_ORDER) !== h.q; });
-      miss.forEach((h) => bad.push(`[${grp.name}] ${h.name} 앱 ${h.q} / MIS ${(rows.find((x) => String(x.CD_ITEM) === h.code) || {}).QT_ORDER ?? "없음"}`));
-      rows.forEach((r) => { const c = String(r.CD_ITEM ?? ""); if (c && c !== "null" && c !== "undefined") known[c] = num(r.QT_ORDER); }); // 이번에 맞춰진 값 → 다음 전송 때 'MIS에서 바꿨나' 판단
+      // 다시 불러온 줄을 확인하지 못했으면(MIS가 답을 안 줌) 넣은 품목 모두 '확인 못 함' — 화면에 넣어 둔 값을 MIS 값으로 읽고 '저장됨'으로 적지 않음
+      const miss = unver ? todo.slice() : todo.filter((h) => { const r = rows.find((x) => String(x.CD_ITEM) === h.code); return !r || num(r.QT_ORDER) !== h.q; });
+      miss.forEach((h) => bad.push(unver ? `[${grp.name}] ${h.name} 앱 ${h.q} / MIS 저장 확인 못 함 (다시 불러오기 실패 → MIS에서 확인 후 다시 전송)` : `[${grp.name}] ${h.name} 앱 ${h.q} / MIS ${(rows.find((x) => String(x.CD_ITEM) === h.code) || {}).QT_ORDER ?? "없음"}`));
+      const skip = new Set(miss.map((h) => h.code)); skip.forEach((c) => { unsure[c] = 1; }); /* 확인 안 된 품목은 '맞춰진 값'에 안 넣음 (늦게 저장됐을 수도, 안 됐을 수도 → 다음 전송은 앱 값을 넣음) */
+      rows.forEach((r) => { const c = String(r.CD_ITEM ?? ""); if (c && c !== "null" && c !== "undefined" && !skip.has(c)) known[c] = num(r.QT_ORDER); }); // 이번에 맞춰진 값 → 다음 전송 때 'MIS에서 바꿨나' 판단
       const missN = here.filter((h) => miss.some((m) => m.code === h.code)).length;
       if (here.length || todo.length) report.push(`${grp.name}: ${here.length - missN}/${here.length}개 저장${todo.length ? "" : " (이미 같음)"}${todo.some((h) => !h.q) ? ` · 앱에서 지운 ${todo.filter((h) => !h.q).length}개 0으로` : ""}`);
       if (here.length) { done += here.length - missN; prog(`${grp.name} 저장됨 · 전체 ${done}/${list.length}개`); }
@@ -177,7 +259,7 @@ const fill = async (auto) => {
   } catch (e) {
     bad.push("중간에 멈춤: " + (e && e.message ? e.message : e));
   } finally {
-    loud(); W.__appFillRunning = false; $.ajax = origAjax;
+    loud(); axOff(); W.__appFillRunning = false; $.ajax = origAjax;
   }
 
   if (RECORD && rec.length) {
@@ -197,7 +279,7 @@ const fill = async (auto) => {
     (warn.length ? `\n\nMIS 안내:\n${warn.slice(0, 6).join("\n")}` : "") +
     (RECORD && rec.length ? `\n\n다운로드 폴더의 mis_기록_${TODAY}.txt 파일을 채팅에 보내 주세요 (폰 자동 입력 만들 때 씀).` : "")
   );
-  return { ok: !stopped && !bad.length && !left.size, cancelled: stopped, text, saved: list.length - left.size - bad.length, total: list.length, known, adopt };
+  return { ok: !stopped && !bad.length && !left.size, cancelled: stopped, text, saved: done, total: list.length, known, unsure, adopt, tm: { g: tmF.n, ld: Math.round(tmF.ld / 100) / 10, sv: Math.round(tmF.sv / 100) / 10, how: tmF.how.join("") + (idOk ? "" : "~") + (ax.on ? "" : "!") + (tmF.re ? "r" + tmF.re : "") } };
 };
 let called = false;
 window.__misFill = (auto) => { called = true; return fill(auto); };

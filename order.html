@@ -2850,7 +2850,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   let online = false, pulled = false, pullTried = false, trackT = null, lastVer = null; // pulled: 이번에 켠 뒤 시트 전체를 한 번이라도 받았나
   /* 12/3 KM "입력할 때 렉": 칸 하나 저장마다 2MB 넘는 자료 전체를 이 기기에 두 번씩 써서 느렸음 → 잠깐(0.4초) 모아 한 번 씀. 앱을 닫거나 다른 앱으로 가면 바로 씀. 시트로 보내는 것(pend)은 그대로 바로 */
   let lsT = 0;
-  const lsSaveNow = () => { clearTimeout(lsT); lsT = 0; try { localStorage.setItem(LS, JSON.stringify(db)); } catch {} };
+  /* 12/11 KM "워크인 왔다갔다하면 입력이 날아감": 자료가 200만 자를 넘어 아이폰 저장 한도(약 5MB)에 가까움 → 못 쓰면 조용히 넘어가던 것을, 다시 받을 수 있는 옛 날짜 자료부터 빼고 줄여서라도 씀. 아직 못 보낸 값은 늘 남김(pend.val에도 따로) */
+  let lsLevel = 0; // 0 = 전부, 1~4 = 최근 28·14·7·3일만, 5 = 품목·설정과 오늘만
+  const LS_KEEP = [0, 28, 14, 7, 3, 0];
+  const slimDb = (lv) => { const cut = lv < 5 ? addDays(TODAY, -LS_KEEP[lv]) : TODAY, out = {};
+    Object.keys(db).forEach((k) => { const m = k.match(/\.(\d{4}-\d\d-\d\d)$/);
+      if (pend.set[k] || (m ? m[1] >= cut : lv < 5 ? !/^(onhand\.archive|lineCheckProbe|stockProbe)$/.test(k) : /^(master\.|itemCfg$|prepCfg$|map$|forecast$|settings$)/.test(k))) out[k] = db[k]; });
+    return out; };
+  const lsSaveNow = () => { clearTimeout(lsT); lsT = 0;
+    for (let lv = lsLevel; lv <= 5; lv++) { try { localStorage.setItem(LS, JSON.stringify(lv ? slimDb(lv) : db)); lsLevel = lv; return true; } catch {} }
+    try { localStorage.removeItem(LS); } catch {} return false; };
   const lsSave = () => { clearTimeout(lsT); lsT = setTimeout(lsSaveNow, 400); };
   addEventListener("pagehide", () => { if (lsT) lsSaveNow(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && lsT) lsSaveNow(); });
@@ -2863,9 +2872,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const askKey = () => askingKey || (askingKey = new Promise((ok) => setTimeout(() => { const v = prompt("가게 키를 입력해 주세요 (점장·KM에게 받은 키)"); askingKey = null; if (v && v.trim()) { setAppKey(v); ok(true); } else ok(false); }, 0)));
   const withKey = (u) => u + (appKey ? (u.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(appKey) : "");
   async function apiCall(body, retried) {
-    const res = body
-      ? await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(appKey ? { ...body, k: appKey } : body) })
-      : await fetch(withKey(API + "?api=1&t=" + Date.now()));
+    // 12/11: 칸 저장(merge·set·append)은 30초 안에 답이 없으면 끊고 다시 보냄 — 신호가 약한 곳에서 떠난 요청이 영영 안 끝나면 그 키가 앱을 다시 켤 때까지 안 갔음. 쿠리 답·파일 올리기 같은 긴 요청은 그대로
+    const ac = body && /^(merge|set|append)$/.test(body.action) && typeof AbortController === "function" ? new AbortController() : null, acT = ac ? setTimeout(() => ac.abort(), 30000) : 0;
+    let res;
+    try {
+      res = body
+        ? await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(appKey ? { ...body, k: appKey } : body), ...(ac ? { signal: ac.signal } : {}) })
+        : await fetch(withKey(API + "?api=1&t=" + Date.now()));
+    } finally { clearTimeout(acT); }
     if (!res.ok) throw new Error("HTTP " + res.status);
     const j = await res.json();
     if (!j.ok && j.auth && !retried && (await askKey())) return apiCall(body, true);
@@ -2918,7 +2932,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     });
     if (Object.keys(at).length) node._at = at;
   }
-  let syncBase = {}, noMerge = false;
+  // 12/11: 못 보낸 값은 대기열(pend.val)에 값까지 같이 둠 → 큰 사본을 못 썼거나 쓰기 전에 앱이 꺼져도 다시 켜면 되살아남
+  ["set", "add", "base"].forEach((f) => { if (!isObj(pend[f])) pend[f] = {}; }); Object.keys(pend.add).forEach((k) => { if (!Array.isArray(pend.add[k])) delete pend.add[k]; }); // 깨진 대기열로 앱이 안 켜지는 일 없게
+  Object.keys(pend.set).forEach((k) => { if (!(pend.val && k in pend.val) && db[k] === undefined) { delete pend.set[k]; delete pend.base[k]; } }); // 값이 어디에도 없는 '보낼 것' 표시(옛 판이 남긴 것 + 사본이 낡음)는 버림 — 그대로 보내면 시트의 그 키를 지움
+  Object.keys(pend.set).forEach((k) => { if (!pend.val || !(k in pend.val)) return; if (pend.val[k] === null) delete db[k]; else db[k] = pend.val[k]; });
+  Object.keys(pend.add).forEach((k) => { const arr = Array.isArray(db[k]) ? db[k] : (db[k] = []); (pend.add[k] || []).forEach((it) => { const j = JSON.stringify(it); if (!arr.some((x) => JSON.stringify(x) === j)) arr.push(it); }); });
+  let syncBase = {}, noMerge = false, opSeq = 0, hadFail = false; const sentSeq = {}; // sentSeq: 키마다 마지막으로 시트에 보낸 차례 (그 전에 떠난 '받기'가 늦게 와서 덮지 않게)
+  // 12/11 켠 직후(첫 받기 전) 기준 = 이 기기 사본(마지막으로 알던 시트 값). 예전엔 기준이 비어 있어, 신호 없는 곳에서 앱이 새로 켜진 뒤 넣으면 오늘 칸을 통째로 보내 다른 기기가 고친 칸을 옛 값으로 되돌렸음
+  //  아직 못 보낸 키 가운데 기준(pend.base)이 없는 것은 사본에 못 보낸 값이 섞여 있어 기준으로 안 씀(예전처럼 이 기기 칸을 얹음)
+  try { syncBase = JSON.parse(localStorage.getItem(LS)) || {}; } catch { syncBase = {}; }
+  Object.keys(pend.set).forEach((k) => { if (!(k in pend.base)) delete syncBase[k]; });
   const baseOf = (k) => (k in pend.base ? pend.base[k] : syncBase[k]);
   // 한 키를 시트로: 기준이 있는 객체면 바뀐 칸만(merge), 아니면 통째로(set). 옛 Apps Script면 set으로
   async function pushKey(key) {
@@ -2926,43 +2949,70 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const value = clone(db[key] ?? null), hadBase = isObj(baseOf(key)), base = hadBase ? baseOf(key) : {};
     let data;
     if (!noMerge && isObj(value)) {
-      const patch = diffObj(base, value);
-      if (!Object.keys(patch).length) return;
-      if (hadBase) stampPatch(patch, Date.now());
+      const patch = clone(diffObj(base, value)); // 사본에 도장 (value 안 줄에 _at이 붙으면 아래 '또 고친 칸' 비교가 어긋남)
+      if (!Object.keys(patch).length) { pendDone(key); return; }
+      if (hadBase) stampPatch(patch, (pend.at && pend.at[key]) || Date.now()); // 넣은 시각으로 (신호 없는 곳에서 넣은 옛 값이 그 뒤 다른 기기가 고친 칸을 덮지 않게)
       try { data = await apiCall({ action: "merge", key, patch }); }
       catch (e) { if (!/알 수 없는 요청/.test(e.message)) throw e; noMerge = true; }
     }
     if (!data) data = await apiCall({ action: "set", key, value });
     const srv = clone(data[key]);
-    syncBase[key] = srv;
+    syncBase[key] = srv; sentSeq[key] = ++opSeq;
     // 보내는 동안 이 기기에서 또 고친 칸은 시트 값 위에 다시 얹음 (다른 기기가 넣은 칸은 받아 옴)
-    if (isObj(srv) && isObj(db[key])) { const later = diffObj(value, db[key]); db[key] = mergeObj(srv, later); lsSave(); }
-    if (JSON.stringify(db[key] ?? null) === JSON.stringify(value)) { delete pend.set[key]; delete pend.base[key]; savePend(); }
-    else if (key in pend.base) { pend.base[key] = clone(srv); savePend(); } // 아직 못 보낸 칸은 시트 값을 기준으로 (다른 기기 칸을 내 옛 복사본으로 되돌리지 않게)
+    // 12/11: '다 보냈나'는 보내는 동안 또 고친 칸이 있나로 봄. 예전엔 여기서 못 지운 표시를 flush가 무조건 지워서, 다시 보내는 중에 넣은 값이 '보냄'으로 처리돼 사라졌음
+    let dirty;
+    if (isObj(srv) && isObj(db[key]) && isObj(value)) { const later = diffObj(value, db[key]); dirty = Object.keys(later).length > 0; db[key] = mergeObj(srv, later); lsSave(); }
+    else dirty = JSON.stringify(db[key] ?? null) !== JSON.stringify(value);
+    if (!dirty) pendDone(key);
+    else { if (isObj(srv)) pend.base[key] = clone(srv); savePend(); } // 아직 못 보낸 칸은 시트 값을 기준으로 (다른 기기 칸을 내 옛 복사본으로 되돌리지 않게)
   }
-  const savePend = () => { try { localStorage.setItem(LS_PEND, JSON.stringify(pend)); } catch {} };
+  const savePend = () => {
+    pend.val = {}; Object.keys(pend.set).forEach((k) => { pend.val[k] = db[k] === undefined ? null : db[k]; });
+    const put = () => { try { localStorage.setItem(LS_PEND, JSON.stringify(pend)); return true; } catch { return false; } };
+    if (!put()) { lsLevel = Math.min(5, lsLevel + 1); lsSaveNow(); if (!put()) { try { localStorage.removeItem(LS); } catch {} put(); } } // 공간이 없으면 큰 사본을 줄이고(그래도 안 되면 지우고) 못 보낸 값부터 지킴
+  };
+  const pendDone = (key) => { delete pend.set[key]; delete pend.base[key]; if (pend.at) delete pend.at[key]; savePend(); };
+  const pendLeft = () => Object.keys(pend.set).length + Object.keys(pend.add).length;
+  // 덧붙이기(재고 기록 등)는 대기열에 먼저 적고 한 줄로 차례대로 보냄 → 보내는 중에 앱이 꺼져도 남음
+  function drainAdd() {
+    return (appendQ = appendQ.then(async () => {
+      for (const k of Object.keys(pend.add)) { while (pend.add[k] && pend.add[k].length) { await apiCall({ action: "append", key: k, item: pend.add[k][0] }); pend.add[k].shift(); sentSeq[k] = ++opSeq; savePend(); } delete pend.add[k]; savePend(); }
+      return true;
+    }).catch(() => false));
+  }
   let flushing = false;
   async function flush() {
     if (!API || flushing) return; flushing = true;
     try {
-      for (const k of Object.keys(pend.set)) { if (inflight[k]) continue; await pushKey(k); delete pend.set[k]; delete pend.base[k]; savePend(); }
-      for (const k of Object.keys(pend.add)) { while (pend.add[k] && pend.add[k].length) { await apiCall({ action: "append", key: k, item: pend.add[k][0] }); pend.add[k].shift(); savePend(); } delete pend.add[k]; savePend(); }
+      let bad = 0; // 키 하나가 계속 거절돼도 나머지 키와 재고 기록은 보냄
+      for (const k of Object.keys(pend.set)) { if (inflight[k]) continue; inflight[k] = 1; try { await pushKey(k); } catch { bad++; } finally { const again = inflight[k] === 2; delete inflight[k]; if (again) send(k); } }
+      if (!(await drainAdd()) || bad) throw new Error("retry");
       online = true;
-    } catch { online = false; setTimeout(flush, 30000); } finally { flushing = false; }
+      if (Object.keys(pend.set).some((k) => !inflight[k])) setTimeout(flush, 5000); // 보내는 사이 값이 또 바뀐 키
+      else if (hadFail && !pendLeft()) { hadFail = false; toast("신호가 돌아와 못 보낸 입력을 시트에 보냈어요"); }
+    } catch { online = false; hadFail = true; setTimeout(flush, 30000); } finally { flushing = false; }
   }
+  addEventListener("online", () => { if (pendLeft()) flush(); });
   // 시트에서 받아옴. 바뀐 게 있으면 true (1분마다 자동으로 받을 때는 실패 알림 없이)
   let lastSig = "", pullKeys = null; // pullKeys: 마지막으로 받아올 때 바뀐 키 (12/3 렉: 내가 넣은 재고가 시트를 거쳐 돌아올 때마다 계산 전체를 다시 하던 것을 줄임)
   async function pull(quiet) {
     if (!API) { online = false; return false; }
+    const started = ++opSeq;
     try {
       const remote = await apiCall(), db0 = { ...db }; // db0: 받기 전 값 (바뀐 키를 고르려고)
       const sig = JSON.stringify(remote), changed = sig !== lastSig; lastSig = sig;
       const old = syncBase; syncBase = JSON.parse(sig);
+      // 12/11: 이 받기가 떠난 뒤에 이 기기가 시트에 보낸 키는, 받은 것이 보내기 전 옛 자료라 버리고 보낸 뒤 값을 씀 (신호가 돌아오는 순간 방금 보낸 재고가 화면에서 지워지던 것)
+      Object.keys(sentSeq).forEach((k) => { if (sentSeq[k] < started) return;
+        if (isObj(old[k])) { remote[k] = clone(old[k]); syncBase[k] = old[k]; } else if (db[k] !== undefined) remote[k] = db[k]; else delete remote[k];
+        lastVer = null; lastSig = ""; }); // 버린 자료에 다른 기기 값이 실려 있었을 수 있어 다음 10초 확인 때 다시 받음
       // 아직 시트에 못 보낸 값은 이 기기 값을 지킴 (객체는 이 기기에서 바꾼 칸만 시트 값 위에 얹음)
       Object.keys(pend.set).forEach((k) => {
         const loc = db[k], rem = remote[k], base = k in pend.base ? pend.base[k] : old[k];
         if (!(k in pend.base) && isObj(old[k])) pend.base[k] = clone(old[k]);
-        remote[k] = isObj(loc) && isObj(rem) ? (isObj(base) ? mergeObj(rem, diffObj(base, loc)) : { ...rem, ...loc }) : loc;
+        // 12/11: 이 기기가 바꾼 칸에 넣은 시각 도장을 찍어 얹음 → 그 뒤에 다른 기기가 고친 같은 칸은 시트 값이 남음(시트가 쓰는 규칙과 같게). 도장 없이 얹으면 시트의 새 도장을 물려받아 옛 값이 이겼음
+        const mine = () => { const d = clone(diffObj(base, loc)), t = pend.at && pend.at[k]; if (t) stampPatch(d, t); return d; };
+        remote[k] = isObj(loc) && isObj(rem) ? (isObj(base) ? mergeObj(rem, mine()) : { ...rem, ...loc }) : loc;
         db[k] = remote[k];
       });
       savePend();
@@ -3000,7 +3050,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (value === null) delete db[key]; else db[key] = value;
     lsSave(); light(key);
     if (key !== "learnlog" && key !== "learnsnap" && key !== "misWarm" && !/^soldout\./.test(key)) { clearTimeout(trackT); trackT = setTimeout(() => learnTrack(), 1500); }
-    if (API) { if (!(key in pend.base) && isObj(syncBase[key])) pend.base[key] = clone(syncBase[key]); pend.set[key] = 1; savePend(); send(key); }
+    if (API) { if (!(key in pend.base) && isObj(syncBase[key])) pend.base[key] = clone(syncBase[key]); pend.set[key] = 1; (pend.at = pend.at || {})[key] = Date.now(); savePend(); send(key); }
     if (key === "input." + TODAY || key === "misPush") setTimeout(renderMis, 0);
     if (key === "salesPush") setTimeout(renderSales, 0);
   }
@@ -3011,7 +3061,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     inflight[key] = 1;
     pushKey(key)
       .then(() => { online = true; })
-      .catch(() => { online = false; toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); })
+      .catch(() => { online = false; hadFail = true; toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); })
       .finally(() => { const again = inflight[key] === 2; delete inflight[key]; if (again) send(key); });
   }
   // 덧붙이기는 한 번에 하나씩 보냄 (11/6: 재고 130개를 한꺼번에 넣은 날마다 시트의 재고 기록이 통째로 사라진 적이 있어 동시 요청을 없앰)
@@ -3021,7 +3071,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     (db[key] = Array.isArray(db[key]) ? db[key] : []).push(item);
     lsSave(); light(key);
     clearTimeout(trackT); trackT = setTimeout(() => learnTrack(), 1500);
-    if (API) appendQ = appendQ.then(() => apiCall({ action: "append", key, item }).catch(() => { (pend.add[key] = pend.add[key] || []).push(item); savePend(); toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); }));
+    if (API) { (pend.add[key] = pend.add[key] || []).push(item); savePend(); drainAdd().then((ok) => { if (!ok) { online = false; hadFail = true; toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); } }); }
   }
   // 재고 기록(onhand)은 시트 값 + 보관본(onhand.archive, 11/6 복원) + 이 기기 값을 합쳐서 씀 (시트에서 또 지워져도 버팀). 같은 시각·품목·값은 하나로
   const mergeLogs = (...lists) => { const seen = new Set(), out = []; lists.forEach((l) => (Array.isArray(l) ? l : []).forEach((x) => { if (!x || !x.t || !x.k) return; const id = x.t + "|" + x.k + "|" + x.s; if (!seen.has(id)) { seen.add(id); out.push(x); } })); return out.sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0)); };
@@ -3444,7 +3494,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   let cache = null;
   let fcBiasMemo = null, dataFcMemo = new Map();
   let wholeMemo = new Map(); // 통 단위로 세는 품목 (wholeStep)
-  let keyItem = new Map(), misTrustMemo = null, recvTrustMemo = null, ordMaxMemo = new Map(); // 품목 키 → 품목 (MIS 품목코드 it.codes) · 주문현황 믿을 수 있나 (misTrust) · 입고현황 믿을 수 있나 (recvTrust)
+  let keyItem = new Map(), misTrustMemo = null, recvTrustMemo = null, ordMaxMemo = new Map(), xferDupMemo = new Map(); // 품목 키 → 품목 (MIS 품목코드 it.codes) · 주문현황 믿을 수 있나 (misTrust) · 입고현황 믿을 수 있나 (recvTrust)
   let menuUseMemo = new Map(), menuWMemo = new Map(); // 날짜별 메뉴 역산 사용량 · 품목별 메뉴 역산 비율 (menuW)
   let whyMemo = new Map(); // 날씨·행사 보정 사유 (dfWhy)
   /* 12/3 KM "더 빠르게": 품목별 예상 재고·86 위험을 품목마다 기억해 둠. 그 품목의 재고·발주·재고 기록이 바뀌면 그 품목만 지움,
@@ -3455,7 +3505,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const rowSig = (r) => (r ? JSON.stringify(r) : "");
   let scoreDirty = true; // 다음 채점에서 다시 볼 품목 (true = 전부)
   const markDirty = (keys) => { if (keys === true || scoreDirty === true) scoreDirty = true; else { if (!(scoreDirty instanceof Set)) scoreDirty = new Set(); keys.forEach((k) => scoreDirty.add(k)); } };
-  const invalidate = () => { imemo = new Map(); cache = null; fcBiasMemo = null; fcErrMemo = null; dataFcMemo = new Map(); wholeMemo = new Map(); misTrustMemo = null; recvTrustMemo = null; ordMaxMemo = new Map(); menuUseMemo = new Map(); menuWMemo = new Map(); whyMemo = new Map(); };
+  const invalidate = () => { imemo = new Map(); cache = null; fcBiasMemo = null; fcErrMemo = null; dataFcMemo = new Map(); wholeMemo = new Map(); misTrustMemo = null; recvTrustMemo = null; ordMaxMemo = new Map(); xferDupMemo = new Map(); menuUseMemo = new Map(); menuWMemo = new Map(); whyMemo = new Map(); };
   // 공휴일 (대체공휴일 포함). 시트의 holidays 키(날짜 배열)로 더 넣을 수 있음
   const HOLI = new Set([
     "2026-01-01", "2026-02-16", "2026-02-17", "2026-02-18", "2026-03-02", "2026-05-05", "2026-05-25", "2026-06-03", "2026-08-17",
@@ -3581,7 +3631,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const x = wxDay(d), e = evDay(d), on = (db.settings || {}).wxAdj !== "off", K = wxK(), parts = [];
     let k = 1;
     if (on && isRain(x)) { k *= K.rain; parts.push({ t: "비", p: Math.round((K.rain - 1) * 100) }); }
-    if (on && isCold(x)) { k *= K.cold; parts.push({ t: "한파", p: Math.round((K.cold - 1) * 100) }); }
+    /* 12/11: 12~2월은 한파 배수를 안 곱함 — 거의 매일 추워서 기준(같은 요일 최근 실적)에 이미 들어 있음(두 번 깎임).
+       12/1~11 데이터 예상 하루 오차 29.1 → 26.2%(차이의 90% 범위 −5.1~−0.5%p), 2~3일 앞 22.9 → 18.4%. 비는 자료가 11일뿐이라 그대로(30일 모이면 다시 잼) */
+    if (on && isCold(x) && !/^(12|01|02)$/.test(d.slice(5, 7))) { k *= K.cold; parts.push({ t: "한파", p: Math.round((K.cold - 1) * 100) }); }
     if (e && num(e.n) > 0) {
       const eu = evUplift(d); k *= eu;
       parts.push({ t: "행사", p: Math.round((eu - 1) * 100), name: ((e.names || [])[0] || "").replace(/&#0?38;/g, "·") });
@@ -4368,7 +4420,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       let trendAOld = it.trendA; /* 삭제 메뉴를 빼기 전 방식의 추세 (판정용) */
       if (it.goneShare > 0 || it.goneFrom) { let tq = 0, tg = 0; recent.forEach((r, i) => { const w = i + 1 + (3 - recent.length), t = r.theo && r.theo.get(it.key); if (t != null && r.gross > 0) { tq += w * t; tg += w * r.gross / 1e6; } }); const tA = tg > 0 ? tq / tg : 0, r28 = rollBFull ? rollBFull.get(it.key) || 0 : 0; trendAOld = 1 + TREND_W * ((tA > 0 && r28 > 0 ? Math.min(2, Math.max(0.5, r28 / tA)) : 1) - 1); }
       // D: 3개월 이상이면 고정량 + 비례량 (최소제곱, 둘 다 0 이상일 때만)
-      it.fixedA = 0;
+      /* 12/11: rateAp = 고정량으로 나누기 전 평균 비율(A·B 3배 판정에 씀, 아래 cmpA). 고정량 자체는 그대로 둠 —
+         꺼 보니(되돌려 보기 10/21~12/11) 사용량 오차는 조금 줄지만(3~5일 35.2 → 34.9%) 매출 적은 날 치우침이 −0.5 → −4.3%(12월 +8.4 → −4.1%), 1단위 넘게 모자란 구간 139 → 148로 늘었음.
+         매출이 적어도 줄지 않는 사용(고정량)이 실제로 있다는 뜻이라 끄지 않음 */
+      it.fixedA = 0; it.rateAp = it.rateA;
       const pts = withA.slice(-6).map((r) => ({ d: r.days, g: r.gross / 1e6, u: r.actual.get(it.key) || 0 })).filter((p) => p.u > 0);
       if (pts.length >= 3) {
         let a = 0, b = 0, c = 0, e = 0, f = 0;
@@ -4376,7 +4431,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         const det = a * c - b * b;
         if (Math.abs(det) > 1e-9) { const fx = (e * c - b * f) / det, rt = (a * f - b * e) / det; if (fx >= 0 && rt > 0) { it.fixedA = fx; it.rateA = rt; } }
       }
-      const aOld = it.rateA != null ? it.rateA * trendAOld : null; /* 예전 방식의 A (판정용) */
+      const aOld = it.rateA != null ? (it.rateAp != null ? it.rateAp : it.rateA) * trendAOld : null; /* 예전 방식의 A (판정용, 12/11 평균 비율로) */
       if (it.rateA != null && it.goneShare > 0) { it.rateAFull = it.rateA; it.rateA *= 1 - it.goneShare; it.fixedA *= 1 - it.goneShare; } // 11/28: 삭제 메뉴 몫을 뺌 (rateAFull = 빼기 전, 확인용)
       if (it.rateA != null && it.trendA !== 1) { it.rateA0 = it.rateA; it.rateA *= it.trendA; it.fixedA *= it.trendA; } // rateA0 = 추세 섞기 전 (확인용)
       // B: 가장 최근 판매 달의 메뉴 비율 × 레시피, 이전 달들의 실제÷이론으로 로스 계수 (반은 최근 28영업일 날짜별 판매 rollB, 아래)
@@ -4409,20 +4464,23 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         if (B == null && A != null && !it.ledgerOnly && rv > 0) { const rb = rv * it.loss; if (A / rb <= 3 && A / rb >= 1 / 3) B = rb; }
         return B;
       };
-      it.rateB = bOf(rollB, it.rateA, rollPost); it.postB = rollPost ? (rollPost.get(it.key) || 0) * it.loss : null;
+      /* 12/11: A·B가 3배 넘게 다른지는 평균 비율(고정량으로 나누기 전)로 봄 — 비례 몫만 떼어 견주면 A가 작아 보여 멀쩡한 B가 꺼졌음.
+         되돌려 보기: 예상 재고 평균 오차 1.597 → 1.589 · 12월 1.517 → 1.492(고기 5.12 → 4.77), 사용량 오차 1~3일 60.9 → 60.7% · 3~5일 35.2 → 35.0%, 매출 적은 날 치우침·모자란 구간 수는 그대로 */
+      it.rateAavg = it.rateAp != null ? it.rateAp * (it.goneShare > 0 ? 1 - it.goneShare : 1) * (it.trendA || 1) : it.rateA; const cmpA = it.rateA != null ? it.rateAavg : it.rateA;
+      it.rateB = bOf(rollB, cmpA, rollPost); it.postB = rollPost ? (rollPost.get(it.key) || 0) * it.loss : null;
       // 11/28: 삭제 메뉴 몫을 빼면서 3배 검사의 경계에 걸려 B가 켜지거나 꺼지는 품목이 생김(레드어니언 A 0.056 → 0.049로 B가 꺼져 사용량 −58%, 홀그레인머스타드 +188%)
       //  → A·B 중 무엇을 쓸지는 빼기 전 값으로 본 판정을 그대로 따르고, 값만 삭제 메뉴를 뺀 것으로
       if (!rollPost && (it.goneShare > 0 || it.goneFrom)) { const bOld = bOf(rollBFull, aOld); if ((bOld == null) !== (it.rateB == null)) it.rateB = bOld == null ? null : bOf(rollB); } /* 바뀐 뒤 판매로 계산하면 이 판정은 필요 없음(삭제 메뉴는 이미 안 팔림) */
       // 11/28 KM "사용량 검증 및 재정립": A와 3배 넘게 달라 B가 꺼졌는데, 그 차이가 '수불 달에는 레시피상 거의 안 쓰던 품목'이라서 생긴 것이면 A가 낡은 것 → B를 쓰고 A는 안 씀
       //  (치키린훈연파프리카: 9·10월 레시피 사용 ≈ 0 → A 0.0003, 11월 스모키 메뉴로 레시피 3.4EA ≈ 실제 3.0EA인데 앱은 A만 써서 실제의 2%)
       //  조건: A < B ÷ 3 이고, A가 쓴 달들의 레시피 사용(× 로스)도 지금 B의 1/3 미만. 단위 문제(그 달에도 레시피는 많았는데 실제가 적음)는 그대로 A
-      if (it.rateB == null && it.rateA != null && !it.ledgerOnly) { const bc = bOf(rollB); if (bc != null && bc > 0 && it.rateA / bc < 1 / 3 && (it.theoA || 0) * it.loss < bc / 3) { it.rateB = bc; it.rateAStale = it.rateA; it.rateA = null; it.fixedA = 0; } }
+      if (it.rateB == null && it.rateA != null && !it.ledgerOnly) { const bc = bOf(rollB); if (bc != null && bc > 0 && cmpA / bc < 1 / 3 && (it.theoA || 0) * it.loss < bc / 3) { it.rateB = bc; it.rateAStale = it.rateA; it.rateA = null; it.fixedA = 0; } }
       /* 12/4 새 품목: 며칠 치 수불(A)이 레시피의 1/3도 안 돼서 B가 꺼진 새 품목만 다룸. A를 '들어온 날부터의 매출'로 다시 나눠도(÷ share) 1/3 미만이면 레시피(B)만,
          3배 안으로 들어오면 다시 나눈 A와 B를 같이. 그 밖의 새 품목(A가 레시피보다 크거나 3배 안, 레시피 없음)은 예전 그대로 —
          들어온 날부터의 실제(재고·입고)와 견줘 보니 한 가지 규칙으로는 안 맞았음: 김치볶음밥은 레시피 0.39 ≈ 실제 0.38(다시 나눈 A 0.89), 델리소시지는 실제 0.20 ≈ 다시 나눈 A 0.18(레시피 0.08), 계란(특란)은 실제 0.05 ≈ 원래 A 0.06
          스프레드: 11/27 첫 입고 · 4일 치 2EA → A 0.010(다시 나눠도 0.051), 레시피 0.197. 첫 며칠은 명란젓으로 만든 페이스트가 남아 있어 덜 썼음 */
       if (it.rateB == null && it.rateA != null && !it.ledgerOnly) { const nw = newItemOf(it), bc = nw && nw.days < 14 ? bOf(rollB, undefined, rollPost, true) : null;
-        if (bc != null && bc > 0 && it.rateA / bc < 1 / 3) { it.newFrom = nw.from; it.newDays = nw.days; it.rateB = bc; const aAdj = it.rateA / nw.share;
+        if (bc != null && bc > 0 && cmpA / bc < 1 / 3) { it.newFrom = nw.from; it.newDays = nw.days; it.rateB = bc; const aAdj = it.rateA / nw.share;
           if (aAdj / bc < 1 / 3) { it.rateAStale = it.rateA; it.rateA = null; } else it.rateA = aAdj;
           it.fixedA = 0; } }
       // E: 지난 달들로 A·B 채점 → 오차 제곱 역수로 비중
@@ -5550,8 +5608,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   //  [클로드에게 물어보기] → 오른쪽에서 채팅창. 보내면 시트 서버(action "chat")가 Claude API를 부르고 묻고 답한 것을 boardChat에 남김(모든 폰에 같은 대화).
   //  질문마다 이 폰의 오늘 발주 칸(재고·추천·발주)·메모·입고 날을 앱 자료로 같이 보냄. 클로드는 읽고 답만 함(시트 쓰기·전송 없음).
   let chatBusy = false, chatErr = "", chatPendT = "", chatSig = "";
+  const CHAT_CTX_MAX = 60000; /* 12/12: 품목 줄을 다 보내려고 24,000 → 60,000자 (서버 chat_ 도 같은 값) */
   // 12/10 KM "사진첨부도 가능하게": 사진 3장까지 · 폰에서 긴 변 1568px JPEG로 줄여 보냄(서버·시트에는 사진을 남기지 않음). 이 폰에서 보낸 사진은 이번에만 말풍선에 작게 보임
   let chatPics = [], chatPendPics = [];
+  // 12/12 KM 화면(사진 보내고 이어 물으니 "사진은 제 쪽에 오지 않았어요"): 사진은 서버에 안 남겨서 다음 질문엔 안 붙었음 → 이 폰이 방금 보낸 사진을 20분 · 뒤 질문 6번까지 다시 붙여 보냄(reimg, 대화 기록에는 처음 한 번만 '사진 N장')
+  let chatKeep = null;
   const chatThumbs = new Map();
   async function chatShrink(file) {
     let src;
@@ -5597,8 +5658,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       const m = db.boardMemo || {}; if (memoOn(m) && String(m.text || "").trim()) L.push("[메모 · 직접 적은 것]\n" + String(m.text).trim());
       const mp = db.misPush || {}; if (mp.date) L.push(`[GW 전송] ${mp.date} ${mp.status || ""}${mp.text ? " · " + String(mp.text).split("\n")[0] : ""}`);
       const byName = new Map([...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].map((r) => [r.name, r]));
-      // 12/10 KM "아는게 없는데": 품목마다 이 앱이 계산한 숫자를 같이 (발주 카드와 같은 calc). 재고 = 오늘 센 값(안 셌으면 앱 추정) · 입고 예정 = 이미 시킨 것
+      // 12/10 KM "아는게 없는데": 품목마다 이 앱이 계산한 숫자를 같이 (발주 카드와 같은 calc). 재고 = 오늘 센 값(안 셌으면 카드의 예상 재고) · 입고 예정 = 이미 시킨 것
+      // 12/12 KM "쿠리가 못하는 부분이 너무 많음 · 예상재고 다 나와있잖아": 오늘 아직 안 센 품목은 줄이 아예 안 갔음(사전발주일 때만 예상 재고를 썼음) → 카드와 같은 예상 재고로 늘 보냄.
+      //  같이 넣은 것: 보관 위치 · 앞으로 3일 아침 예상 재고(이미 시킨 입고 반영) · 오늘부터 하루 사용 · 카드의 86 표시. 줄이 길어 이름표는 머리줄에 한 번만
       const f1 = (x) => (x == null || !isFinite(x) ? "-" : String(Math.round(x * 10) / 10)), inp = todayInput(), M = model(), rows = [];
+      const LOCN = { dry: "드라이", walk: "워크인", frz: "프리저", sup: "소모품", bar: "BAR" }, D4 = [TODAY, ...D3], risks = [], shorts = []; let noEst = 0;
       M.items.forEach((it) => {
         const v = { s: "", o: "", ...(inp[it.key] || {}) }, mr = byName.get(it.key) || {}, ou = it.pk && it.pk.order ? it.pk.order : mr.unit || "", su = it.pk && it.pk.stock ? it.pk.stock : "";
         let t = "";
@@ -5606,26 +5670,44 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
           if (it.hidden) return;
           if (plainNow(it)) { if (num(v.o) > 0) t = `${it.key} · 발주 ${v.o}${ou} (재고·발주만 하는 품목)`; }
           else {
-            const win = orderWindowFor(it, TODAY), est = estFor(it, v), sv = est ? est.v : availOf(it, v);
-            if (!isFinite(sv) && !(num(v.o) > 0)) return;
-            const inc = incNow(it), r = isFinite(sv) ? calc(it, win, sv, inc) : null;
-            t = `${it.key}${su ? ` (${su})` : ""} · 재고 ${isFinite(sv) ? f1(sv) + (est ? "(앱 추정)" : "") : "-"}` + (inc > 0 ? ` · 입고 예정 ${f1(inc)}` : "")
-              + (r && !r.none ? ` · ${mmdd(win.deliv)} 입고 전까지 사용 ${f1(r.usePre ?? 0)} · 입고 뒤 ${mmdd(addDays(win.end, -1))}까지 사용 ${f1(r.usePost ?? r.use)} · 안전 ${f1(r.ssPost ?? r.ss)} · 추천 ${f1(r.orderQty)}${ou}` : v.r != null && v.r !== "" ? ` · 추천 ${v.r}${ou}` : "")
-              + ` · 넣은 발주 ${num(v.o) > 0 ? v.o + ou : "없음"}` + (win.canOrder === false ? " · 오늘 이 업체 발주일 아님" : "");
-            if (r && !r.none) { const du = D3.map((d) => { try { const c = calc(it, dayWin(d), 0, 0); return c.none ? null : `${mmdd(d)} ${f1(c.useAvg ?? c.use)}`; } catch (e) { return null; } }); if (du.every(Boolean)) t += ` · 하루 사용 ${du.join(" · ")}`; }
+            const win = orderWindowFor(it, TODAY), cnt = counted(v), l0 = logOn(it, TODAY);
+            /* 카드와 같은 예상 재고: 해동 고기는 10시 전이면 오늘 입고 전 값(pre) → 오늘 입고는 '입고 예정' 쪽에 더해 계산이 한 번만 세게 */
+            const preE = l0 ? isMeat(l0.t, it) : it.thaw > 0 && now.getHours() < MEAT_H, eK = estFor(it, v), est = eK || (!cnt && !preMode ? estStock(it, TODAY, null, preE) : null), unk = !!(est && est.unk);
+            const sv = est ? (unk ? NaN : est.v) : availOf(it, v);
+            if (!isFinite(sv) && !(num(v.o) > 0)) { noEst++; return; }
+            const pre = est && !eK ? preE : meatOn(it, TODAY), arrT = preMode ? 0 : arrOnDay(it, TODAY), incF = incomingOf(it, TODAY);
+            const inc = est && !eK ? incF + (pre ? arrBetween(it, TODAY, true, TODAY, false) : 0) : incNow(it), r = isFinite(sv) ? calc(it, win, sv, inc) : null, ok = r && !r.none;
+            let loc = ""; try { loc = LOCN[locOf(it)] || ""; } catch (e) { /* */ }
+            t = `${it.key}${su ? `(${su}${it.box ? ` · 1${it.boxLabel || "BOX"}=${it.box}` : ""})` : ""}${loc ? " " + loc : ""} | 재고 ${isFinite(sv) ? f1(sv) + (est ? " 예상" : v.est ? " 예상으로 채움" : " 셈") : unk ? "모름(입고 확인)" : "-"}`
+              + (arrT > 0 ? ` · 오늘 입고 ${f1(arrT)} ${pre ? "아직 안 넣음" : "포함"}` : "") + (incF > 0 ? ` · 내일부터 올 입고 ${f1(incF)}` : "")
+              + (ok ? ` | 입고 전 ${f1(r.usePre ?? 0)} · 뒤 ${f1(r.usePost ?? r.use)} · 안전 ${f1(r.ssPost ?? r.ss)} | 추천 ${f1(r.orderQty)}${ou}` : v.r != null && v.r !== "" ? ` | 추천 ${v.r}${ou}` : "")
+              + ` · 넣음 ${num(v.o) > 0 ? v.o + ou : "없음"}` + (win.canOrder === false ? " · 오늘 발주일 아님" : ` · ${mmdd(win.deliv)} 입고`);
+            /* 날짜마다 요일을 붙임(12/12 시험: 숫자만 세 개 주니 쿠리가 화요일 값을 월요일로 읽음). 모자라는 첫 날은 코드가 계산해 줌: 그날 아침 재고 − 그날 하루 사용 < 0 */
+            const wd = (d) => DOW[dow(d)], amV = isFinite(sv) ? D3.map((d) => { try { const e = estStock(it, d); return e && !e.unk ? e.v : null; } catch (e) { return null; } }) : [], duV = ok ? D4.map((d) => { try { const c = calc(it, dayWin(d), 0, 0); return c.none ? null : c.useAvg ?? c.use; } catch (e) { return null; } }) : [];
+            const amOk = amV.length && amV.every((x) => x != null), duOk = duV.length && duV.every((x) => x != null);
+            if (duOk) t += ` | 하루 ${D4.map((d, i) => `${wd(d)} ${f1(duV[i])}`).join(" · ")}`;
+            if (amOk) t += ` | 아침 ${D3.map((d, i) => `${wd(d)} ${f1(amV[i])}`).join(" · ")}`;
+            if (amOk && duOk && !preMode) { const st = [sv + (pre ? arrT : 0), ...amV]; const i = D4.findIndex((d, j) => st[j] - duV[j] < -0.05); if (i >= 0) { const d = D4[i], fix = win.canOrder !== false && d >= win.deliv; t += ` | 모자람 ${wd(d)}${fix ? "(이번 발주가 들어오는 날)" : ""}`; shorts.push({ v: mr.vendor || it.vendor || "기타", t: `${it.key} ${wd(d)}${fix ? "(이번 발주 입고일)" : ""}` }); } }
+            if (!preMode) { try { const rk = risk1(it, v); if (rk) { t += ` | ${rk.label} ${rk.when}`; risks.push(`${it.key} ${rk.label} ${rk.when}`); } } catch (e) { /* */ } }
           }
-        } catch (e) { t = `${it.key} · 재고 ${v.s || "-"} · 발주 ${v.o || "-"}`; }
+        } catch (e) { t = `${it.key} | 재고 ${v.s || "-"} · 넣음 ${v.o || "-"}`; }
         if (t) rows.push({ v: mr.vendor || it.vendor || "기타", t });
       });
       const seen = new Set(M.items.map((it) => it.key)); // 계산 모델에 없는 품목(FOH 등)은 넣은 값만
-      Object.entries(inp).forEach(([k, v]) => { if (seen.has(k) || !v || !(num(v.r) > 0 || num(v.o) > 0)) return; const r = byName.get(k) || {}; rows.push({ v: r.vendor || "기타", t: `${k} · 재고 ${v.s === "" || v.s == null ? "-" : v.s} · 추천 ${v.r == null || v.r === "" ? "-" : v.r} · 발주 ${v.o === "" || v.o == null ? "0" : v.o}${r.unit || ""}` }); });
+      Object.entries(inp).forEach(([k, v]) => { if (seen.has(k) || !v || !(num(v.r) > 0 || num(v.o) > 0)) return; const r = byName.get(k) || {}; rows.push({ v: r.vendor || "기타", t: `${k} | 재고 ${v.s === "" || v.s == null ? "-" : v.s} | 추천 ${v.r == null || v.r === "" ? "-" : v.r} · 넣음 ${v.o === "" || v.o == null ? "0" : v.o}${r.unit || ""}` }); });
       if (rows.length) {
-        L.push(`[오늘 발주 화면 · 앱 계산 · ${rows.length}개 · 단위는 재고단위(괄호)와 발주단위]`);
+        const dn = (a) => a.map((d) => `${mmdd(d)}(${DOW[dow(d)]})`).join(" · ");
+        if (risks.length) L.push(`[86 표시 · 발주 화면 카드와 같은 계산 · ${risks.length}개] ` + risks.join(" / "));
+        if (shorts.length) { const bs = new Map(); shorts.forEach((x) => { if (!bs.has(x.v)) bs.set(x.v, []); bs.get(x.v).push(x.t); }); L.push(`[${mmdd(D4[3])}(${DOW[dow(D4[3])]})까지 모자랄 품목 · 그날 아침 재고 − 그날 하루 사용이 0 아래로 내려가는 첫 날 · 이미 시킨 입고만 넣음(오늘 넣을 발주는 빼고) · ${shorts.length}개] ` + [...bs].map(([v, ts]) => `<${v}> ${ts.join(", ")}`).join(" ")); }
+        else if (!preMode) L.push(`[${mmdd(D4[3])}(${DOW[dow(D4[3])]})까지 모자랄 품목] 없음 (아침 재고 − 하루 사용 기준)`);
+        L.push(`[오늘 발주 화면 품목 줄 · 앱 계산 · ${rows.length}개${preMode ? ` · 사전발주 화면(${mmdd(pDay())} 기준)` : ""}]`);
+        L.push(`줄 읽는 법: 품목(재고 단위) 보관 | 재고 = 오늘 기준 재고('셈' = 오늘 센 값, '예상' = 화면 카드의 예상 재고 = 마지막 센 값 + 그 뒤 입고 − 그 사이 사용) · 오늘 입고 N 포함 = 오늘 들어올 N이 재고 숫자에 이미 들어 있음, 아직 안 넣음 = 재고 숫자에 안 들어 있음 · 내일부터 올 입고 = 이미 시켜서 내일 이후 들어올 양 | 입고 전 = 이번 발주가 들어오기 전까지 쓸 양 · 뒤 = 들어온 뒤 다음 입고 전까지 쓸 양 · 안전 = 안전재고 | 추천 = 앱 추천 발주(발주 단위) · 넣음 = 발주 칸에 넣은 값 · 날짜 = 이번 발주 입고일 | 하루 = 요일별 하루 사용 예상(${dn(D4)}) | 아침 = 요일별 그날 아침 예상 재고(${dn(D3)} · 그날 들어올 이미 시킨 입고까지 넣은 값, 오늘 넣을 발주는 빼고) | 모자람 요일 = 아침 재고 − 하루 사용이 0 아래로 내려가는 첫 날(앱이 계산) | 끝의 '86 위험·확인필요 …' = 카드에 뜬 부족 표시`);
+        if (noEst) L.push(`(예상 재고가 없는 품목 ${noEst}개는 줄이 없음 · 7일 안에 센 적이 없거나 재고·발주만 하는 품목)`);
         const by = new Map(); rows.forEach((r) => { if (!by.has(r.v)) by.set(r.v, []); by.get(r.v).push(r.t); });
         [...by].forEach(([v, ts]) => { L.push(`<${v}>`); ts.forEach((t) => L.push(t)); });
-      } else L.push("[오늘 발주 칸] 아직 넣은 품목 없음");
+      } else L.push("[오늘 발주 칸] 품목 줄 없음 (예상 재고도 넣은 값도 없음)");
     } catch (e) { L.push("(앱 자료를 다 못 모음)"); }
-    return L.join("\n").slice(0, 24000);
+    return L.join("\n").slice(0, CHAT_CTX_MAX);
   }
   const CHAT_AV = '<img class="oder-av" src="data:image/webp;base64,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" alt="" width="28" height="28" decoding="async">'; /* 12/10 KM이 보낸 쿠리 캐릭터(초록 배경을 지운 것) */
   function renderChat() {
@@ -5638,7 +5720,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
     if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
-    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="data:image/webp;base64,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" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 쿠리예요</b>오늘 발주 칸·메모·입고 날${kbKey ? "과 매뉴얼(레시피·Shelf Life·POS)" : ""}을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
+    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="data:image/webp;base64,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" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 쿠리예요</b>발주 화면의 재고·예상 재고·하루 사용량·86 표시와 메모·입고 날${kbKey ? ", 매뉴얼(레시피·Shelf Life·POS)" : ""}을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
     list.innerHTML = html;
     list.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => chatSend(b.dataset.q)));
     list.scrollTop = list.scrollHeight;
@@ -5675,7 +5757,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     chatBusy = true; chatErr = ""; chatPendT = t; chatPendPics = chatPics; chatPics = []; chatPicsRender(); $("chatIn").value = ""; chatGrow(); renderChat();
     const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + "초"; }, 1000); /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
     try {
-      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(), ...(kbKey ? { kk: kbKey } : {}), ...(chatPendPics.length ? { imgs: chatPendPics.map((p) => ({ t: p.t, d: p.d })) } : {}) });
+      const re = !chatPendPics.length && chatKeep && Date.now() - chatKeep.at < 20 * 60e3 && chatKeep.n < 6 ? chatKeep.pics : [], pics = chatPendPics.length ? chatPendPics : re;
+      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(), ...(kbKey ? { kk: kbKey } : {}), ...(pics.length ? { imgs: pics.map((p) => ({ t: p.t, d: p.d })) } : {}), ...(re.length ? { reimg: 1 } : {}) });
+      if (chatPendPics.length) chatKeep = { pics: chatPendPics, at: Date.now(), n: 0 }; else if (re.length) chatKeep.n++;
       if (d && d.boardChat) {
         db.boardChat = d.boardChat; lsSave();
         if (chatPendPics.length) { const mine = [...(d.boardChat.msgs || [])].reverse().find((m) => m.r === "u" && m.img); if (mine) chatThumbs.set(mine.at, chatPendPics.map((p) => p.thumb)); }
@@ -5698,7 +5782,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     $("chatIn").addEventListener("paste", (e) => { const fl = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type)); if (fl.length) { e.preventDefault(); chatAddFiles(fl); } });
     $("chatIn").addEventListener("input", chatGrow);
     $("chatIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); chatSend($("chatIn").value); } });
-    $("chatNew").onclick = () => { if (confirm("대화를 지울까요? 모든 폰에서 지워져요")) { setKey("boardChat", { msgs: [], at: Date.now() }); chatErr = ""; chatSig = ""; renderChat(); renderMemo(); } };
+    $("chatNew").onclick = () => { if (confirm("대화를 지울까요? 모든 폰에서 지워져요")) { setKey("boardChat", { msgs: [], at: Date.now() }); chatKeep = null; chatErr = ""; chatSig = ""; renderChat(); renderMemo(); } };
   })();
   // ---- 쿠리 매뉴얼 지식 (12/10 KM "너가 아는 모든 지식 정리해서 넣어주자" · 보호는 KM이 '지식 열쇠' 고름) ----
   //  매뉴얼·레시피·Shelf Life·POS 정리본(글 파일)을 서버(action "kb")에 올림. 서버는 시트 읽기로 안 내보내고, 지식 열쇠가 맞는 폰의 채팅에서만 쿠리가 찾아 읽음.
@@ -5991,10 +6075,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       el.querySelector("#misGo").addEventListener("click", async () => {
         const now = misItems();
         if (!now.length || !(await unlock())) return;
+        /* 12/11: 확인 창을 보는 동안 PC가 곧 읽을 칸(오늘 발주·품목표·지난 대조값)을 서버 거울에 올려 둠 (읽기만 · 자료는 안 받음 · 옛 서버면 그냥 읽기) */
+        if (API) fetch(withKey(API + "?api=1&warm=1&keys=" + encodeURIComponent(["input." + TODAY, "master.foh", "master.order", "misKnown"].join(",")) + "&t=" + Date.now())).catch(() => {});
         if (!(await misGapConfirm(now))) return;
         if (!(await misConfirm(now))) return;
         lbPress.mis = Date.now(); renderMis(); // 누른 즉시 막대·버튼 잠금 (시트에 적히기까지 1~2초)
-        { const ik = "input." + TODAY; for (let i = 0; i < 25 && (inflight[ik] || pend.set[ik]); i++) await new Promise((r) => setTimeout(r, 200)); } // 12/5: PC가 전송을 받자마자 발주 칸을 읽음 → 마지막 수량 저장이 시트에 닿은 뒤에 적음 (최대 5초)
+        { const ik = "input." + TODAY; for (let i = 0; i < 40 && (inflight[ik] || pend.set[ik]); i++) await new Promise((r) => setTimeout(r, 200)); // 12/5: PC가 전송을 받자마자 발주 칸을 읽음 → 마지막 수량 저장이 시트에 닿은 뒤에 적음
+          /* 12/11: 8초가 지나도 수량 저장이 안 끝났으면(신호 약함) 전송을 적지 않음 — 예전엔 5초 뒤 그냥 적어서, PC가 옛 수량을 읽어 MIS에 넣을 수 있었음(개수는 같아 '저장 완료'로 보임) */
+          if (inflight[ik] || pend.set[ik]) { lbPress.mis = 0; renderMis(); toast("발주 수량을 아직 저장하는 중이에요 · 신호를 확인하고 다시 눌러 주세요"); return; } }
         setKey("misPush", { date: TODAY, id: Date.now(), at: Date.now(), status: "pending", n: now.length });
         misFastUntil = Date.now() + 8 * 60e3; // 11/17: 단계 글을 끝까지 보이게 (결과가 나오면 바로 멈춤)
         toast(agOn ? "GW 전송했어요 · 1분 안에 결과가 떠요" : "보냈어요 · PC에서 자동 대기를 켜면 바로 넣어요");
@@ -6076,8 +6164,24 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   //  그날 misXfer에 같은 품목이 있으면 손으로 적은 "사내이송" 줄(recvAdd)은 빼고 이것을 씀 (두 번 세지 않게, 12/7부터 품목별)
   const xferOn = (x) => Array.isArray((db["misXfer." + x] || {}).rows);
   const xferRowsOf = (it, x) => (xferOn(x) ? db["misXfer." + x].rows : []).filter((r) => r && (it.codes || []).map(String).includes(String(r.code)) && num(r.qty) !== 0);
+  /* 12/11: 손으로 적은 사내이송(recvAdd)과 다른 날(앞뒤 5일) MIS 매장간이동이 같은 품목·같은 방향·같은 양이면 한 건 — KM이 적은 날의 손 기록을 쓰고 MIS 줄은 뺌.
+     (12/6에 적은 8줄이 MIS에는 12/5·12/9로 올라와 두 번 빠졌음. 같은 날이면 예전 규칙대로 손 기록을 뺌.) 여러 줄로 나뉘어 온 것은 합이 같을 때만.
+     되돌려 보기(12/11 사본, 다른 규칙은 둔 채 이것만 뺐다 넣음): 예상 재고 평균 오차 1.526 → 1.524, 12월 1.417 → 1.408 */
+  const xferDupOf = (it) => {
+    if (xferDupMemo.has(it.key)) return xferDupMemo.get(it.key);
+    const out = new Set();
+    Object.keys(db).filter((k) => /^recvAdd\.\d{4}-\d\d-\d\d$/.test(k)).sort().forEach((k) => { const x = k.slice(8);
+      ((db[k] || {}).rows || []).forEach((r) => {
+        if (!r || r.key !== it.key || !/^사내이송/.test(r.note || "") || !num(r.q) || xferRowsOf(it, x).length) return;
+        const q = num(r.q), cand = [];
+        for (let j = -5; j <= 5; j++) if (j) xferRowsOf(it, addDays(x, j)).forEach((m) => { const v = ordToStock(it, num(m.qty)); if (v * q > 0 && !out.has(m)) cand.push({ m, v }); });
+        const one = cand.find((c) => Math.abs(c.v - q) < 1e-6);
+        if (one) out.add(one.m); else if (cand.length && Math.abs(cand.reduce((a, c) => a + c.v, 0) - q) < 1e-6) cand.forEach((c) => out.add(c.m));
+      }); });
+    xferDupMemo.set(it.key, out); return out;
+  };
   const addRowsOf = (it, x) => ((db["recvAdd." + x] || {}).rows || []).filter((r) => r && r.key === it.key && num(r.q) !== 0 && !(/^사내이송/.test(r.note || "") && xferRowsOf(it, x).length) /* 12/7: 그 품목이 그날 MIS 이동에 있을 때만 손 기록을 뺌(MIS를 읽은 날이라도 아직 등록 안 된 이동은 손 기록으로 반영) */ && !(recvOn(it, x) && (recvRowsOf(it.key, x) || []).some((m) => Math.abs(ordToStock(it, num(m.qty)) - num(r.q)) < 1e-6)))
-    .concat(xferRowsOf(it, x).map((r) => ({ key: it.key, q: ordToStock(it, num(r.qty)), note: "매장간재고이동", xfer: true })));
+    .concat(xferRowsOf(it, x).filter((r) => !xferDupOf(it).has(r)).map((r) => ({ key: it.key, q: ordToStock(it, num(r.qty)), note: "매장간재고이동", xfer: true })));
   const arrivalsOf = (it, x) => {
     const out = arrivalsOrd(it, x), add = addRowsOf(it, x).map((r) => ({ d: x, q: num(r.q), recv: true, add: true }));
     if (!RECV_USE) return add.length ? [...out, ...add] : out;
@@ -6140,6 +6244,25 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     }
     wholeMemo.set(it.key, st); return st;
   };
+  /* 12/11 KM "갯수단위는 소수점 단위로 줄지 말라니까 · 스테이크나 갯수단위 아이템들": 한 접시에 재고 단위째(1개·반 개)로 나가는 품목은 예상 재고도 세는 단위로.
+     가리는 법: 레시피 사용량(판매 비중으로 무게)의 80% 넘게가 한 접시 0.5·1·2…개인 품목(등심·안심·채끝·부채살·우대갈비 1개, 폭립 반 팩).
+     단위는 1개(부채살처럼 가끔 반 개까지 세는 품목도 예상은 1개 단위). 늘 소수로 세는 품목(wholeStep 0)과 매출 따라 조금씩 나가는 품목(닭가슴살 0.1팩·소스류)은 소수 그대로(11/19) */
+  let pieceMemo = null;
+  const pieceStep = (it) => {
+    if (it.box) return 0;
+    const M = model();
+    if (!pieceMemo || pieceMemo.M !== M) {
+      const tot = new Map(), pc = new Map();
+      M.blend.recipeRate.forEach(({ recipe, rate }) => {
+        if (!(rate > 0)) return; let pm; try { pm = M.perMenu(recipe); } catch (e) { return; }
+        pm.acc.forEach((v, k) => { if (!(v > 0)) return; tot.set(k, (tot.get(k) || 0) + v * rate); if (v >= 0.48 && Math.abs(v * 2 - Math.round(v * 2)) < 0.04) pc.set(k, (pc.get(k) || 0) + v * rate); });
+      });
+      pieceMemo = { M, tot, pc };
+    }
+    const t = pieceMemo.tot.get(it.key) || 0;
+    return t > 0 && (pieceMemo.pc.get(it.key) || 0) / t >= 0.8 && wholeStep(it) ? 1 : 0;
+  };
+  const estStepOf = (it) => countStepOf(it) || pieceStep(it); /* 예상 재고 반올림 단위: 묶음째 세는 품목은 묶음, 개수로 나가는 품목은 1개, 나머지 0 = 소수 그대로 */
   // x일 센 값에서 d일 아침(그날 매출 전)까지: 시작 재고+입고(base) · 지금 계산 사용량(use, Gross × 사용률) · 센 뒤 그날 남은 몫(left)
   function estWin(it, x, d, plan, pre, endH) { // endH: d일에 센 시각(시) — 주면 그 시각까지 d일 판매 몫도 뺌(센 값과 같은 시각의 예상, 12/7)
     const r = (db["input." + x] || {})[it.key], k = Math.round((parseISO(d) - parseISO(x)) / 864e5);
@@ -6221,21 +6344,27 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     let res = { w: 0, n: 0 };
     if (it.rateB != null && (model().blend.theo.get(it.key) || 0) > 0) {
       /* 12/3: 배울 때 반올림을 실제 예상 재고와 같게(묶음째 세는 품목만 묶음 단위, 나머지는 소수 그대로). 예전엔 통 단위(wholeStep)로 반올림해 배워서, 11/19에 예상 재고를 소수로 바꾼 뒤로 배운 비중과 실제 쓰는 식이 어긋났음 */
-      const st0 = countStepOf(it), rnd = (v) => (st0 ? Math.round(v / st0) * st0 : v), wins = [];
+      const st0 = estStepOf(it), rnd = (v) => (st0 ? Math.round(v / st0) * st0 : v), wins = [];
       const days = Object.keys(db).filter((k) => /^input\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(6) < TODAY && k.slice(6) >= addDays(TODAY, -28)).map((k) => k.slice(6)).sort().reverse();
       for (const d of days) {
         if (wins.length >= 10) break;
         const v = (db["input." + d] || {})[it.key]; if (!counted(v)) continue;
         for (let x = addDays(d, -1); x >= addDays(d, -7); x = addDays(x, -1)) {
           if (!counted((db["input." + x] || {})[it.key])) continue;
-          if (!unknownArr(it, x, d)) { const ld = logOn(it, d), e = estWin(it, x, d, null, meatOn(it, d), ld ? hourOf(ld.t) : null), um = e ? menuUseSpan(it, x, e.left, d) : null; /* 12/7 센 시각까지 몫 */ if (e && um != null) wins.push({ a: stockOf(it, v), base: e.base, use: e.use, um }); }
+          if (!unknownArr(it, x, d)) { const ld = logOn(it, d), e = estWin(it, x, d, null, meatOn(it, d), ld ? hourOf(ld.t) : null), um = e ? menuUseSpan(it, x, e.left, d) : null; /* 12/7 센 시각까지 몫 */
+            /* 12/11: 쓰는 식(estStock0)과 같게 나눠 배움 — 메뉴와 섞는 것은 끝 날 아침까지 몫(cu)뿐, 끝 날 센 시각까지 몫(fu)은 계산 그대로 */
+            if (e && um != null) { const ep = ld ? estWin(it, x, d, null, meatOn(it, d)) : null; wins.push({ a: stockOf(it, v), base: e.base, um, cu: ep ? ep.use : e.use, fu: ep ? e.use - ep.use : 0 }); } }
           break;
         }
       }
       if (wins.length >= 5) {
-        let best = 0.5, be = Infinity;
-        [0, 0.25, 0.5, 0.75, 1].forEach((w) => { const e = wins.reduce((t, z) => t + Math.abs(rnd(Math.max(0, z.base - ((1 - w) * z.use + w * z.um))) - z.a), 0); if (e < be - 1e-9) { be = e; best = w; } });
-        res = { w: best, n: wins.length };
+        /* 12/11: 오차가 가장 작은 것의 10% 안이면 그중 메뉴 쪽(높은 w)을 고름. 예전엔 같거나 비슷하면 늘 낮은 w(계산 쪽)였음 — 실제로 팔린 수가 있는데 안 쓰는 품목이 많았음.
+           되돌려 보기(다른 규칙은 둔 채 이것만 뺐다 넣음): 평균 오차 1.547 → 1.524 · 덜 시킬 위험 774 → 748 · 12월 1.427 → 1.408 (더 시킬 쪽은 853 → 856).
+           허용 폭 0%(같을 때만)·20%는 둘 다 0.01쯤 나쁨, 늘 메뉴(w 1)는 샐러드믹스·수프·브로컬리가 나빠짐 */
+        const grid = [0, 0.25, 0.5, 0.75, 1], useOf = (z, w) => z.fu + (w > 0 && !(z.um > 0) ? 0 : (1 - w) * z.cu + w * z.um);
+        const E = grid.map((w) => wins.reduce((t, z) => t + Math.abs(rnd(Math.max(0, z.base - useOf(z, w))) - z.a), 0));
+        let be = Infinity; E.forEach((v) => { if (v < be - 1e-9) be = v; });
+        res = { w: grid.filter((w, i) => E[i] <= be * 1.1 + 1e-9).pop(), n: wins.length };
       } else res = { w: 0, n: wins.length }; // 구간이 적으면 지금 계산 그대로 (½로 두면 첫 주에 더 시킬 쪽이 늘었음)
     }
     menuWMemo.set(it.key, res); return res;
@@ -6246,7 +6375,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
   /* 12/7: d일에 센 값과 같은 시각의 예상 재고 (센 시각까지 그날 판매 몫을 빼고, 입고 전 고기 카운트면 그날 입고를 빼고). 센 값이 없으면 null */
   const estAt = (it, d) => { const l = logOn(it, d); if (!l || !counted((db["input." + d] || {})[it.key])) return null; return estStock(it, d, null, meatOn(it, d), null, hourOf(l.t)); };
-  function estStock0(it, d, plan, pre, anchor, endH) { // anchor: 지난 날을 볼 때 그 날(발주시트). 없으면 오늘 기준 7일 안에서 센 값을 찾음(예전 그대로)
+  const CNT_K = 0.8; /* 센 값 믿는 정도(아래 estStock0) */
+  function estStock0(it, d, plan, pre, anchor, endH, noTrust) { // anchor: 지난 날을 볼 때 그 날(발주시트). 없으면 오늘 기준 7일 안에서 센 값을 찾음(예전 그대로)
     if (it.hidden || plainNow(it)) return null; // 숨긴 품목·재고만 품목은 예상 재고 없음
     const start = d > TODAY ? TODAY : addDays(d, -1);
     for (let x = start; x >= addDays(anchor && anchor < TODAY ? anchor : TODAY, -7); x = addDays(x, -1)) {
@@ -6271,7 +6401,17 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       //  뜯은 묶음은 안 세니 센 값은 늘 묶음의 배수 → 가장 가까운 배수가 가장 자주 맞음 (예전 칩은 내림: 평균 오차 1.664 · 반 단위 안 48.1%)
       // 11/19 KM "모든 품목이 반올림으로 움직이는 거 해결, 매출 따라 소수점으로 움직이는 애들은 소수점으로": 1EA·0.5 단위 반올림(wholeStep)은 뺌 → 예상 재고가 날마다 소수로 줄어듦.
       //  묶음째로만 세는 품목(countStepOf: 버터라이스 40·시즐링 25·스파게티니 20 등)은 그 묶음 단위 그대로 (센 값이 늘 묶음의 배수라서)
-      const det = seqRun(e, use, past), v0 = det.end, st0 = countStepOf(it);
+      /* 12/11 센 값 믿는 정도: 출발점 = 센 값 − 0.2 × (센 값 − 그 시각 예상), 많아야 세는 단위 1개(통·1개·반 개)만큼. 센 값도 ±1개쯤 흔들림 —
+           이어진 구간의 오차가 서로 반대로 가는 정도(−0.27)로 보면 오차의 반쯤이 세는 흔들림. 예상과 센 값이 같으면 아무 일도 없음.
+         안 하는 때: 오늘 센 값(오늘 발주는 센 값 그대로), 그 사이 사용이 0(11/14 KM "안 팔렸으면 어제와 같음"), 박스+팩으로 세는 품목(칸을 바꿔 적는 오타가 섞여 오히려 나빠짐),
+           한 번에 통째로 쓰는 품목(useStep: 고르게 줄지 않아 예상과의 차이가 흔들림이 아님 — 대두유 덜 시킬 위험 11 → 17이었음),
+           개수로 세고 개수로 나가는 고기(해동 품목 + pieceStep: 미트카운트는 한 개씩 세니 흔들림이 아님 — 넣어도 전체 오차는 같고 고기 적중만 줄었음. '센 값 − 판 수 = 예상'이 그대로), 입고를 모르는 구간.
+         되돌려 보기(다른 규칙은 둔 채 이것만 뺐다 넣음): 평균 오차 1.556 → 1.524 · 반 단위 안 49.4 → 50.7% · 덜 시킬 위험 780 → 748 · 12월 1.459 → 1.408.
+           0.9는 1.529, 상한 0.5·2개는 비슷하거나 앞 절반이 나빠짐, '두 번 이어 같은 쪽으로 틀리면 안 함'은 1.535로 나빠짐 */
+      let adj = 0;
+      if (!noTrust && x < TODAY && !it.box && !(it.useStep > 0) && !(it.thaw > 0 && pieceStep(it) > 0) && use > 1e-9) { const lx = logOn(it, x), px = lx ? imGet(it, "eraw|" + x, () => estStock0(it, x, null, meatOn(it, x), x, hourOf(lx.t), true)) : null;
+        if (px && !px.unk) { const hs = wholeStep(it) || 1; adj = Math.max(-e.s0, Math.max(-hs, Math.min(hs, -(1 - CNT_K) * (e.s0 - px.raw)))); } }
+      const det = seqRun(adj ? { ...e, s0: e.s0 + adj, base: e.base + adj } : e, use, past), v0 = det.end, st0 = estStepOf(it); /* 12/11: 개수로 나가는 품목(스테이크 등)도 세는 단위로 */
       return { v: st0 ? Math.round(v0 / st0) * st0 : v0, raw: v0, from: x, days: e.k, menuW: used, unk: recvUnknown(it, x, d), balUnmet: det.unmet, use, ident: det.ok };
     }
     return null;
@@ -8597,7 +8737,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
   function renderFiles() {
     $("connState").className = "conn" + (API && online ? "" : " off");
-    $("connState").innerHTML = API ? (online ? '<i class="mk"></i>구글 시트에 연결됨' : '<i class="mk wait"></i>구글 시트에 연결되지 않음 · 이 기기에만 저장 중') : '<i class="mk wait"></i>구글 시트 주소가 없어서 이 기기에만 저장 중이에요 (맨 아래에서 연결)';
+    $("connState").innerHTML = API ? (online ? '<i class="mk"></i>구글 시트에 연결됨' : '<i class="mk wait"></i>구글 시트에 연결되지 않음 · 이 기기에만 저장 중') + (pendLeft() ? " · 아직 못 보낸 입력 있음(신호가 잡히면 저절로 보냄)" : "") + (lsLevel ? ` · 이 기기엔 ${lsLevel < 5 ? "최근 " + LS_KEEP[lsLevel] + "일" : "오늘"} 자료만 보관(공간 부족)` : "") : '<i class="mk wait"></i>구글 시트 주소가 없어서 이 기기에만 저장 중이에요 (맨 아래에서 연결)';
     $("apiIn").value = API; renderBackups(); renderKb();
     if (document.activeElement !== $("wkIn")) $("wkIn").value = Math.round(weekendPlus() * 100);
     // 품목 목록
@@ -9313,8 +9453,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   // GW 전송·Gross 불러오기를 누른 뒤 3분 동안은 1초마다(앞 확인이 끝나면 바로) 전송 상태만 가볍게 확인 → 바뀌었을 때만 전체를 받음. 결과가 나오면 바로 멈춤
   //  옛 Apps Script(status 모름)면 3초마다 전체
   //  12/5 서버(BUILD 2026-12-05)는 status에 결과 글·단계 글·PC 단계까지 줌(full) → 시트 전체(2.3MB)를 받지 않고 바로 그림. 끝났을 때만 전체를 한 번(MIS 값 옮김·매출이 계산에 들어가게)
-  let fastSig = "", noStatus = false, fullSt = false;
+  //  12/11 KM "발주 전송속도 엄청나게": 서버(BUILD 2026-12-11)는 상태가 바뀔 때까지 기다렸다 답함(wait·sig) → 1초마다 묻지 않고 한 번 걸어 두면 PC가 적는 즉시 옴. 옛 서버면 예전처럼 1초마다
+  let fastSig = "", noStatus = false, fullSt = false, lpSig = "";
   const fin = (x) => !!x && /done|error/.test(x.status || "");
+  async function statusGet() {
+    const ac = typeof AbortController === "function" ? new AbortController() : null, t = ac ? setTimeout(() => ac.abort(), lpSig ? 32000 : 15000) : 0; /* 답이 영영 안 오면 끊음 (이 확인이 끝나야 다음 확인·전체 받기가 돎) */
+    try { return await (await fetch(withKey(API + "?api=1&status=1" + (lpSig ? "&wait=20&sig=" + encodeURIComponent(lpSig) : "") + "&t=" + Date.now()), ac ? { signal: ac.signal } : {})).json(); }
+    finally { clearTimeout(t); }
+  }
   setInterval(async () => {
     if (Date.now() > misFastUntil || document.hidden || polling || !API) return;
     if (noStatus && Date.now() - lastFull < 3000) return;
@@ -9322,7 +9468,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     try {
       let need = true;
       if (!noStatus) try {
-        const j = await (await fetch(withKey(API + "?api=1&status=1&t=" + Date.now()))).json();
+        const j = await statusGet();
+        lpSig = j && j.status && j.status.full && j.sig && String(j.build || "") >= "2026-12-11" ? String(j.sig) : "";
         if (j && j.status && j.status.full) {
           const st = j.status, mp = st.misPush || {}, sp = st.salesPush || {}, sig = JSON.stringify([mp, sp, st.misAgent]);
           need = false;
@@ -9338,7 +9485,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
             need = (fin(mp) && !(fin(was[0]) && was[0].doneAt === mp.doneAt)) || (fin(sp) && !(fin(was[1]) && was[1].doneAt === sp.doneAt)); // 방금 끝남 → 전체를 한 번
           }
         } else if (j && j.status) { const mp = j.status.misPush || {}, sig = JSON.stringify([mp, j.status.salesPush, /pending|running|cancel/.test(mp.status || "") ? j.ver : 0]); need = sig !== fastSig; fastSig = sig; } else noStatus = true; /* 11/17: GW 전송 중엔 시트 버전(ver)도 봄 → PC가 적는 단계 글(misPush.prog)이 2초 안에 보이게 */
-      } catch {}
+      } catch { lpSig = ""; }
       if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(true); }
       const busy = (x) => x && /pending|running|cancel/.test(x.status);
       if (!busy(db.misPush) && !busy(db.salesPush)) misFastUntil = 0;
@@ -9358,7 +9505,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       health: { bad: hl.filter((x) => x.s === "bad").map((x) => x.k), warn: hl.filter((x) => x.s === "warn").map((x) => x.k) },
     };
   }
-  window.__orderCalc = { bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
+  window.__orderCalc = { chatCtx, bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
 })();
 
 </script>

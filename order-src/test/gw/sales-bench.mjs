@@ -31,7 +31,7 @@ async function world(variant, sc) {
   let posts = 0; const qn = { menu: 0, gross: 0 }, qByDay = {};
   await ctx.route("https://script.google.com/**", async (r) => {
     const q = r.request();
-    if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(gas.get(Object.fromEntries(new URL(q.url()).searchParams))) });
+    if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(await gas.getAsync(Object.fromEntries(new URL(q.url()).searchParams))) });
     const body = JSON.parse(q.postData()), h = (sc.gasPost && sc.gasPost(body, ++posts)) || {};
     if (h.delay) await sleep(h.delay);
     if (h.fail) return r.fulfill({ status: 500, contentType: "text/plain", body: "boom" });
