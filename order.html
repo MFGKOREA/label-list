@@ -3459,7 +3459,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   let cache = null;
   let fcBiasMemo = null, dataFcMemo = new Map();
   let wholeMemo = new Map(); // 통 단위로 세는 품목 (wholeStep)
-  let keyItem = new Map(), misTrustMemo = null, recvTrustMemo = null, ordMaxMemo = new Map(); // 품목 키 → 품목 (MIS 품목코드 it.codes) · 주문현황 믿을 수 있나 (misTrust) · 입고현황 믿을 수 있나 (recvTrust)
+  let keyItem = new Map(), misTrustMemo = null, recvTrustMemo = null, ordMaxMemo = new Map(), xferDupMemo = new Map(); // 품목 키 → 품목 (MIS 품목코드 it.codes) · 주문현황 믿을 수 있나 (misTrust) · 입고현황 믿을 수 있나 (recvTrust)
   let menuUseMemo = new Map(), menuWMemo = new Map(); // 날짜별 메뉴 역산 사용량 · 품목별 메뉴 역산 비율 (menuW)
   let whyMemo = new Map(); // 날씨·행사 보정 사유 (dfWhy)
   /* 12/3 KM "더 빠르게": 품목별 예상 재고·86 위험을 품목마다 기억해 둠. 그 품목의 재고·발주·재고 기록이 바뀌면 그 품목만 지움,
@@ -3470,7 +3470,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const rowSig = (r) => (r ? JSON.stringify(r) : "");
   let scoreDirty = true; // 다음 채점에서 다시 볼 품목 (true = 전부)
   const markDirty = (keys) => { if (keys === true || scoreDirty === true) scoreDirty = true; else { if (!(scoreDirty instanceof Set)) scoreDirty = new Set(); keys.forEach((k) => scoreDirty.add(k)); } };
-  const invalidate = () => { imemo = new Map(); cache = null; fcBiasMemo = null; fcErrMemo = null; dataFcMemo = new Map(); wholeMemo = new Map(); misTrustMemo = null; recvTrustMemo = null; ordMaxMemo = new Map(); menuUseMemo = new Map(); menuWMemo = new Map(); whyMemo = new Map(); };
+  const invalidate = () => { imemo = new Map(); cache = null; fcBiasMemo = null; fcErrMemo = null; dataFcMemo = new Map(); wholeMemo = new Map(); misTrustMemo = null; recvTrustMemo = null; ordMaxMemo = new Map(); xferDupMemo = new Map(); menuUseMemo = new Map(); menuWMemo = new Map(); whyMemo = new Map(); };
   // 공휴일 (대체공휴일 포함). 시트의 holidays 키(날짜 배열)로 더 넣을 수 있음
   const HOLI = new Set([
     "2026-01-01", "2026-02-16", "2026-02-17", "2026-02-18", "2026-03-02", "2026-05-05", "2026-05-25", "2026-06-03", "2026-08-17",
@@ -3596,7 +3596,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const x = wxDay(d), e = evDay(d), on = (db.settings || {}).wxAdj !== "off", K = wxK(), parts = [];
     let k = 1;
     if (on && isRain(x)) { k *= K.rain; parts.push({ t: "비", p: Math.round((K.rain - 1) * 100) }); }
-    if (on && isCold(x)) { k *= K.cold; parts.push({ t: "한파", p: Math.round((K.cold - 1) * 100) }); }
+    /* 12/11: 12~2월은 한파 배수를 안 곱함 — 거의 매일 추워서 기준(같은 요일 최근 실적)에 이미 들어 있음(두 번 깎임).
+       12/1~11 데이터 예상 하루 오차 29.1 → 26.2%(차이의 90% 범위 −5.1~−0.5%p), 2~3일 앞 22.9 → 18.4%. 비는 자료가 11일뿐이라 그대로(30일 모이면 다시 잼) */
+    if (on && isCold(x) && !/^(12|01|02)$/.test(d.slice(5, 7))) { k *= K.cold; parts.push({ t: "한파", p: Math.round((K.cold - 1) * 100) }); }
     if (e && num(e.n) > 0) {
       const eu = evUplift(d); k *= eu;
       parts.push({ t: "행사", p: Math.round((eu - 1) * 100), name: ((e.names || [])[0] || "").replace(/&#0?38;/g, "·") });
@@ -4383,7 +4385,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       let trendAOld = it.trendA; /* 삭제 메뉴를 빼기 전 방식의 추세 (판정용) */
       if (it.goneShare > 0 || it.goneFrom) { let tq = 0, tg = 0; recent.forEach((r, i) => { const w = i + 1 + (3 - recent.length), t = r.theo && r.theo.get(it.key); if (t != null && r.gross > 0) { tq += w * t; tg += w * r.gross / 1e6; } }); const tA = tg > 0 ? tq / tg : 0, r28 = rollBFull ? rollBFull.get(it.key) || 0 : 0; trendAOld = 1 + TREND_W * ((tA > 0 && r28 > 0 ? Math.min(2, Math.max(0.5, r28 / tA)) : 1) - 1); }
       // D: 3개월 이상이면 고정량 + 비례량 (최소제곱, 둘 다 0 이상일 때만)
-      it.fixedA = 0;
+      /* 12/11: rateAp = 고정량으로 나누기 전 평균 비율(A·B 3배 판정에 씀, 아래 cmpA). 고정량 자체는 그대로 둠 —
+         꺼 보니(되돌려 보기 10/21~12/11) 사용량 오차는 조금 줄지만(3~5일 35.2 → 34.9%) 매출 적은 날 치우침이 −0.5 → −4.3%(12월 +8.4 → −4.1%), 1단위 넘게 모자란 구간 139 → 148로 늘었음.
+         매출이 적어도 줄지 않는 사용(고정량)이 실제로 있다는 뜻이라 끄지 않음 */
+      it.fixedA = 0; it.rateAp = it.rateA;
       const pts = withA.slice(-6).map((r) => ({ d: r.days, g: r.gross / 1e6, u: r.actual.get(it.key) || 0 })).filter((p) => p.u > 0);
       if (pts.length >= 3) {
         let a = 0, b = 0, c = 0, e = 0, f = 0;
@@ -4391,7 +4396,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         const det = a * c - b * b;
         if (Math.abs(det) > 1e-9) { const fx = (e * c - b * f) / det, rt = (a * f - b * e) / det; if (fx >= 0 && rt > 0) { it.fixedA = fx; it.rateA = rt; } }
       }
-      const aOld = it.rateA != null ? it.rateA * trendAOld : null; /* 예전 방식의 A (판정용) */
+      const aOld = it.rateA != null ? (it.rateAp != null ? it.rateAp : it.rateA) * trendAOld : null; /* 예전 방식의 A (판정용, 12/11 평균 비율로) */
       if (it.rateA != null && it.goneShare > 0) { it.rateAFull = it.rateA; it.rateA *= 1 - it.goneShare; it.fixedA *= 1 - it.goneShare; } // 11/28: 삭제 메뉴 몫을 뺌 (rateAFull = 빼기 전, 확인용)
       if (it.rateA != null && it.trendA !== 1) { it.rateA0 = it.rateA; it.rateA *= it.trendA; it.fixedA *= it.trendA; } // rateA0 = 추세 섞기 전 (확인용)
       // B: 가장 최근 판매 달의 메뉴 비율 × 레시피, 이전 달들의 실제÷이론으로 로스 계수 (반은 최근 28영업일 날짜별 판매 rollB, 아래)
@@ -4424,20 +4429,23 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         if (B == null && A != null && !it.ledgerOnly && rv > 0) { const rb = rv * it.loss; if (A / rb <= 3 && A / rb >= 1 / 3) B = rb; }
         return B;
       };
-      it.rateB = bOf(rollB, it.rateA, rollPost); it.postB = rollPost ? (rollPost.get(it.key) || 0) * it.loss : null;
+      /* 12/11: A·B가 3배 넘게 다른지는 평균 비율(고정량으로 나누기 전)로 봄 — 비례 몫만 떼어 견주면 A가 작아 보여 멀쩡한 B가 꺼졌음.
+         되돌려 보기: 예상 재고 평균 오차 1.597 → 1.589 · 12월 1.517 → 1.492(고기 5.12 → 4.77), 사용량 오차 1~3일 60.9 → 60.7% · 3~5일 35.2 → 35.0%, 매출 적은 날 치우침·모자란 구간 수는 그대로 */
+      it.rateAavg = it.rateAp != null ? it.rateAp * (it.goneShare > 0 ? 1 - it.goneShare : 1) * (it.trendA || 1) : it.rateA; const cmpA = it.rateA != null ? it.rateAavg : it.rateA;
+      it.rateB = bOf(rollB, cmpA, rollPost); it.postB = rollPost ? (rollPost.get(it.key) || 0) * it.loss : null;
       // 11/28: 삭제 메뉴 몫을 빼면서 3배 검사의 경계에 걸려 B가 켜지거나 꺼지는 품목이 생김(레드어니언 A 0.056 → 0.049로 B가 꺼져 사용량 −58%, 홀그레인머스타드 +188%)
       //  → A·B 중 무엇을 쓸지는 빼기 전 값으로 본 판정을 그대로 따르고, 값만 삭제 메뉴를 뺀 것으로
       if (!rollPost && (it.goneShare > 0 || it.goneFrom)) { const bOld = bOf(rollBFull, aOld); if ((bOld == null) !== (it.rateB == null)) it.rateB = bOld == null ? null : bOf(rollB); } /* 바뀐 뒤 판매로 계산하면 이 판정은 필요 없음(삭제 메뉴는 이미 안 팔림) */
       // 11/28 KM "사용량 검증 및 재정립": A와 3배 넘게 달라 B가 꺼졌는데, 그 차이가 '수불 달에는 레시피상 거의 안 쓰던 품목'이라서 생긴 것이면 A가 낡은 것 → B를 쓰고 A는 안 씀
       //  (치키린훈연파프리카: 9·10월 레시피 사용 ≈ 0 → A 0.0003, 11월 스모키 메뉴로 레시피 3.4EA ≈ 실제 3.0EA인데 앱은 A만 써서 실제의 2%)
       //  조건: A < B ÷ 3 이고, A가 쓴 달들의 레시피 사용(× 로스)도 지금 B의 1/3 미만. 단위 문제(그 달에도 레시피는 많았는데 실제가 적음)는 그대로 A
-      if (it.rateB == null && it.rateA != null && !it.ledgerOnly) { const bc = bOf(rollB); if (bc != null && bc > 0 && it.rateA / bc < 1 / 3 && (it.theoA || 0) * it.loss < bc / 3) { it.rateB = bc; it.rateAStale = it.rateA; it.rateA = null; it.fixedA = 0; } }
+      if (it.rateB == null && it.rateA != null && !it.ledgerOnly) { const bc = bOf(rollB); if (bc != null && bc > 0 && cmpA / bc < 1 / 3 && (it.theoA || 0) * it.loss < bc / 3) { it.rateB = bc; it.rateAStale = it.rateA; it.rateA = null; it.fixedA = 0; } }
       /* 12/4 새 품목: 며칠 치 수불(A)이 레시피의 1/3도 안 돼서 B가 꺼진 새 품목만 다룸. A를 '들어온 날부터의 매출'로 다시 나눠도(÷ share) 1/3 미만이면 레시피(B)만,
          3배 안으로 들어오면 다시 나눈 A와 B를 같이. 그 밖의 새 품목(A가 레시피보다 크거나 3배 안, 레시피 없음)은 예전 그대로 —
          들어온 날부터의 실제(재고·입고)와 견줘 보니 한 가지 규칙으로는 안 맞았음: 김치볶음밥은 레시피 0.39 ≈ 실제 0.38(다시 나눈 A 0.89), 델리소시지는 실제 0.20 ≈ 다시 나눈 A 0.18(레시피 0.08), 계란(특란)은 실제 0.05 ≈ 원래 A 0.06
          스프레드: 11/27 첫 입고 · 4일 치 2EA → A 0.010(다시 나눠도 0.051), 레시피 0.197. 첫 며칠은 명란젓으로 만든 페이스트가 남아 있어 덜 썼음 */
       if (it.rateB == null && it.rateA != null && !it.ledgerOnly) { const nw = newItemOf(it), bc = nw && nw.days < 14 ? bOf(rollB, undefined, rollPost, true) : null;
-        if (bc != null && bc > 0 && it.rateA / bc < 1 / 3) { it.newFrom = nw.from; it.newDays = nw.days; it.rateB = bc; const aAdj = it.rateA / nw.share;
+        if (bc != null && bc > 0 && cmpA / bc < 1 / 3) { it.newFrom = nw.from; it.newDays = nw.days; it.rateB = bc; const aAdj = it.rateA / nw.share;
           if (aAdj / bc < 1 / 3) { it.rateAStale = it.rateA; it.rateA = null; } else it.rateA = aAdj;
           it.fixedA = 0; } }
       // E: 지난 달들로 A·B 채점 → 오차 제곱 역수로 비중
@@ -6091,8 +6099,24 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   //  그날 misXfer에 같은 품목이 있으면 손으로 적은 "사내이송" 줄(recvAdd)은 빼고 이것을 씀 (두 번 세지 않게, 12/7부터 품목별)
   const xferOn = (x) => Array.isArray((db["misXfer." + x] || {}).rows);
   const xferRowsOf = (it, x) => (xferOn(x) ? db["misXfer." + x].rows : []).filter((r) => r && (it.codes || []).map(String).includes(String(r.code)) && num(r.qty) !== 0);
+  /* 12/11: 손으로 적은 사내이송(recvAdd)과 다른 날(앞뒤 5일) MIS 매장간이동이 같은 품목·같은 방향·같은 양이면 한 건 — KM이 적은 날의 손 기록을 쓰고 MIS 줄은 뺌.
+     (12/6에 적은 8줄이 MIS에는 12/5·12/9로 올라와 두 번 빠졌음. 같은 날이면 예전 규칙대로 손 기록을 뺌.) 여러 줄로 나뉘어 온 것은 합이 같을 때만.
+     되돌려 보기(12/11 사본, 다른 규칙은 둔 채 이것만 뺐다 넣음): 예상 재고 평균 오차 1.526 → 1.524, 12월 1.417 → 1.408 */
+  const xferDupOf = (it) => {
+    if (xferDupMemo.has(it.key)) return xferDupMemo.get(it.key);
+    const out = new Set();
+    Object.keys(db).filter((k) => /^recvAdd\.\d{4}-\d\d-\d\d$/.test(k)).sort().forEach((k) => { const x = k.slice(8);
+      ((db[k] || {}).rows || []).forEach((r) => {
+        if (!r || r.key !== it.key || !/^사내이송/.test(r.note || "") || !num(r.q) || xferRowsOf(it, x).length) return;
+        const q = num(r.q), cand = [];
+        for (let j = -5; j <= 5; j++) if (j) xferRowsOf(it, addDays(x, j)).forEach((m) => { const v = ordToStock(it, num(m.qty)); if (v * q > 0 && !out.has(m)) cand.push({ m, v }); });
+        const one = cand.find((c) => Math.abs(c.v - q) < 1e-6);
+        if (one) out.add(one.m); else if (cand.length && Math.abs(cand.reduce((a, c) => a + c.v, 0) - q) < 1e-6) cand.forEach((c) => out.add(c.m));
+      }); });
+    xferDupMemo.set(it.key, out); return out;
+  };
   const addRowsOf = (it, x) => ((db["recvAdd." + x] || {}).rows || []).filter((r) => r && r.key === it.key && num(r.q) !== 0 && !(/^사내이송/.test(r.note || "") && xferRowsOf(it, x).length) /* 12/7: 그 품목이 그날 MIS 이동에 있을 때만 손 기록을 뺌(MIS를 읽은 날이라도 아직 등록 안 된 이동은 손 기록으로 반영) */ && !(recvOn(it, x) && (recvRowsOf(it.key, x) || []).some((m) => Math.abs(ordToStock(it, num(m.qty)) - num(r.q)) < 1e-6)))
-    .concat(xferRowsOf(it, x).map((r) => ({ key: it.key, q: ordToStock(it, num(r.qty)), note: "매장간재고이동", xfer: true })));
+    .concat(xferRowsOf(it, x).filter((r) => !xferDupOf(it).has(r)).map((r) => ({ key: it.key, q: ordToStock(it, num(r.qty)), note: "매장간재고이동", xfer: true })));
   const arrivalsOf = (it, x) => {
     const out = arrivalsOrd(it, x), add = addRowsOf(it, x).map((r) => ({ d: x, q: num(r.q), recv: true, add: true }));
     if (!RECV_USE) return add.length ? [...out, ...add] : out;
@@ -6262,14 +6286,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         const v = (db["input." + d] || {})[it.key]; if (!counted(v)) continue;
         for (let x = addDays(d, -1); x >= addDays(d, -7); x = addDays(x, -1)) {
           if (!counted((db["input." + x] || {})[it.key])) continue;
-          if (!unknownArr(it, x, d)) { const ld = logOn(it, d), e = estWin(it, x, d, null, meatOn(it, d), ld ? hourOf(ld.t) : null), um = e ? menuUseSpan(it, x, e.left, d) : null; /* 12/7 센 시각까지 몫 */ if (e && um != null) wins.push({ a: stockOf(it, v), base: e.base, use: e.use, um }); }
+          if (!unknownArr(it, x, d)) { const ld = logOn(it, d), e = estWin(it, x, d, null, meatOn(it, d), ld ? hourOf(ld.t) : null), um = e ? menuUseSpan(it, x, e.left, d) : null; /* 12/7 센 시각까지 몫 */
+            /* 12/11: 쓰는 식(estStock0)과 같게 나눠 배움 — 메뉴와 섞는 것은 끝 날 아침까지 몫(cu)뿐, 끝 날 센 시각까지 몫(fu)은 계산 그대로 */
+            if (e && um != null) { const ep = ld ? estWin(it, x, d, null, meatOn(it, d)) : null; wins.push({ a: stockOf(it, v), base: e.base, um, cu: ep ? ep.use : e.use, fu: ep ? e.use - ep.use : 0 }); } }
           break;
         }
       }
       if (wins.length >= 5) {
-        let best = 0.5, be = Infinity;
-        [0, 0.25, 0.5, 0.75, 1].forEach((w) => { const e = wins.reduce((t, z) => t + Math.abs(rnd(Math.max(0, z.base - ((1 - w) * z.use + w * z.um))) - z.a), 0); if (e < be - 1e-9) { be = e; best = w; } });
-        res = { w: best, n: wins.length };
+        /* 12/11: 오차가 가장 작은 것의 10% 안이면 그중 메뉴 쪽(높은 w)을 고름. 예전엔 같거나 비슷하면 늘 낮은 w(계산 쪽)였음 — 실제로 팔린 수가 있는데 안 쓰는 품목이 많았음.
+           되돌려 보기(다른 규칙은 둔 채 이것만 뺐다 넣음): 평균 오차 1.547 → 1.524 · 덜 시킬 위험 774 → 748 · 12월 1.427 → 1.408 (더 시킬 쪽은 853 → 856).
+           허용 폭 0%(같을 때만)·20%는 둘 다 0.01쯤 나쁨, 늘 메뉴(w 1)는 샐러드믹스·수프·브로컬리가 나빠짐 */
+        const grid = [0, 0.25, 0.5, 0.75, 1], useOf = (z, w) => z.fu + (w > 0 && !(z.um > 0) ? 0 : (1 - w) * z.cu + w * z.um);
+        const E = grid.map((w) => wins.reduce((t, z) => t + Math.abs(rnd(Math.max(0, z.base - useOf(z, w))) - z.a), 0));
+        let be = Infinity; E.forEach((v) => { if (v < be - 1e-9) be = v; });
+        res = { w: grid.filter((w, i) => E[i] <= be * 1.1 + 1e-9).pop(), n: wins.length };
       } else res = { w: 0, n: wins.length }; // 구간이 적으면 지금 계산 그대로 (½로 두면 첫 주에 더 시킬 쪽이 늘었음)
     }
     menuWMemo.set(it.key, res); return res;
@@ -6280,7 +6310,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
   /* 12/7: d일에 센 값과 같은 시각의 예상 재고 (센 시각까지 그날 판매 몫을 빼고, 입고 전 고기 카운트면 그날 입고를 빼고). 센 값이 없으면 null */
   const estAt = (it, d) => { const l = logOn(it, d); if (!l || !counted((db["input." + d] || {})[it.key])) return null; return estStock(it, d, null, meatOn(it, d), null, hourOf(l.t)); };
-  function estStock0(it, d, plan, pre, anchor, endH) { // anchor: 지난 날을 볼 때 그 날(발주시트). 없으면 오늘 기준 7일 안에서 센 값을 찾음(예전 그대로)
+  const CNT_K = 0.8; /* 센 값 믿는 정도(아래 estStock0) */
+  function estStock0(it, d, plan, pre, anchor, endH, noTrust) { // anchor: 지난 날을 볼 때 그 날(발주시트). 없으면 오늘 기준 7일 안에서 센 값을 찾음(예전 그대로)
     if (it.hidden || plainNow(it)) return null; // 숨긴 품목·재고만 품목은 예상 재고 없음
     const start = d > TODAY ? TODAY : addDays(d, -1);
     for (let x = start; x >= addDays(anchor && anchor < TODAY ? anchor : TODAY, -7); x = addDays(x, -1)) {
@@ -6305,7 +6336,17 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       //  뜯은 묶음은 안 세니 센 값은 늘 묶음의 배수 → 가장 가까운 배수가 가장 자주 맞음 (예전 칩은 내림: 평균 오차 1.664 · 반 단위 안 48.1%)
       // 11/19 KM "모든 품목이 반올림으로 움직이는 거 해결, 매출 따라 소수점으로 움직이는 애들은 소수점으로": 1EA·0.5 단위 반올림(wholeStep)은 뺌 → 예상 재고가 날마다 소수로 줄어듦.
       //  묶음째로만 세는 품목(countStepOf: 버터라이스 40·시즐링 25·스파게티니 20 등)은 그 묶음 단위 그대로 (센 값이 늘 묶음의 배수라서)
-      const det = seqRun(e, use, past), v0 = det.end, st0 = estStepOf(it); /* 12/11: 개수로 나가는 품목(스테이크 등)도 세는 단위로 */
+      /* 12/11 센 값 믿는 정도: 출발점 = 센 값 − 0.2 × (센 값 − 그 시각 예상), 많아야 세는 단위 1개(통·1개·반 개)만큼. 센 값도 ±1개쯤 흔들림 —
+           이어진 구간의 오차가 서로 반대로 가는 정도(−0.27)로 보면 오차의 반쯤이 세는 흔들림. 예상과 센 값이 같으면 아무 일도 없음.
+         안 하는 때: 오늘 센 값(오늘 발주는 센 값 그대로), 그 사이 사용이 0(11/14 KM "안 팔렸으면 어제와 같음"), 박스+팩으로 세는 품목(칸을 바꿔 적는 오타가 섞여 오히려 나빠짐),
+           한 번에 통째로 쓰는 품목(useStep: 고르게 줄지 않아 예상과의 차이가 흔들림이 아님 — 대두유 덜 시킬 위험 11 → 17이었음),
+           개수로 세고 개수로 나가는 고기(해동 품목 + pieceStep: 미트카운트는 한 개씩 세니 흔들림이 아님 — 넣어도 전체 오차는 같고 고기 적중만 줄었음. '센 값 − 판 수 = 예상'이 그대로), 입고를 모르는 구간.
+         되돌려 보기(다른 규칙은 둔 채 이것만 뺐다 넣음): 평균 오차 1.556 → 1.524 · 반 단위 안 49.4 → 50.7% · 덜 시킬 위험 780 → 748 · 12월 1.459 → 1.408.
+           0.9는 1.529, 상한 0.5·2개는 비슷하거나 앞 절반이 나빠짐, '두 번 이어 같은 쪽으로 틀리면 안 함'은 1.535로 나빠짐 */
+      let adj = 0;
+      if (!noTrust && x < TODAY && !it.box && !(it.useStep > 0) && !(it.thaw > 0 && pieceStep(it) > 0) && use > 1e-9) { const lx = logOn(it, x), px = lx ? imGet(it, "eraw|" + x, () => estStock0(it, x, null, meatOn(it, x), x, hourOf(lx.t), true)) : null;
+        if (px && !px.unk) { const hs = wholeStep(it) || 1; adj = Math.max(-e.s0, Math.max(-hs, Math.min(hs, -(1 - CNT_K) * (e.s0 - px.raw)))); } }
+      const det = seqRun(adj ? { ...e, s0: e.s0 + adj, base: e.base + adj } : e, use, past), v0 = det.end, st0 = estStepOf(it); /* 12/11: 개수로 나가는 품목(스테이크 등)도 세는 단위로 */
       return { v: st0 ? Math.round(v0 / st0) * st0 : v0, raw: v0, from: x, days: e.k, menuW: used, unk: recvUnknown(it, x, d), balUnmet: det.unmet, use, ident: det.ok };
     }
     return null;
