@@ -24,7 +24,7 @@ const stray = []; /* 가짜가 아닌 곳으로 나가려던 요청 (있으면 �
 await ctx.route("**/*", (r) => { stray.push(r.request().url().slice(0, 80)); r.abort(); });
 await ctx.route("https://script.google.com/**", async (r) => {
   const q = r.request();
-  const body = q.method() === "GET" ? gas.get(Object.fromEntries(new URL(q.url()).searchParams)) : gas.post(JSON.parse(q.postData()));
+  const body = q.method() === "GET" ? await gas.getAsync(Object.fromEntries(new URL(q.url()).searchParams)) : gas.post(JSON.parse(q.postData()));
   r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 });
 const pushes = []; /* 한글표시사항 앱(수원) 알림 — 가짜가 받음 */

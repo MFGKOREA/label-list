@@ -23,12 +23,19 @@
  *   APP_KEY가 없으면 예전처럼 열려 있음 (교체 → 기기마다 키 넣기 → APP_KEY 넣기 순서로 끊김 없이 잠금).
  *   키 없이 되는 것: GET ?api=1&status=1 → 전송 상태만 (misPush·salesPush·misAgent의 시각·상태, 품목·수량 없음). 키가 맞으면(&k=) 결과 글도
  *   GET ?api=1&keys=a,b → 그 키들만 (12/5, 가게 키 필요)
+ *
+ * 12/11 속도 (BUILD 2026-12-11a · KM "발주 전송속도 엄청나게"): 시트를 여는 요청은 1.4초쯤 더 걸림(잼: ver 0.8초 · status 2.2초) → 전송 상태는 캐시(거울)로 답함
+ *   GET  ?api=1&status=1&wait=8&sig=…  → 상태가 sig와 같으면 바뀔 때까지(최대 wait초) 기다렸다 답함. 응답에 sig
+ *   POST {action:"claim", key:"misPush", id, by} → 기다리는 전송을 한 번에 맡음(다른 탭·PC와 겹치지 않게). 응답 won
+ *   POST {action:"merge", …, if:{id, by}} → 지금 값이 조건과 같을 때만 합침 (아니면 skipped)
+ *   POST {action:"merge", …, also:[{action:"merge"|"set", key, patch|value, after?}]} → 같은 잠금 안에서 같이 씀 (4개까지 · 먼저, after: 1 이면 뒤에 · 조건이 안 맞으면 모두 안 씀)
+ *   POST {action:"prog", key:"misPush", id, prog} → 단계 글은 캐시에만 (시트·잠금 없이)
  *   틀린 키는 1초 늦게 답해 마구 넣어 보기를 늦춤. 오류 글에 내부 정보는 안 담음.
  */
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-10q"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-11b"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -70,7 +77,8 @@ function readAllJson_() {
     const got = c.getAll(names), parts = names.map((k) => got[k]);
     if (parts.every((x) => x != null)) return parts.join("");
   }
-  const json = JSON.stringify(readAll_());
+  const all = readAll_(); SIG_KEYS_.forEach((k) => { delete all[k]; }); // 12/11: 전송 상태 키는 여기서 빼고 응답 때 거울에서 얹음 (쓰는 중인 새 상태가 전체 읽기에서 옛 값으로 보이지 않게)
+  const json = JSON.stringify(all);
   try {
     const put = {}; let i = 0;
     for (let at = 0; at < json.length; at += 30000, i++) put["all_" + v + "_" + i] = json.slice(at, at + 30000);
@@ -126,6 +134,13 @@ function readKeys_(keys) {
 //  예전(옛 행 삭제 → 새 행 추가)에는 그 틈에 다음 덧붙이기가 시트를 읽으면 "키 없음 → 빈 목록"에서 시작해
 //  재고 기록(onhand)이 통째로 줄었음(10/31·11/4·11/6). 중간에 멈춰 옛 행·새 행이 같이 남아도 읽을 때 아래쪽(새) 묶음을 씀
 function write_(key, value) {
+  // 12/11 거울: 신호 키는 캐시부터 고치고(다른 기기가 바로 봄) 시트에 씀 · 읽기용 키는 지우고 → 쓰고 → 넣음. 시트 쓰기가 실패하면 거울을 지움(시트 값으로 돌아감)
+  const kind = mirKind_(key);
+  if (kind === 1) mirPut_(key, value); else if (kind === 2) mirDrop_(key, true);
+  try { writeSheet_(key, value); } catch (err) { if (kind) mirDrop_(key); throw err; }
+  if (kind === 2) { try { mirPut_(key, value); } catch (err) { /* 앞에서 지웠으니 거울에 없을 뿐 */ } }
+}
+function writeSheet_(key, value) {
   const sh = sheet_();
   const last = Math.max(1, sh.getLastRow());
   const old = [];
@@ -136,6 +151,8 @@ function write_(key, value) {
     const rows = [];
     // 조각 첫 글자가 = + - @ ' 숫자·공백이면 시트가 수식·숫자로 바꿀 수 있어 경계를 한 글자씩 앞으로 당김 (11/12)
     for (let i = 0, p = 0; i < json.length || p === 0; p++) { let e = Math.min(json.length, i + CHUNK); while (e < json.length && e > i + 1 && /[=+\-@'\s\d]/.test(json[e])) e--; rows.push([key, p, json.slice(i, e), now]); i = e; if (!json.length) break; }
+    // 12/11 속도: 한 줄짜리 값이 한 줄짜리로 바뀌면 그 줄만 고침 (맨 아래에 새 줄을 쓰고 옛 줄을 지우는 것보다 빠름 · 한 줄 쓰기는 한 번에 끝나 틈이 없음)
+    if (old.length === 1 && rows.length === 1) { sh.getRange(old[0], 2, 1, 3).setValues([[0, rows[0][2], now]]); return; }
     if (sh.getMaxRows() < last + rows.length) sh.insertRowsAfter(sh.getMaxRows(), last + rows.length - sh.getMaxRows() + 50); // 여유 50행
     sh.getRange(last + 1, 1, rows.length, 4).setValues(rows);
   }
@@ -199,10 +216,17 @@ function restore_(date) {
 // 저장할 때마다 바뀌는 버전 (시트를 읽지 않고 바로 답할 수 있게 스크립트 속성에)
 function ver_() { return PropertiesService.getScriptProperties().getProperty("VER") || "0"; }
 // 같은 ms에 두 번 저장돼도 버전은 꼭 바뀌게 (전체 읽기 캐시가 버전별이라)
-function bump_() { const p = PropertiesService.getScriptProperties(), v = String(Math.max(Date.now(), (Number(p.getProperty("VER")) || 0) + 1)); p.setProperty("VER", v); return v; }
+//  12/11: 거울을 아는 판은 MIRV에도 같은 값을 적음 → VER과 MIRV가 다르면 '거울을 모르는 옛 판이 그새 썼다'는 뜻 (mirName_이 보고 거울을 모두 버림)
+//   (거울 키를 안 건드린 쓰기가 그 흔적을 지우지 않게, 올리기 전에 여기서도 보고 다르면 세대를 바꿈)
+function bump_() {
+  const p = PropertiesService.getScriptProperties(), a = p.getProperties() || {}, v = String(Math.max(Date.now(), (Number(a.VER) || 0) + 1)), set = { VER: v, MIRV: v };
+  if (a.VER && a.VER !== a.MIRV) { set.MIR = String(Date.now()); mirGen_ = undefined; }
+  p.setProperties(set); return v;
+}
 
 // ---------- 가게 키 ----------
-function appKey_() { return PropertiesService.getScriptProperties().getProperty("APP_KEY") || ""; }
+let appKeyMemo_; // 요청 하나 안에서는 한 번만 읽음 (doGet·doPost 처음에 비움)
+function appKey_() { if (appKeyMemo_ === undefined) appKeyMemo_ = PropertiesService.getScriptProperties().getProperty("APP_KEY") || ""; return appKeyMemo_; }
 function authOk_(k) { const key = appKey_(); return !key || String(k || "") === key; }
 function denied_() { Utilities.sleep(1000); return json_({ ok: false, auth: true, error: "가게 키가 필요해요" }); }
 // 키 없이 보여 주는 전송 상태: 시각·상태·날짜만 (내용 없음). 시트 전체를 읽지 않고 상태 키 3개만 읽어 답이 빠름
@@ -210,13 +234,99 @@ function status_(full) {
   // 1.17.0 (시즌2 13번): gwDiag = 매장 PC가 스스로 남긴 진단 한 줄(원인 코드·복구 안내). 숫자·사람 이름은 없다
   // 12/5 KM "발주전송·데이터 불러오기 속도": misWarm = 폰에서 오늘 발주를 넣기 시작한 시각(PC가 MIS 주문등록을 미리 엶, 시각만).
   //  full(가게 키가 맞거나 잠금 없음)이면 결과 글·진행 글도 줌 → 폰이 결과를 보려고 시트 전체(2.3MB)를 받지 않아도 됨. 키 없이는 예전처럼 시각·상태만
-  const all = readKeys_(["misPush", "salesPush", "misAgent", "gwDiag", "misWarm"]), pick = (o, ks) => { const out = {}; if (o) ks.forEach((k) => { if (o[k] != null) out[k] = o[k]; }); return out; };
+  const all = readMirrored_(SIG_KEYS_, 250), pick = (o, ks) => { const out = {}; if (o) ks.forEach((k) => { if (o[k] != null) out[k] = o[k]; }); return out; };
   const mpK = ["date", "id", "at", "status", "startAt", "doneAt", "by"], spK = ["id", "at", "status", "startAt", "doneAt"];
   if (full) { mpK.push("text", "prog", "progAt", "saved", "total", "adopt", "n", "tm"); spK.push("kind", "from", "to", "src", "text", "prog", "progAt", "parts", "days", "more", "chkBad", "tm"); }
   const agK = ["at", "mode", "grid", "ver"].concat(full ? ["auto", "job", "step", "stepAt", "stage", "diag", "diagMsg"] : []); // 확장이 적는 지금 단계 (GW 로그인·MIS 여는 중)
-  return { misPush: pick(all.misPush, mpK), salesPush: pick(all.salesPush, spK), misAgent: pick(all.misAgent, agK), gwDiag: pick(all.gwDiag, ["at", "code", "diagMsg", "fixedBy", "ver"]), misWarm: pick(all.misWarm, ["at", "day"]), full: full ? 1 : 0 };
+  const mp = pick(all.misPush, mpK);
+  // 12/11: 단계 글(prog)은 캐시에만 있음(action "prog") → 같은 전송(id)이 도는 중이고 더 새 글이면 얹음
+  if (full && mp.id != null && /pending|running|cancel/.test(mp.status || "")) { const pg = progGet_("misPush"); if (pg && pg.id === mp.id && pg.progAt > (mp.progAt || 0)) { mp.prog = pg.prog; mp.progAt = pg.progAt; } }
+  return { misPush: mp, salesPush: pick(all.salesPush, spK), misAgent: pick(all.misAgent, agK), gwDiag: pick(all.gwDiag, ["at", "code", "diagMsg", "fixedBy", "ver"]), misWarm: pick(all.misWarm, ["at", "day"]), full: full ? 1 : 0 };
 }
-const ACTIONS_ = { set: 1, append: 1, merge: 1, restore: 1, kb: 1, pickle: 1 };
+// ---------- 거울 (12/11 속도) ----------
+// 전송 상태 키(신호 키)와 PC가 전송 때 읽는 키(오늘 입력·품목표·지난 대조값)는 값을 캐시에도 둠 → 읽기 요청이 시트를 열지 않고 답함.
+//  규칙: 거울은 쓰기 잠금 안에서만 고침(쓰기 요청, 또는 읽기가 못 찾았을 때 잠금을 잡고 시트에서 읽어 채움) → 시트보다 옛 값이 남지 않음.
+//   신호 키(1) = 캐시 먼저 → 시트 (6시간) · 읽기용 키(2) = 지우고 → 시트 → 넣기 (10분). 되돌리기(restore) 때는 MIR 속성(세대)을 바꿔 모두 버림
+const SIG_KEYS_ = ["misPush", "salesPush", "misAgent", "gwDiag", "misWarm"];
+const SIG_ = { misPush: 1, salesPush: 1, misAgent: 1, gwDiag: 1, misWarm: 1 };
+const KC_RE_ = /^(input\.\d{4}-\d{2}-\d{2}|misKnown|master\.foh|master\.order)$/;
+const MIR_MAX_ = 90000; // 캐시 한 칸 100KB (한글은 글자당 3바이트로 셈)
+function mirFits_(s) { if (s.length > MIR_MAX_) return false; if (s.length * 3 <= MIR_MAX_) return true; const wide = s.match(/[^\x00-\x7f]/g); return s.length + 2 * (wide ? wide.length : 0) <= MIR_MAX_; }
+function mirKind_(key) { return SIG_[key] ? 1 : KC_RE_.test(String(key)) ? 2 : 0; }
+let mirGen_; // 요청 하나 안에서는 한 번만 읽음
+let mirMiss_ = 0; // 거울에 없어 시트를 연 횟수 (기다렸다 답하기가 봄)
+//  세대(MIR)를 읽을 때 VER ≠ MIRV면(배포를 예전 판으로 되돌렸다 다시 올린 경우: 옛 판은 시트만 고치고 거울은 모름) 세대를 바꿔 거울을 모두 버림
+function mirGenRead_() {
+  const p = PropertiesService.getScriptProperties(); let a = {};
+  try { a = p.getProperties() || {}; } catch (err) { return "x" + Date.now(); } /* 못 읽으면 이번 요청은 거울을 안 믿음 (빈 세대) */
+  if (a.VER && a.VER !== a.MIRV) { const g = String(Date.now()); try { p.setProperties({ MIR: g, MIRV: a.VER }); } catch (err) { /* 다음 요청이 다시 봄 */ } return g; }
+  return a.MIR || "0";
+}
+function mirRotate_() { PropertiesService.getScriptProperties().setProperty("MIR", String(Date.now())); mirGen_ = undefined; }
+function mirName_(key) { if (mirGen_ === undefined) mirGen_ = mirGenRead_(); return "mk1_" + mirGen_ + "_" + key; }
+function mirPut_(key, value) {
+  const c = CacheService.getScriptCache(), name = mirName_(key);
+  try { const s = JSON.stringify(value === undefined ? null : value); if (mirFits_(s)) { c.put(name, s, mirKind_(key) === 1 ? 21600 : 600); return; } } catch (err) { /* 아래에서 지움 */ }
+  c.remove(name); // 못 넣었으면 지움 (이것도 실패하면 오류 → 쓰기를 그만둠: 옛 값이 거울에 남으면 안 됨)
+}
+function mirDrop_(key, must) { try { CacheService.getScriptCache().remove(mirName_(key)); } catch (err) { if (must) throw err; } }
+// 거울에 있는 것만: { key: { v: 값(없는 키면 null) } }
+function mirGet_(keys) {
+  const out = {}; let got = {};
+  try { got = CacheService.getScriptCache().getAll(keys.map(mirName_)) || {}; } catch (err) { return out; }
+  keys.forEach((k) => { const s = got[mirName_(k)]; if (s == null) return; try { out[k] = { v: JSON.parse(s) }; } catch (err) { /* 깨진 칸은 없는 셈 */ } });
+  return out;
+}
+// 읽기: 거울에 있으면 그 값, 없는 키만 시트에서. 잠금을 잡을 수 있으면(waitMs까지) 잡고 읽어 거울도 채움. inLock = 이미 잠금 안(쓰기 요청)
+function readMirrored_(keys, waitMs, inLock) {
+  const mk = keys.filter((k) => mirKind_(k)), hit = mk.length ? mirGet_(mk) : {}, out = {}, miss = [];
+  keys.forEach((k) => { if (hit[k]) { if (hit[k].v !== null) out[k] = hit[k].v; } else miss.push(k); });
+  if (!miss.length) { broken_ = {}; return out; }
+  mirMiss_++;
+  const fill = miss.some((k) => mirKind_(k)); let lock = null, held = !!inLock;
+  if (fill && !held) { try { lock = LockService.getScriptLock(); held = lock.tryLock(waitMs || 250); } catch (err) { held = false; } }
+  try {
+    const got = readKeys_(miss);
+    miss.forEach((k) => { if (k in got) out[k] = got[k]; if (held && mirKind_(k) && !broken_[k]) { try { mirPut_(k, k in got ? got[k] : null); } catch (err) { /* 못 채워도 읽기는 됨 */ } } });
+  } finally { if (lock && held) { try { lock.releaseLock(); } catch (err) { /* */ } } }
+  return out;
+}
+function progGet_(key) { try { const s = CacheService.getScriptCache().get("pg1_" + key); return s ? JSON.parse(s) : null; } catch (err) { return null; } }
+// 단계 글: 캐시에만 (잠금·시트 없음). 폰은 status로 봄
+function prog_(b) {
+  const key = b.key === "salesPush" ? "salesPush" : "misPush", txt = String(b.prog || "").slice(0, 120);
+  if (b.id == null || !txt) return { ok: false, error: "id·prog가 필요해요" };
+  CacheService.getScriptCache().put("pg1_" + key, JSON.stringify({ id: b.id, prog: txt, progAt: Number(b.progAt) || Date.now() }), 900);
+  return { ok: true };
+}
+// 전송 맡기 (잠금 안): 기다리는(pending) 전송이면 running·by로 바꾸고 won. 이미 내가 맡았으면 won, 아니면 지금 값만 돌려줌. id가 없으면 오늘(date) 기다리는 전송
+function claim_(b) {
+  const by = String(b.by || "").slice(0, 24);
+  if (!by) return { ok: false, error: "by가 필요해요" };
+  const cur = readMirrored_(["misPush"], 0, true).misPush;
+  if (broken_.misPush) return { ok: false, error: "전송 상태를 읽지 못했어요" };
+  const same = isObj_(cur) && (b.id == null ? (!b.date || cur.date === b.date) : cur.id === b.id);
+  if (!same || cur.status !== "pending") return { ok: true, won: !!(same && cur.status === "running" && cur.by === by), data: { misPush: cur === undefined ? null : cur }, ver: ver_() };
+  const next = Object.assign({}, cur, { status: "running", startAt: Number(b.startAt) || Date.now(), by: by });
+  write_("misPush", next);
+  try { SpreadsheetApp.flush(); } catch (err) { /* */ }
+  return { ok: true, won: true, data: { misPush: next }, ver: bump_() };
+}
+// 12/11 전송 상태 지키기 (조건 if 없는 쓰기): 같은 전송(id)을 ① 이미 맡았거나 끝났는데 다시 '기다림'으로 돌리는 쓰기(폰이 답을 못 받아 같은 요청을 다시 보냄)
+//  ② 다른 탭이 맡았거나 이미 끝났는데 '내가 맡음'으로 덮는 쓰기(예전 방식 자동 대기: 조금 전에 읽은 값으로 통째로 씀) 는 안 씀 → 같은 전송이 MIS에 두 번 들어가지 않게. 새 전송(id가 다름)은 그대로 씀
+function pushKeep_(cur, next) {
+  if (!isObj_(cur) || !isObj_(next) || next.id == null || cur.id !== next.id) return false;
+  if (next.status === "pending") return /^(running|done|error|cancel)$/.test(String(cur.status || ""));
+  if (next.status === "running") return !(cur.status === "pending" || (cur.status === "running" && (!cur.by || cur.by === next.by)));
+  return false;
+}
+function alsoOk_(a) { return isObj_(a) && (a.action === "set" || a.action === "merge") && KEY_RE_.test(String(a.key || "")) && !PRIVATE_[a.key] && a.key !== "orderKBInfo" && String(a.key).indexOf("kb.") !== 0; }
+function ifOk_(cur, cond) { return isObj_(cond) && Object.keys(cond).every((k) => isObj_(cur) && cur[k] === cond[k]); }
+// 상태 글자표: 기다렸다 답하기(wait)에서 바뀌었는지 보는 값
+function sig_(st) { const s = JSON.stringify(st); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + "." + s.length.toString(36); }
+// JSON 객체 글자 둘을 하나로 (전체 읽기 + 신호 키)
+function joinObj_(a, b) { return a === "{}" ? b : b === "{}" ? a : a.slice(0, -1) + "," + b.slice(1); }
+const ACTIONS_ = { set: 1, append: 1, merge: 1, restore: 1, kb: 1, pickle: 1, claim: 1 };
 // 12/10 비공개 키: 주소가 공개라 읽기(?api=1·keys=)로 내보내지 않음. orderKB(매뉴얼 지식)는 쓰기도 action "kb"(지식 열쇠)로만. kb.*(쿠리 학습 자료)는 keys=로도 안 나감
 const PRIVATE_ = { orderKB: 1 };
 const privKey_ = (k) => !!PRIVATE_[k] || String(k).indexOf("kb.") === 0;
@@ -227,18 +337,31 @@ function json_(obj) {
 }
 
 function doGet(e) {
+  appKeyMemo_ = undefined; mirGen_ = undefined;
   if (!e || !e.parameter || !e.parameter.api) return json_({ ok: true, data: {}, locked: !!appKey_() });
   try {
-    if (e.parameter.status) return json_({ ok: true, status: status_(authOk_(e.parameter.k)), ver: ver_(), locked: !!appKey_(), build: BUILD });
+    if (e.parameter.status) {
+      // 12/11 기다렸다 답하기: 보낸 sig와 상태가 같으면 바뀔 때까지 0.25초마다 거울만 다시 봄 (최대 wait초, 25초까지). 폰은 결과를, PC는 요청·취소를 바로 앎
+      const full = authOk_(e.parameter.k), since = String(e.parameter.sig || ""), wait = full ? Math.min(25, Math.max(0, Number(e.parameter.wait) || 0)) : 0; /* 가게 키가 안 맞으면 안 기다림 (공개 주소라 실행 자리를 오래 잡지 않게) */
+      let st = status_(full), sig = sig_(st);
+      //  거울에 못 담는 값(9만 자 넘음)이 있으면 볼 때마다 시트를 열게 됨 → 기다리는 중 두 번째로 시트를 열면 그만 기다리고 답함 (시트를 1초에 네 번씩 읽지 않게)
+      if (wait && since && since === sig) { const end = Date.now() + wait * 1000; let miss = 0; while (Date.now() < end) { Utilities.sleep(250); const m0 = mirMiss_; st = status_(full); sig = sig_(st); if (sig !== since || (mirMiss_ !== m0 && ++miss >= 2)) break; } }
+      return json_({ ok: true, status: st, sig: sig, ver: ver_(), locked: !!appKey_(), build: BUILD });
+    }
     if (e.parameter.ver) return json_({ ok: true, ver: ver_() });
     if (!authOk_(e.parameter.k)) return denied_();
     // 12/5: ?keys=a,b,c → 그 키들만 (시트 전체 2.3MB 대신). part: 1 = 일부만 줌 (옛 서버는 keys를 몰라 전체를 줌 → 받는 쪽은 둘 다 그대로 씀)
     if (e.parameter.keys) {
       const ks = [...new Set(String(e.parameter.keys).split(",").map((x) => x.trim()).filter((x) => KEY_RE_.test(x) && !privKey_(x)))].slice(0, 60), v = ver_();
-      return json_({ ok: true, data: readKeys_(ks), ver: v, part: 1 });
+      // 12/11: 거울에 있으면 시트를 안 엶. misPush가 맨 앞이면 그것부터 읽고 나머지를 그 뒤에 읽음 → PC는 응답의 misPush가 자기 전송이면 나머지가 '요청 뒤에 읽은 자료'임을 앎
+      const head = ks[0] === "misPush" ? readMirrored_(["misPush"], 250) : null;
+      const rest = readMirrored_(head ? ks.slice(1) : ks, 1500);
+      // warm=1: 거울만 채우고 자료는 안 줌 (폰이 [GW 전송]을 누를 때 PC가 곧 읽을 칸을 미리 올려 둠 → PC는 시트를 안 엶)
+      if (e.parameter.warm) return json_({ ok: true, warm: Object.keys(rest).length, ver: v });
+      return json_({ ok: true, data: Object.assign({}, head || {}, rest), ver: v, part: 1 });
     }
     if (e.parameter.backups) return json_({ ok: true, data: { backups: backupList_() } });
-    const v = ver_(), body = readAllJson_();
+    const v = ver_(), body = joinObj_(readAllJson_(), JSON.stringify(readMirrored_(SIG_KEYS_, 250)));
     return ContentService.createTextOutput('{"ok":true,"data":' + body + ',"ver":' + JSON.stringify(v) + "}").setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     console.error(err);
@@ -248,7 +371,9 @@ function doGet(e) {
 
 function doPost(e) {
   { // 12/5 스스로 배포: 잠금(쓰기 줄) 밖에서 — 배포하는 몇 초 동안 저장을 막지 않게
+    appKeyMemo_ = undefined; mirGen_ = undefined;
     let b0 = {}; try { b0 = JSON.parse(e.postData.contents); } catch (err) {}
+    if (b0.action === "prog") return authOk_(b0.k) ? json_(prog_(b0)) : denied_(); // 12/11 단계 글: 캐시에만 → 잠금(쓰기 줄)을 안 탐
     if (b0.action === "self_update") return authOk_(b0.k) ? json_(selfUpdate_()) : denied_();
     if (b0.action === "chat") return authOk_(b0.k) ? json_(chat_(b0)) : denied_(); // 12/10 클로드 채팅: API 기다리는 동안 저장을 막지 않게 잠금 밖에서
   }
@@ -264,10 +389,12 @@ function doPost(e) {
     if (body.action !== "restore" && !KEY_RE_.test(String(body.key || ""))) return json_({ ok: false, error: "키 이름이 이상해요" });
     if (PRIVATE_[body.key] || body.key === "orderKBInfo") return json_({ ok: false, error: "매뉴얼 지식은 설정 › 쿠리 지식에서 올려 주세요" });
     if (JSON.stringify(body.value === undefined ? (body.patch || body.item || null) : body.value).length > 1500000) return json_({ ok: false, error: "값이 너무 커요" });
+    if (body.action === "claim") return json_(body.key === "misPush" ? claim_(body) : { ok: false, error: "맡을 수 없는 키" });
     try { backupDaily_(); } catch (err) { /* 백업 실패해도 저장은 계속 */ }
     // 저장 뒤에는 바꾼 키만 돌려줌 (예전엔 시트 전체 ~370KB를 돌려줘서 저장마다 느렸음). 되돌리기만 전체
     let out;
     if (body.action === "set") {
+      if (body.key === "misPush" && isObj_(body.value)) { const c0 = readMirrored_(["misPush"], 0, true).misPush; if (!broken_.misPush && pushKeep_(c0, body.value)) return json_({ ok: true, kept: true, data: { misPush: c0 }, ver: ver_() }); }
       write_(body.key, body.value);
       out = { [body.key]: body.value === undefined ? null : body.value };
     } else if (body.action === "append") {
@@ -278,13 +405,33 @@ function doPost(e) {
       write_(body.key, list);
       out = { [body.key]: list };
     } else if (body.action === "merge") {
-      const curM = readKeys_([body.key])[body.key];
+      const curM = (SIG_[body.key] ? readMirrored_([body.key], 0, true) : readKeys_([body.key]))[body.key]; // 12/11: 신호 키는 거울에서 (시트를 한 번 덜 읽음)
       if (broken_[body.key]) return json_({ ok: false, error: "기록을 읽지 못해 합치지 않았어요" }); // 11/12: 깨진 값 위에 바뀐 칸만 덮어쓰지 않게
+      if (body.if && !ifOk_(curM, body.if)) return json_({ ok: true, skipped: true, data: { [body.key]: curM === undefined ? null : curM }, ver: ver_() }); // 12/11: 조건이 안 맞으면 안 씀 (그새 새 전송이 들어왔으면 옛 결과를 얹지 않게)
+      if (!body.if && body.key === "misPush" && isObj_(body.patch) && "status" in body.patch && pushKeep_(curM, merge_(curM, body.patch))) return json_({ ok: true, kept: true, data: { misPush: curM }, ver: ver_() });
+      // 12/11 같이 쓰기(also): 같은 잠금 안에서 먼저 씀 → PC가 결과를 한 번에 적음(오늘 입력에 MIS 값 얹기 → misKnown → misPush 결과). 하나가 실패해도 결과는 씀
+      const also = Array.isArray(body.also) ? body.also.slice(0, 4) : [], alsoFail = [];
+      if (also.some((a) => !alsoOk_(a)) || JSON.stringify(also).length > 1500000) return json_({ ok: false, error: "같이 쓸 것이 이상해요" });
+      const alsoDo = (a) => {
+        try {
+          if (a.action === "set") { write_(a.key, a.value); return; }
+          const c = (SIG_[a.key] ? readMirrored_([a.key], 0, true) : readKeys_([a.key]))[a.key];
+          if (broken_[a.key]) throw new Error("깨진 값");
+          write_(a.key, merge_(c, a.patch || {}));
+        } catch (err) { console.error("같이 쓰기 실패", a.key, err); alsoFail.push(a.key); }
+      };
+      const first = also.filter((a) => !a.after);
+      first.forEach(alsoDo); // 먼저 쓸 것 (예: MIS를 따라온 발주칸 — 폰이 결과를 보고 다시 읽을 때 들어 있게)
+      // 신호 키의 결과는 시트보다 거울에 먼저 보임 → 그 전에 먼저 쓴 것을 반영하고 버전을 한 번 올려 둠 (결과를 보자마자 전체를 읽는 폰이 옛 버전의 캐시(먼저 쓴 것이 없는 자료)를 받지 않게). 끝에서 한 번 더 올림
+      if (first.length && SIG_[body.key]) { try { SpreadsheetApp.flush(); } catch (err) { /* */ } bump_(); }
       const merged = merge_(curM, body.patch || {});
       write_(body.key, merged);
+      also.filter((a) => a.after).forEach(alsoDo); // after: 1 = 결과 뒤에 (예: 지난 대조값 — 다음 전송 때만 씀)
       out = { [body.key]: merged };
+      if (alsoFail.length) { try { SpreadsheetApp.flush(); } catch (err) { /* */ } return json_({ ok: true, data: out, alsoFail: alsoFail, ver: bump_() }); }
     } else if (body.action === "restore") {
-      restore_(String(body.date || ""));
+      mirRotate_(); // 거울을 모두 버림 (시트가 통째로 바뀜) — 되돌리기가 중간에 멈춰도 옛 거울이 안 남게 앞에서 한 번, 끝나고 한 번
+      try { restore_(String(body.date || "")); } finally { mirRotate_(); }
       const ver = bump_();
       return json_({ ok: true, data: readAll_(), ver: ver });
     } else {

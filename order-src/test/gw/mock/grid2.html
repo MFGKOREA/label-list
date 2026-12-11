@@ -1,0 +1,42 @@
+<!doctype html><html><head><meta charset="utf-8"><script src="jquery.js"></script></head><body>
+<!-- 가짜 MIS 주문등록 (12/11): grid.html과 달리 조회·저장이 진짜 요청($.ajax)으로 오가고(시간은 top.__ajax = { search, save } ms), 응답이 오면 줄 묶음(rows)을 새것으로 바꿈(EasyUI처럼 — 응답 전에는 옛 줄이 그대로).
+     저장이 끝나면 EasyUI 알림창(.messager-window)이 뜸. top.__gridLog = 조회·저장이 불린 차례 -->
+<div id="custBtn"><input type="button" class="btn_basic" value="온세물류" onclick="fn_Search('46492')"><input type="button" class="btn_basic" value="새싹농산" onclick="fn_Search('49212')"><input type="button" class="btn_basic" value="매장사입" onclick="fn_Search('56469')"></div>
+<table id="dataGrid1"></table>
+<script>
+var search_Length = 0, cur = null, A = top.__ajax || { search: 300, save: 200 }, LOG = (top.__gridLog = top.__gridLog || []);
+$.fn.datagrid = function (cmd, arg) {
+  var st = this.data("dg"); if (!st) { st = { rows: [] }; this.data("dg", st); }
+  switch (cmd) {
+    case "getRows": return st.rows;
+    case "beginEdit": st.ed = arg; return this;
+    case "getEditor": return { target: {}, actions: { setValue: function (t, v) { st.val = v; } } };
+    case "endEdit": st.rows[arg].QT_ORDER = st.val; return this;
+    case "cancelEdit": return this;
+    case "updateRow": Object.assign(st.rows[arg.index], arg.row); return this;
+  }
+};
+function fn_Search(code) {
+  if (!window.event) throw new Error("no event");
+  LOG.push({ f: "search", code: code, at: Date.now(), busy: $.active });
+  $.ajax({ url: "delay?ms=" + A.search + "&t=" + Date.now(), success: function () {
+    cur = code;
+    var saved = top.__saved[code] || {};
+    var rows = top.__master.filter(function (r) { return r.grp === code; }).map(function (r) { return { CD_GROUP: code, CD_ITEM: r.code, QT_ORDER: saved[r.code] || 0 }; });
+    $("#dataGrid1").data("dg", { rows: rows });
+    LOG.push({ f: "loaded", code: code, at: Date.now() });
+  } });
+}
+function fn_Save() {
+  var code = cur, rows = $("#dataGrid1").datagrid("getRows").map(function (r) { return { c: r.CD_ITEM, q: +r.QT_ORDER }; });
+  LOG.push({ f: "save", code: code, at: Date.now(), busy: $.active });
+  top.__saveCalls = (top.__saveCalls || 0) + 1;
+  $.ajax({ url: "delay?ms=" + A.save + "&t=" + Date.now(), success: function () {
+    var s = top.__saved[code] = top.__saved[code] || {};
+    rows.forEach(function (r) { if (r.q) s[r.c] = r.q; else delete s[r.c]; });
+    LOG.push({ f: "saved", code: code, at: Date.now() });
+    var w = $('<div class="messager-window"><div class="messager-body">저장되었습니다.</div><div class="messager-button"><a class="l-btn" href="#">확인</a></div></div>').appendTo(document.body);
+    w.find(".l-btn").on("click", function (e) { e.preventDefault(); w.remove(); });
+  } });
+}
+</script></body></html>

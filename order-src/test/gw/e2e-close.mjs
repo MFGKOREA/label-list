@@ -24,7 +24,7 @@ const stray = [];
 await ctx.route("**/*", (r) => { stray.push(r.request().url().slice(0, 80)); r.abort(); });
 await ctx.route("https://script.google.com/**", async (r) => {
   const q = r.request();
-  const body = q.method() === "GET" ? gas.get(Object.fromEntries(new URL(q.url()).searchParams)) : gas.post(JSON.parse(q.postData()));
+  const body = q.method() === "GET" ? await gas.getAsync(Object.fromEntries(new URL(q.url()).searchParams)) : gas.post(JSON.parse(q.postData()));
   r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 });
 // 가짜 화면에 날짜 줄을 끼워 넣음: 오늘 Gross 5,550,000 · 오늘 Set(고객 77 · 세트 3) · D Gross 7,654,321 · D Set(고객 300 · 세트 9)

@@ -3237,10 +3237,14 @@
       el.querySelector("#misGo").addEventListener("click", async () => {
         const now = misItems();
         if (!now.length || !(await unlock())) return;
+        /* 12/11: 확인 창을 보는 동안 PC가 곧 읽을 칸(오늘 발주·품목표·지난 대조값)을 서버 거울에 올려 둠 (읽기만 · 자료는 안 받음 · 옛 서버면 그냥 읽기) */
+        if (API) fetch(withKey(API + "?api=1&warm=1&keys=" + encodeURIComponent(["input." + TODAY, "master.foh", "master.order", "misKnown"].join(",")) + "&t=" + Date.now())).catch(() => {});
         if (!(await misGapConfirm(now))) return;
         if (!(await misConfirm(now))) return;
         lbPress.mis = Date.now(); renderMis(); // 누른 즉시 막대·버튼 잠금 (시트에 적히기까지 1~2초)
-        { const ik = "input." + TODAY; for (let i = 0; i < 25 && (inflight[ik] || pend.set[ik]); i++) await new Promise((r) => setTimeout(r, 200)); } // 12/5: PC가 전송을 받자마자 발주 칸을 읽음 → 마지막 수량 저장이 시트에 닿은 뒤에 적음 (최대 5초)
+        { const ik = "input." + TODAY; for (let i = 0; i < 40 && (inflight[ik] || pend.set[ik]); i++) await new Promise((r) => setTimeout(r, 200)); // 12/5: PC가 전송을 받자마자 발주 칸을 읽음 → 마지막 수량 저장이 시트에 닿은 뒤에 적음
+          /* 12/11: 8초가 지나도 수량 저장이 안 끝났으면(신호 약함) 전송을 적지 않음 — 예전엔 5초 뒤 그냥 적어서, PC가 옛 수량을 읽어 MIS에 넣을 수 있었음(개수는 같아 '저장 완료'로 보임) */
+          if (inflight[ik] || pend.set[ik]) { lbPress.mis = 0; renderMis(); toast("발주 수량을 아직 저장하는 중이에요 · 신호를 확인하고 다시 눌러 주세요"); return; } }
         setKey("misPush", { date: TODAY, id: Date.now(), at: Date.now(), status: "pending", n: now.length });
         misFastUntil = Date.now() + 8 * 60e3; // 11/17: 단계 글을 끝까지 보이게 (결과가 나오면 바로 멈춤)
         toast(agOn ? "GW 전송했어요 · 1분 안에 결과가 떠요" : "보냈어요 · PC에서 자동 대기를 켜면 바로 넣어요");
@@ -6574,8 +6578,14 @@
   // GW 전송·Gross 불러오기를 누른 뒤 3분 동안은 1초마다(앞 확인이 끝나면 바로) 전송 상태만 가볍게 확인 → 바뀌었을 때만 전체를 받음. 결과가 나오면 바로 멈춤
   //  옛 Apps Script(status 모름)면 3초마다 전체
   //  12/5 서버(BUILD 2026-12-05)는 status에 결과 글·단계 글·PC 단계까지 줌(full) → 시트 전체(2.3MB)를 받지 않고 바로 그림. 끝났을 때만 전체를 한 번(MIS 값 옮김·매출이 계산에 들어가게)
-  let fastSig = "", noStatus = false, fullSt = false;
+  //  12/11 KM "발주 전송속도 엄청나게": 서버(BUILD 2026-12-11)는 상태가 바뀔 때까지 기다렸다 답함(wait·sig) → 1초마다 묻지 않고 한 번 걸어 두면 PC가 적는 즉시 옴. 옛 서버면 예전처럼 1초마다
+  let fastSig = "", noStatus = false, fullSt = false, lpSig = "";
   const fin = (x) => !!x && /done|error/.test(x.status || "");
+  async function statusGet() {
+    const ac = typeof AbortController === "function" ? new AbortController() : null, t = ac ? setTimeout(() => ac.abort(), lpSig ? 32000 : 15000) : 0; /* 답이 영영 안 오면 끊음 (이 확인이 끝나야 다음 확인·전체 받기가 돎) */
+    try { return await (await fetch(withKey(API + "?api=1&status=1" + (lpSig ? "&wait=20&sig=" + encodeURIComponent(lpSig) : "") + "&t=" + Date.now()), ac ? { signal: ac.signal } : {})).json(); }
+    finally { clearTimeout(t); }
+  }
   setInterval(async () => {
     if (Date.now() > misFastUntil || document.hidden || polling || !API) return;
     if (noStatus && Date.now() - lastFull < 3000) return;
@@ -6583,7 +6593,8 @@
     try {
       let need = true;
       if (!noStatus) try {
-        const j = await (await fetch(withKey(API + "?api=1&status=1&t=" + Date.now()))).json();
+        const j = await statusGet();
+        lpSig = j && j.status && j.status.full && j.sig && String(j.build || "") >= "2026-12-11" ? String(j.sig) : "";
         if (j && j.status && j.status.full) {
           const st = j.status, mp = st.misPush || {}, sp = st.salesPush || {}, sig = JSON.stringify([mp, sp, st.misAgent]);
           need = false;
@@ -6599,7 +6610,7 @@
             need = (fin(mp) && !(fin(was[0]) && was[0].doneAt === mp.doneAt)) || (fin(sp) && !(fin(was[1]) && was[1].doneAt === sp.doneAt)); // 방금 끝남 → 전체를 한 번
           }
         } else if (j && j.status) { const mp = j.status.misPush || {}, sig = JSON.stringify([mp, j.status.salesPush, /pending|running|cancel/.test(mp.status || "") ? j.ver : 0]); need = sig !== fastSig; fastSig = sig; } else noStatus = true; /* 11/17: GW 전송 중엔 시트 버전(ver)도 봄 → PC가 적는 단계 글(misPush.prog)이 2초 안에 보이게 */
-      } catch {}
+      } catch { lpSig = ""; }
       if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(true); }
       const busy = (x) => x && /pending|running|cancel/.test(x.status);
       if (!busy(db.misPush) && !busy(db.salesPush)) misFastUntil = 0;
