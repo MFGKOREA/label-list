@@ -3101,7 +3101,7 @@
     b.setAttribute("aria-valuetext", text || "");
     if (b.__live !== st || b.__txt !== (text || "")) { // 글이 그대로면 손대지 않음 (막대가 끊겨 보이지 않게)
       b.__live = st; b.__txt = text || "";
-      b.innerHTML = `<span class="lb-trk"><span class="lb-fil"></span></span><span class="lb-txt"><i class="lb-sp" aria-hidden="true"></i><b class="lb-pc"></b>${esc(text || "")}</span>`;
+      b.innerHTML = `<span class="lb-trk"><span class="lb-fil"></span></span><span class="lb-txt"><i class="lb-sp" aria-hidden="true"></i><b class="lb-pc"></b><span class="lb-msg">${esc(text || "")}</span></span>`; /* 12/11: 글을 따로 감싸야 칸이 좁을 때 두 줄에서 자름 */
     }
     if (hasPct) { const v = Math.max(0, Math.min(100, Math.round(pct))); b.querySelector(".lb-fil").style.setProperty("--p", v / 100); b.setAttribute("aria-valuemin", 0); b.setAttribute("aria-valuemax", 100); b.querySelector(".lb-pc").textContent = v + "%"; b.setAttribute("aria-valuenow", v); }
     else { const f = b.querySelector(".lb-fil"); if (f) f.style.removeProperty("--p"); const pc = b.querySelector(".lb-pc"); if (pc) pc.textContent = ""; b.removeAttribute("aria-valuenow"); }
@@ -3171,9 +3171,13 @@
       : lbSt === "bad" ? (p && p.status === "error" ? (ms.cancelled ? "전송 취소함 · 눌러서 보기" : "확인 필요 · 눌러서 보기") : "PC 응답 없음 · 다시 보내 주세요") : "";
     // 12/9 KM "발주전송 오류있으면 전송취소 버튼" → "보내는 중만 멈추기": 기다림·넣는 중·응답 없음일 때 [전송 취소]. 이미 저장된 MIS 수량은 그대로
     const canStop = !!p && ((/pending|running/.test(p.status) && (ms.st === "run" || ms.st === "wait" || ms.stale)) || (p.status === "cancel" && ms.stale)); /* 취소가 PC에 안 닿고 시간이 지나면 다시 눌러 끝냄 */
-    const html = `<div class="mis-t"><b>그룹웨어 자동입력</b>${st ? `<span class="mis-s ${cls}${p && p.status === "error" ? " tap" : ""}">${esc(st)}</span>` : ""}</div>` +
+    // 12/11 KM "상단 카드 두개 UI 너무 삐뚤어짐": 옆 Forecast 카드와 같은 뼈대 — 윗줄 [아이콘 | 제목 | 잠금] · 상태 한 줄 · 맨 아래 단추 한 줄.
+    //  잠금(버튼 비밀번호)은 단추 줄에서 윗줄 오른쪽(Forecast의 › 자리)으로 · 보내는 중엔 어차피 못 누르는 [GW 전송] 대신 [전송 취소] 하나만(폭 175px에 단추 셋이 넘쳐 잘렸음)
+    const goOff = busy || lbSt === "run" || lbSt === "wait" || !list.length, stopOnly = canStop && goOff;
+    const html = `<div class="mis-h"><span class="ic gw" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></span><span class="mis-t"><b>GW 자동입력</b></span>${pinBtn()}</div>` +
+      (st ? `<span class="mis-s ${cls}${p && p.status === "error" ? " tap" : ""}">${esc(st)}</span>` : "") +
       (copyCls != null && list.length ? `<button type="button" class="mis-copy${copyCls}" id="misCopy">MIS 목록 복사 · ${list.length}개</button>` : "") +
-      `<span class="mis-act">${pinBtn()}${canStop ? `<button type="button" class="btn ghost" id="misStop">전송 취소</button>` : ""}<button type="button" class="btn" id="misGo"${busy || lbSt === "run" || lbSt === "wait" || !list.length ? " disabled" : ""}>GW 전송 ${list.length}</button></span>`;
+      `<span class="mis-act${canStop && !stopOnly ? " two" : ""}">${canStop ? `<button type="button" class="btn ghost" id="misStop">${stopOnly ? "전송 취소" : "취소"}</button>` : ""}<button type="button" class="btn" id="misGo"${goOff ? " disabled" : ""}${stopOnly ? " hidden" : ""}>${canStop && !stopOnly ? "다시 전송" : `GW 전송 ${list.length}`}</button></span>`; /* 응답 없음: [취소] [다시 전송] 두 개가 한 줄에 들어가게 짧게 */
     if (el.__html !== html) { // 그대로면 다시 안 그림 (로딩바가 매초 끊겨 보이지 않게, 누르던 버튼이 바뀌지 않게)
       el.__html = html; el.innerHTML = html;
       bindPin(el);
@@ -4836,7 +4840,9 @@
   let locSel = null;
   // 정렬 (11/12 KM): sheet = 발주품목순(발주 시트 순서 그대로) · need = 발주필요순(발주 필요한 것 위로, 예전 그대로). 이 기기에만 기억
   let sortSel = "need"; try { sortSel = localStorage.getItem("order-sort") || "need"; } catch {}
-  if (!["need", "sheet"].includes(sortSel)) sortSel = "need"; // 11/12 KM: 금액순·가나다순은 뺌
+  if (!["need", "sheet", "order"].includes(sortSel)) sortSel = "need"; // 11/12 KM: 금액순·가나다순은 뺌
+  // 12/11 KM "정렬 발주품목순, 발주필요순, 주문현황 3개 카드": order = 주문현황 — 오늘 발주가 들어간 품목만(앱 발주 칸에 수량이 있거나, PC가 읽은 오늘 MIS 주문현황에 있는 것), 순서는 발주품목순과 같게
+  const orderedNow = (it, inp) => num(((inp || {})[it.key] || {}).o) > 0 || !!(misRowsOf(it.key, TODAY) || []).length;
   function renderDepts(M) {
     const opts = [["food", "식자재"], ["bev", "주류/음료"], ["sup", "소모품"], ["det", "세제"]];
     if (deptSel && !opts.some(([k]) => k === deptSel)) deptSel = null;
@@ -4895,11 +4901,13 @@
     let groups = new Map();
     const offFold = []; // 오늘 발주일이 아닌 업체 품목 (11/20)
     const folded = []; // 7일마다 세는 품목 중 오늘 셀 날이 아닌 것 → 맨 아래에 접어 둠 (검색할 땐 그대로)
+    const ordMode = sortSel === "order" && !locSel && !q; // 주문현황: 오늘 발주 넣은 품목만 (검색·위치를 켜면 그쪽이 먼저)
     M.items.filter((i) => !i.ledgerOnly && !i.hidden && inScope(i)).forEach((it) => {
+      if (ordMode && !orderedNow(it, inp)) return;
       if (!showsToday(it)) { offFold.push(it); return; }
       const hit = q ? (CHO_Q.test(q) ? choOf(it.name).includes(q.replace(/\s+/g, "")) : (it.name + " " + (it.disp || "")).toLowerCase().includes(q) || (!!norm(q) && norm(it.name + (it.disp || "")).includes(norm(q)))) : (!deptSel || catOf(it) === deptSel) && (!cat || it.vendor === cat) && (!locSel || locOf(it) === locSel);
       if (!hit) return;
-      if (!q) { const ws = weeklyState(it, inp[it.key]); if (ws && ws.fold) { folded.push(it); return; } }
+      if (!q && !ordMode) { const ws = weeklyState(it, inp[it.key]); if (ws && ws.fold) { folded.push(it); return; } }
       const v = it.vendor || "업체 미지정";
       if (!groups.has(v)) groups.set(v, []);
       groups.get(v).push(it);
@@ -4909,7 +4917,7 @@
     if (scope === "foh") { const LI = new Map(LOCS_FOH.map(([k], i) => [k, i])), mi = new Map(M.items.map((it, i) => [it, i]));
       groups.forEach((list) => list.sort((a, b) => (LI.get(locOf(a)) ?? 9) - (LI.get(locOf(b)) ?? 9) || roOf(a, mi.get(a)) - roOf(b, mi.get(b)) || mi.get(a) - mi.get(b))); let i = 0; fohOrd = new Map(); groups.forEach((list) => list.forEach((it) => fohOrd.set(it, i++))); }
     // 11/20 KM 승인(어사이드 전달) "발주 탭 발주품목순을 MIS 주문등록 순서에 맞춰": BOH 발주품목순은 업체 순서는 그대로, 업체 안은 MIS처럼 품목명 가나다순("-" 빼고 Intl.Collator ko, MIS 온세물류 176개와 같은 순서). BOH로 옮긴 품목도 섞임. 발주필요순·FOH 탭·발주시트는 그대로
-    if (scope !== "foh" && sortSel === "sheet") { const co = new Intl.Collator("ko"), nk = (it) => String(it.name).replace(/-/g, ""), sp = supCls; groups.forEach((list) => list.sort((a, b) => sp(a) - sp(b) || co.compare(nk(a), nk(b)))); } // 11/20 KM "세제나 소모품은 아래로 빼야지": 업체 안에서 소모품(위치 = 소모품)은 맨 아래, 그 안도 가나다
+    if (scope !== "foh" && (sortSel === "sheet" || ordMode)) { const co = new Intl.Collator("ko"), nk = (it) => String(it.name).replace(/-/g, ""), sp = supCls; groups.forEach((list) => list.sort((a, b) => sp(a) - sp(b) || co.compare(nk(a), nk(b)))); } // 11/20 KM "세제나 소모품은 아래로 빼야지": 업체 안에서 소모품(위치 = 소모품)은 맨 아래, 그 안도 가나다
     // 재고 넣은 품목 중 발주필요 → 부족·여유 → 발주완료 순으로 맨 위 "발주 필요"에 모음
     let top = [];
     // 위치 버튼을 켰을 땐(선반 순서로 세는 중) 끌어올리지 않음 — 재고를 넣은 카드가 위로 튀면 순서가 흐트러짐
@@ -4921,7 +4929,7 @@
     const topRank = new Map(top.map(([k, it]) => [it, k]));
     top = top.map(([, it]) => it);
     /* 12/7 KM "품목 보이는 순서를 드라이 워크인 프리저 소모품으로": 검색·위치 버튼이 없을 때 (발주 필요 위 칸은 그대로) 나머지 카드를 위치 순서로. 같은 위치 안은 지금 순서 그대로, 소모품 안은 소모품 → 세제 */
-    if (!q && !locSel && groups.size) { const LI = new Map(locsNow().map(([k], i) => [k, i])), li = (it) => LI.get(locOf(it)) ?? 99;
+    if (!q && !locSel && !ordMode && groups.size) { const LI = new Map(locsNow().map(([k], i) => [k, i])), li = (it) => LI.get(locOf(it)) ?? 99;
       const flat = []; groups.forEach((list) => list.forEach((it) => flat.push(it)));
       const pos = new Map(flat.map((it, i) => [it, i]));
       flat.sort((a, b) => li(a) - li(b) || (locOf(a) === "sup" ? supCls(a) - supCls(b) : 0) || pos.get(a) - pos.get(b));
@@ -4966,7 +4974,7 @@
       // 업체·위치 머리글은 안 씀 (위 버튼에 이미 있음, 11/6 KM). 버튼을 다 끄면 발주 시트 순서, 위치 버튼을 켜면 그 위치 품목만 선반 순서(보관 위치 · 순서)대로
       const g = document.createElement("div"); g.className = "group";
       const ix = new Map(M.items.map((it, i) => [it.key, i]));
-      const subOn = scope !== "foh" && sortSel === "sheet" && !locSel && !q; let lastC = 0; // 업체 안 소모품·세제 머리글 (발주품목순일 때)
+      const subOn = scope !== "foh" && (sortSel === "sheet" || ordMode) && !locSel && !q; let lastC = 0; // 업체 안 소모품·세제 머리글 (발주품목순일 때)
       (locSel ? [...list].sort((a, b) => roOf(a, ix.get(a.key)) - roOf(b, ix.get(b.key))) : list).forEach((it) => { const c = subOn ? supCls(it) : 0;
         if (c && c !== lastC) g.insertAdjacentHTML("beforeend", `<div class="subhead cls">${SUPN[c]} <small>${list.filter((x) => supCls(x) === c).length}</small></div>`); lastC = c;
         g.appendChild(rowEl(it, win, inp)); });
@@ -4994,18 +5002,18 @@
       det.addEventListener("toggle", () => { weeklyOpen = det.open; if (det.open) fill(); });
       det.appendChild(g); box.appendChild(det);
     }
+    { const e = $("nores").querySelector(".empty"); if (e) e.textContent = ordMode ? "오늘 넣은 발주가 아직 없어요" : "검색 결과가 없습니다"; } /* 12/11 주문현황이 비었을 때 */
     $("nores").hidden = n + folded.length > 0 || !M.items.length; /* 12/6 자료를 아직 못 받았으면 "검색 결과 없음"을 띄우지 않음 */
     { const ld = !M.items.length && !!API && !pulled && !pullTried; box.setAttribute("aria-busy", String(ld)); if (ld) box.innerHTML = '<div class="group loadbox" role="status"><div class="lsk"></div><div class="lsk"></div><div class="lsk"></div><span class="empty">발주 품목 불러오는 중…</span></div>'; } /* 12/6 처음 받는 동안 빈 목록 대신 회색 카드 자리 + 한 줄 */
     if (orderFocus) { const el = document.querySelector(`#v-main .cell[data-key="${CSS.escape(orderFocus.key)}"]`); if (el) { const f = el.querySelectorAll("input")[orderFocus.f]; if (f) { if (orderFocus.y != null) { f.focus({ preventScroll: true }); window.scrollBy(0, f.getBoundingClientRect().top - orderFocus.y); } else f.focus(); } } orderFocus = null; }
     $("cats").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.c === cat));
     renderDepts(M);
     renderLocs(M);
-    $("sorts").hidden = !!locSel;
-    $("sorts").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.s === sortSel));
-    { const on = [deptSel && (CATN[deptSel] || deptSel), cat && shortV(cat), locSel && ((locsNow().find(([k]) => k === locSel) || [])[1] || locSel), !locSel && (sortSel === "sheet" ? "발주품목순" : "발주필요순")].filter(Boolean); const fo = $("fbOn"); if (fo) fo.textContent = on.join(" · "); } /* 접혀 있어도 켜 둔 거름·정렬이 보이게 */
+    { const cr = $("catsRow"); if (cr) cr.hidden = scope !== "foh"; } /* 12/11 KM "분류·업체 안 보이게": BOH는 숨김, FOH는 다른 업체 목록으로 가는 길이라 남김 */
+    /* 12/11 KM "카테고리 카드 항상 보이게": 위치를 켜도 정렬 줄을 숨기지 않음(카드가 위아래로 튀지 않게). 위치를 켠 동안엔 선반 순서라 정렬 단추는 꺼진 모양, 누르면 위치가 꺼지고 그 정렬로 */
+    $("sorts").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(!locSel && b.dataset.s === sortSel)));
   }
-  { const fb = $("fbox"); if (fb) { try { fb.open = localStorage.getItem("order-fopen") === "1"; } catch {} fb.addEventListener("toggle", () => { try { localStorage.setItem("order-fopen", fb.open ? "1" : "0"); } catch {} }); } } /* 12/7 카테고리 접기: 처음엔 접힘, 펼친 상태 기억 */
-  $("sorts").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; sortSel = b.dataset.s; try { localStorage.setItem("order-sort", sortSel); } catch {} renderList(); });
+  $("sorts").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; sortSel = b.dataset.s; locSel = null; try { localStorage.setItem("order-sort", sortSel); } catch {} renderList(); });
 
   $("cats").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; cat = cat === b.dataset.c ? null : b.dataset.c; $("q").value = ""; renderList(); });
   $("q").addEventListener("input", renderList);
