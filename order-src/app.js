@@ -3386,6 +3386,25 @@
     }
     wholeMemo.set(it.key, st); return st;
   };
+  /* 12/11 KM "갯수단위는 소수점 단위로 줄지 말라니까 · 스테이크나 갯수단위 아이템들": 한 접시에 재고 단위째(1개·반 개)로 나가는 품목은 예상 재고도 세는 단위로.
+     가리는 법: 레시피 사용량(판매 비중으로 무게)의 80% 넘게가 한 접시 0.5·1·2…개인 품목(등심·안심·채끝·부채살·우대갈비 1개, 폭립 반 팩).
+     단위는 1개(부채살처럼 가끔 반 개까지 세는 품목도 예상은 1개 단위). 늘 소수로 세는 품목(wholeStep 0)과 매출 따라 조금씩 나가는 품목(닭가슴살 0.1팩·소스류)은 소수 그대로(11/19) */
+  let pieceMemo = null;
+  const pieceStep = (it) => {
+    if (it.box) return 0;
+    const M = model();
+    if (!pieceMemo || pieceMemo.M !== M) {
+      const tot = new Map(), pc = new Map();
+      M.blend.recipeRate.forEach(({ recipe, rate }) => {
+        if (!(rate > 0)) return; let pm; try { pm = M.perMenu(recipe); } catch (e) { return; }
+        pm.acc.forEach((v, k) => { if (!(v > 0)) return; tot.set(k, (tot.get(k) || 0) + v * rate); if (v >= 0.48 && Math.abs(v * 2 - Math.round(v * 2)) < 0.04) pc.set(k, (pc.get(k) || 0) + v * rate); });
+      });
+      pieceMemo = { M, tot, pc };
+    }
+    const t = pieceMemo.tot.get(it.key) || 0;
+    return t > 0 && (pieceMemo.pc.get(it.key) || 0) / t >= 0.8 && wholeStep(it) ? 1 : 0;
+  };
+  const estStepOf = (it) => countStepOf(it) || pieceStep(it); /* 예상 재고 반올림 단위: 묶음째 세는 품목은 묶음, 개수로 나가는 품목은 1개, 나머지 0 = 소수 그대로 */
   // x일 센 값에서 d일 아침(그날 매출 전)까지: 시작 재고+입고(base) · 지금 계산 사용량(use, Gross × 사용률) · 센 뒤 그날 남은 몫(left)
   function estWin(it, x, d, plan, pre, endH) { // endH: d일에 센 시각(시) — 주면 그 시각까지 d일 판매 몫도 뺌(센 값과 같은 시각의 예상, 12/7)
     const r = (db["input." + x] || {})[it.key], k = Math.round((parseISO(d) - parseISO(x)) / 864e5);
@@ -3467,7 +3486,7 @@
     let res = { w: 0, n: 0 };
     if (it.rateB != null && (model().blend.theo.get(it.key) || 0) > 0) {
       /* 12/3: 배울 때 반올림을 실제 예상 재고와 같게(묶음째 세는 품목만 묶음 단위, 나머지는 소수 그대로). 예전엔 통 단위(wholeStep)로 반올림해 배워서, 11/19에 예상 재고를 소수로 바꾼 뒤로 배운 비중과 실제 쓰는 식이 어긋났음 */
-      const st0 = countStepOf(it), rnd = (v) => (st0 ? Math.round(v / st0) * st0 : v), wins = [];
+      const st0 = estStepOf(it), rnd = (v) => (st0 ? Math.round(v / st0) * st0 : v), wins = [];
       const days = Object.keys(db).filter((k) => /^input\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(6) < TODAY && k.slice(6) >= addDays(TODAY, -28)).map((k) => k.slice(6)).sort().reverse();
       for (const d of days) {
         if (wins.length >= 10) break;
@@ -3517,7 +3536,7 @@
       //  뜯은 묶음은 안 세니 센 값은 늘 묶음의 배수 → 가장 가까운 배수가 가장 자주 맞음 (예전 칩은 내림: 평균 오차 1.664 · 반 단위 안 48.1%)
       // 11/19 KM "모든 품목이 반올림으로 움직이는 거 해결, 매출 따라 소수점으로 움직이는 애들은 소수점으로": 1EA·0.5 단위 반올림(wholeStep)은 뺌 → 예상 재고가 날마다 소수로 줄어듦.
       //  묶음째로만 세는 품목(countStepOf: 버터라이스 40·시즐링 25·스파게티니 20 등)은 그 묶음 단위 그대로 (센 값이 늘 묶음의 배수라서)
-      const det = seqRun(e, use, past), v0 = det.end, st0 = countStepOf(it);
+      const det = seqRun(e, use, past), v0 = det.end, st0 = estStepOf(it); /* 12/11: 개수로 나가는 품목(스테이크 등)도 세는 단위로 */
       return { v: st0 ? Math.round(v0 / st0) * st0 : v0, raw: v0, from: x, days: e.k, menuW: used, unk: recvUnknown(it, x, d), balUnmet: det.unmet, use, ident: det.ok };
     }
     return null;
