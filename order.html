@@ -3663,7 +3663,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const weSum = (from, to, act) => { let s = 0; for (let d = from; d < to; d = addDays(d, 1)) if (isWE(d)) s += dayGross(d, act).v; return s; };
   // 품목별 주말 배수 k: 주말 매출 몫에만 곱함 (평일은 그대로). 재고 채점으로 배움(applyScores) · itemCfg.weK로 직접 정할 수도
   //  메뉴 판매로 구한 값은 평일 배수 wdK도 같이 (한 달 합은 그대로 두고 평일·주말로 나눔: 런치 세트 재료는 평일↑ 주말↓)
-  const weMix = (it, win) => { const k = it.weK || 1, kd = it.wdK || 1; if ((k === 1 && kd === 1) || !(win.gross > 0) || win.weGross == null) return 1; const we = Math.min(Math.max(0, win.weGross), win.gross); return ((win.gross - we) * kd + we * k) / win.gross; };
+  const weMix = (it, win) => { const k = it.weK != null && it.weK >= 0 ? it.weK : 1, kd = it.wdK || 1; /* 주말 0 품목(weMenu zero)은 k = 0 */ if ((k === 1 && kd === 1) || !(win.gross > 0) || win.weGross == null) return 1; const we = Math.min(Math.max(0, win.weGross), win.gross); return ((win.gross - we) * kd + we * k) / win.gross; };
   /* 12/7 KM 승인(Gauge 추천): 판매 적은 날 바닥. 사용량의 10%는 그 기간 매출이 아니라 날수 × 최근 28일 하루 평균 Gross에 붙임
      (손님 적은 평일에도 나가는 프랩·폐기 몫. 한 달 합은 거의 같고 평일↑ 주말↓. 시험 11/17~12/5 1,623건 평균 오차 1.525→1.516) */
   const FLOOR_PHI = 0.1; let gBarMemo = null;
@@ -4310,17 +4310,22 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         const x = resolveMenu(r.m, r.c); if (!x || x.skip || !x.recipe) return;
         const e = q.get(x.recipe.name) || { recipe: x.recipe, w: 0, d: 0 }; e[isWE(d) ? "w" : "d"] += num(r.q) * (x.mult || 1) * famKeep(d, r); q.set(x.recipe.name, e);
       }));
-      const uW = new Map(), uD = new Map(), add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+      const uW = new Map(), uD = new Map(), nD = new Map(), add = (m, k, v) => m.set(k, (m.get(k) || 0) + v); /* nD: 품목이 든 메뉴의 평일 판매 수 */
       // 커팅비프(부채살 반쪽)처럼 프랩 부족분을 품목으로 채우는 경우: 그 프랩 사용량을 그 품목 몫으로 (prepCfg.shortOf)
       const shortTo = Object.values(db.prepCfg || {}).filter((c) => c.shortOf && c.item).map((c) => ({ prep: c.shortOf, item: c.item, per: (((db.prepCfg || {})[c.shortOf] || {}).split || {}).portion || 110 }));
       q.forEach(({ recipe, w, d }) => {
         const pm = perMenu(recipe);
-        pm.acc.forEach((v, k) => { add(uW, k, v * w / gW); add(uD, k, v * d / gD); });
+        pm.acc.forEach((v, k) => { add(uW, k, v * w / gW); add(uD, k, v * d / gD); if (v > 0) add(nD, k, d); });
         shortTo.forEach((t) => { const v = (pm.prepAcc.get(t.prep) || 0) / t.per + (pm.prepAcc.get(t.prep + "|ea") || 0); if (v) { add(uW, t.item, v * w / gW); add(uD, t.item, v * d / gD); } });
       });
       const n = W.length, wt = n / (n + 2), sh = gW / (gW + gD); // sh: 주말 매출 몫
+      // 12/11 KM "계란이 왜 86위험이야? 주말에 안쓰자나": 계란 메뉴(에그 김치볶음밥·갈릭키 스테이크 라이스·스테이크 브런치 플레이트)는 가성비라 12/5부터 평일 16시까지만.
+      //  예전엔 주말 사용 0인 품목을 여기서 빼서 재고로 배운 배수(0.9 이상)로 떨어짐 → 주말 매출만큼 쓴다고 보고 토 디너 86.
+      //  주말 0 · 평일 메뉴가 주말에도 같은 비율이면 주말에 3개 이상 팔렸을 품목(우연히 0일 확률 5% 아래)은 주말 배수 0(한 달 합은 평일로)
+      const WE_ZERO_N = 3;
       uW.forEach((w, k) => {
-        const d = uD.get(k) || 0; if (!(w > 0 && d > 0)) return;
+        const d = uD.get(k) || 0; if (!(d > 0)) return;
+        if (!(w > 0)) { if ((nD.get(k) || 0) * gW / gD >= WE_ZERO_N && sh < 1) weMenu.set(k, { we: 0, wd: 1 / (1 - sh), zero: 1 }); return; }
         const r = Math.min(2, Math.max(0.6, 1 + (w / d - 1) * wt)), base = sh * r + (1 - sh); // r = 주말÷평일
         weMenu.set(k, { we: r / base, wd: 1 / base });
       });
@@ -6836,9 +6841,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     //  창 끝까지 한 번(가진 것+모든 입고 vs 전체 사용) + 중간 입고가 들어오는 날 아침마다(가진 것+그 전 입고 vs 그날 아침까지 사용, 오차는 사용 비율만큼) → 가장 높은 것
     //  되돌려 보기(센 날 16일 1,856건): 띄움 하루 2.8→3.6건. 새로 뜬 13건 중 그 뒤 0을 센 것 4(가지·크림치즈), 버터라이스 11/14(실제 일요일 바닥). 예전 44건 중 뒤에 0 센 것 0
     const pOf = (h, u, f) => (r.sd > 0 ? 1 - phi((h - u) / (r.sd * f)) : h < u ? 1 : 0);
+    // 12/11 계란: 날마다 나눌 때도 품목의 주말·평일 배수를 곱함 (주말 0 품목이 매출 큰 토·일에 바닥난다고 나오지 않게)
+    const kDay = (d) => (isWE(d) ? (it.weK != null && it.weK >= 0 ? it.weK : 1) : it.wdK || 1);
+    const gK = (a, b) => { let s = 0; for (let d = a; d < b; d = addDays(d, 1)) s += (d === d0 ? left : 1) * dayGross(d, false).v * kDay(d); return s; }, grossK = gK(d0, until);
     let p = pOf(have, r.use, 1), hB = have, uB = r.use, byD = null; // hB·uB·byD: 가장 위험한 때(그 입고 전)의 가진 양·쓸 양 — 화면 숫자도 그때 것으로 (월 입고를 더한 "55개 · 0.1 부족" 대신 "15개 · 11 부족")
     [...new Set(arrs.map((a) => a.d))].filter((c) => c > d0 && c < until).forEach((c) => {
-      const g = left * dayGross(d0, false).v + sumGross(addDays(d0, 1), c, false).s, f = gross > 0 ? g / gross : 0;
+      const g = gK(d0, c), f = grossK > 0 ? g / grossK : 0;
       const h = availOf(it, v) + arrs.filter((a) => a.d < c).reduce((t, a) => t + a.q, 0);
       if (f > 0) { const pc = pOf(h, r.use * f, f); if (pc > p) { p = pc; hB = h; uB = r.use * f; byD = c; } }
     });
@@ -6847,7 +6855,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (it.useStep > 0) {
       const U = it.useStep, lump = (u) => (u > 1e-9 ? Math.ceil(u / U - 1e-9) * U : 0), pts = [];
       [...new Set(arrs.map((a) => a.d))].filter((c) => c > d0 && c < until).sort().forEach((c) => {
-        const g = left * dayGross(d0, false).v + sumGross(addDays(d0, 1), c, false).s, f = gross > 0 ? g / gross : 0;
+        const g = gK(d0, c), f = grossK > 0 ? g / grossK : 0;
         pts.push({ c, h: availOf(it, v) + arrs.filter((a) => a.d < c).reduce((t, a) => t + a.q, 0), u: r.use * f });
       });
       pts.push({ c: null, h: have, u: r.use });
@@ -6861,9 +6869,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (p < SHOW_P) return null;
     // 언제 바닥나는지: 날마다 매출 비율로 사용량을 나누고(입고는 그날 아침에 더함), 그날 안에서는 영업시간에 비례해 시각으로 (런치 = 15시 전)
     let stock = availOf(it, v), when = `${DOW[dow(until)]} 입고 전`, at = off + days + 1; // at: 오늘 0시부터 바닥날 때까지 (일 단위, 정렬·알림용. 밤에 내일부터 봐도 오늘 기준)
-    for (let d = d0; d < until && gross > 0; d = addDays(d, 1)) {
+    for (let d = d0; d < until && grossK > 0; d = addDays(d, 1)) {
       arrs.forEach((a) => { if (a.d === d) stock += a.q; });
-      const first = d === d0, gd = (first ? left : 1) * dayGross(d, false).v, ud = r.use * gd / gross;
+      const first = d === d0, gd = (first ? left : 1) * dayGross(d, false).v * kDay(d), ud = r.use * gd / grossK;
       if (!(ud > 0)) continue;
       if (stock - ud < 0) {
         // 그날 매출 누적 비율로 시각을 구함 (오늘 센 뒤라면 센 시각부터 남은 매출 중 비율)
