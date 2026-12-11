@@ -52,8 +52,8 @@ ok(!r.ok && /다 썼어요/.test(r.error), "하루 한도 넘으면 거절");
 // 길이 제한 · 60줄 유지
 g.props.CHAT_MAX = "1000";
 let last; g.ctx.__fetch = (u, o) => { last = JSON.parse(o.payload); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }) }; };
-g.post({ action: "chat", text: "가".repeat(5000), ctx: "나".repeat(40000) });
-ok(last.messages[last.messages.length - 1].content.endsWith("가".repeat(10)) && last.messages.at(-1).content.length <= 2000 + 20 && last.system.length < 24000 + 18000, "질문 2,000자 · 앱 자료 24,000자로 자름");
+g.post({ action: "chat", text: "가".repeat(5000), ctx: "나".repeat(90000) });
+ok(last.messages[last.messages.length - 1].content.endsWith("가".repeat(10)) && last.messages.at(-1).content.length <= 2000 + 20 && last.system.length < 60000 + 18000 && last.system.includes("나".repeat(59000)), "질문 2,000자 · 앱 자료 60,000자로 자름(12/12 품목 줄을 다 받게 24,000 → 60,000)");
 for (let i = 0; i < 35; i++) g.post({ action: "chat", text: "q" + i });
 const bc = g.get({ api: "1", keys: "boardChat" }).data.boardChat;
 ok(bc.msgs.length === 60 && bc.msgs.at(-1).t === "ok" && bc.msgs.at(-2).t === "q34", "대화는 최근 60줄만");
@@ -72,7 +72,12 @@ ok(r.ok && Array.isArray(um.content) && um.content.length === 3 && um.content[0]
 const saved = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.at(-2);
 ok(saved.r === "u" && saved.img === 2 && !JSON.stringify(g.get({ api: "1", keys: "boardChat" })).includes(IMG), "시트에는 '사진 2장'만 · 사진 글자는 안 남김");
 g.post({ action: "chat", text: "다음 질문" });
-ok(typeof lastB.messages.at(-1).content === "string" && lastB.messages.some((m) => typeof m.content === "string" && /사진 2장 같이 보냄/.test(m.content)), "다음 질문엔 사진을 다시 안 보내고 '사진 2장 같이 보냄'만");
+ok(typeof lastB.messages.at(-1).content === "string" && lastB.messages.some((m) => typeof m.content === "string" && /사진 2장이 같이 왔고, 바로 다음 답은 그 사진을 직접 보고 쓴 것/.test(m.content)) && !/지금은 사진 없음/.test(JSON.stringify(lastB.messages)), "다음 질문엔 사진을 다시 안 보내고 '그때 사진을 보고 답했다'는 표시만(12/12: '지금은 사진 없음' 글이 답을 뒤집게 했음)");
+// 12/12 이어 묻기: 앱이 앞 질문 사진을 다시 붙이면(reimg) 사진은 가고, 기록에는 '사진 N장'을 또 남기지 않음
+r = g.post({ action: "chat", text: "그럼 그 사진에서 가지는?", imgs: [{ t: "image/jpeg", d: IMG }], reimg: 1 });
+{ const lm = lastB.messages.at(-1), sv = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.at(-2);
+  ok(r.ok && Array.isArray(lm.content) && lm.content[0].type === "image" && /앞 질문 때 보낸 사진을 앱이 다시 붙인 것/.test(lm.content.at(-1).text) && sv.r === "u" && sv.t === "그럼 그 사진에서 가지는?" && !sv.img, "reimg: 사진은 다시 가고 기록엔 사진 표시 없음", JSON.stringify(sv)); }
+ok(/오늘 발주 화면 품목 줄/.test(lastB.system) && /86\(품절\) 날 품목/.test(lastB.system) && /밤 12시~새벽 5시/.test(lastB.system) && /지어냈다/.test(lastB.system), "지시문: 품목 줄 읽기 · 86 날 품목 · 새벽 '내일' · 사진 답 뒤집지 않기");
 ok(!g.post({ action: "chat", text: "x", imgs: [{ t: "text/html", d: IMG }] }).ok, "사진이 아닌 파일은 거절");
 r = g.post({ action: "chat", text: "x", imgs: [1, 2, 3, 4, 5].map(() => ({ t: "image/jpeg", d: IMG })) });
 ok(r.ok && lastB.messages.at(-1).content.filter((c) => c.type === "image").length === 3, "사진은 3장까지만");

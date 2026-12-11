@@ -2808,8 +2808,11 @@
   //  [클로드에게 물어보기] → 오른쪽에서 채팅창. 보내면 시트 서버(action "chat")가 Claude API를 부르고 묻고 답한 것을 boardChat에 남김(모든 폰에 같은 대화).
   //  질문마다 이 폰의 오늘 발주 칸(재고·추천·발주)·메모·입고 날을 앱 자료로 같이 보냄. 클로드는 읽고 답만 함(시트 쓰기·전송 없음).
   let chatBusy = false, chatErr = "", chatPendT = "", chatSig = "";
+  const CHAT_CTX_MAX = 60000; /* 12/12: 품목 줄을 다 보내려고 24,000 → 60,000자 (서버 chat_ 도 같은 값) */
   // 12/10 KM "사진첨부도 가능하게": 사진 3장까지 · 폰에서 긴 변 1568px JPEG로 줄여 보냄(서버·시트에는 사진을 남기지 않음). 이 폰에서 보낸 사진은 이번에만 말풍선에 작게 보임
   let chatPics = [], chatPendPics = [];
+  // 12/12 KM 화면(사진 보내고 이어 물으니 "사진은 제 쪽에 오지 않았어요"): 사진은 서버에 안 남겨서 다음 질문엔 안 붙었음 → 이 폰이 방금 보낸 사진을 20분 · 뒤 질문 6번까지 다시 붙여 보냄(reimg, 대화 기록에는 처음 한 번만 '사진 N장')
+  let chatKeep = null;
   const chatThumbs = new Map();
   async function chatShrink(file) {
     let src;
@@ -2855,8 +2858,11 @@
       const m = db.boardMemo || {}; if (memoOn(m) && String(m.text || "").trim()) L.push("[메모 · 직접 적은 것]\n" + String(m.text).trim());
       const mp = db.misPush || {}; if (mp.date) L.push(`[GW 전송] ${mp.date} ${mp.status || ""}${mp.text ? " · " + String(mp.text).split("\n")[0] : ""}`);
       const byName = new Map([...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].map((r) => [r.name, r]));
-      // 12/10 KM "아는게 없는데": 품목마다 이 앱이 계산한 숫자를 같이 (발주 카드와 같은 calc). 재고 = 오늘 센 값(안 셌으면 앱 추정) · 입고 예정 = 이미 시킨 것
+      // 12/10 KM "아는게 없는데": 품목마다 이 앱이 계산한 숫자를 같이 (발주 카드와 같은 calc). 재고 = 오늘 센 값(안 셌으면 카드의 예상 재고) · 입고 예정 = 이미 시킨 것
+      // 12/12 KM "쿠리가 못하는 부분이 너무 많음 · 예상재고 다 나와있잖아": 오늘 아직 안 센 품목은 줄이 아예 안 갔음(사전발주일 때만 예상 재고를 썼음) → 카드와 같은 예상 재고로 늘 보냄.
+      //  같이 넣은 것: 보관 위치 · 앞으로 3일 아침 예상 재고(이미 시킨 입고 반영) · 오늘부터 하루 사용 · 카드의 86 표시. 줄이 길어 이름표는 머리줄에 한 번만
       const f1 = (x) => (x == null || !isFinite(x) ? "-" : String(Math.round(x * 10) / 10)), inp = todayInput(), M = model(), rows = [];
+      const LOCN = { dry: "드라이", walk: "워크인", frz: "프리저", sup: "소모품", bar: "BAR" }, D4 = [TODAY, ...D3], risks = [], shorts = []; let noEst = 0;
       M.items.forEach((it) => {
         const v = { s: "", o: "", ...(inp[it.key] || {}) }, mr = byName.get(it.key) || {}, ou = it.pk && it.pk.order ? it.pk.order : mr.unit || "", su = it.pk && it.pk.stock ? it.pk.stock : "";
         let t = "";
@@ -2864,26 +2870,44 @@
           if (it.hidden) return;
           if (plainNow(it)) { if (num(v.o) > 0) t = `${it.key} · 발주 ${v.o}${ou} (재고·발주만 하는 품목)`; }
           else {
-            const win = orderWindowFor(it, TODAY), est = estFor(it, v), sv = est ? est.v : availOf(it, v);
-            if (!isFinite(sv) && !(num(v.o) > 0)) return;
-            const inc = incNow(it), r = isFinite(sv) ? calc(it, win, sv, inc) : null;
-            t = `${it.key}${su ? ` (${su})` : ""} · 재고 ${isFinite(sv) ? f1(sv) + (est ? "(앱 추정)" : "") : "-"}` + (inc > 0 ? ` · 입고 예정 ${f1(inc)}` : "")
-              + (r && !r.none ? ` · ${mmdd(win.deliv)} 입고 전까지 사용 ${f1(r.usePre ?? 0)} · 입고 뒤 ${mmdd(addDays(win.end, -1))}까지 사용 ${f1(r.usePost ?? r.use)} · 안전 ${f1(r.ssPost ?? r.ss)} · 추천 ${f1(r.orderQty)}${ou}` : v.r != null && v.r !== "" ? ` · 추천 ${v.r}${ou}` : "")
-              + ` · 넣은 발주 ${num(v.o) > 0 ? v.o + ou : "없음"}` + (win.canOrder === false ? " · 오늘 이 업체 발주일 아님" : "");
-            if (r && !r.none) { const du = D3.map((d) => { try { const c = calc(it, dayWin(d), 0, 0); return c.none ? null : `${mmdd(d)} ${f1(c.useAvg ?? c.use)}`; } catch (e) { return null; } }); if (du.every(Boolean)) t += ` · 하루 사용 ${du.join(" · ")}`; }
+            const win = orderWindowFor(it, TODAY), cnt = counted(v), l0 = logOn(it, TODAY);
+            /* 카드와 같은 예상 재고: 해동 고기는 10시 전이면 오늘 입고 전 값(pre) → 오늘 입고는 '입고 예정' 쪽에 더해 계산이 한 번만 세게 */
+            const preE = l0 ? isMeat(l0.t, it) : it.thaw > 0 && now.getHours() < MEAT_H, eK = estFor(it, v), est = eK || (!cnt && !preMode ? estStock(it, TODAY, null, preE) : null), unk = !!(est && est.unk);
+            const sv = est ? (unk ? NaN : est.v) : availOf(it, v);
+            if (!isFinite(sv) && !(num(v.o) > 0)) { noEst++; return; }
+            const pre = est && !eK ? preE : meatOn(it, TODAY), arrT = preMode ? 0 : arrOnDay(it, TODAY), incF = incomingOf(it, TODAY);
+            const inc = est && !eK ? incF + (pre ? arrBetween(it, TODAY, true, TODAY, false) : 0) : incNow(it), r = isFinite(sv) ? calc(it, win, sv, inc) : null, ok = r && !r.none;
+            let loc = ""; try { loc = LOCN[locOf(it)] || ""; } catch (e) { /* */ }
+            t = `${it.key}${su ? `(${su}${it.box ? ` · 1${it.boxLabel || "BOX"}=${it.box}` : ""})` : ""}${loc ? " " + loc : ""} | 재고 ${isFinite(sv) ? f1(sv) + (est ? " 예상" : v.est ? " 예상으로 채움" : " 셈") : unk ? "모름(입고 확인)" : "-"}`
+              + (arrT > 0 ? ` · 오늘 입고 ${f1(arrT)} ${pre ? "아직 안 넣음" : "포함"}` : "") + (incF > 0 ? ` · 내일부터 올 입고 ${f1(incF)}` : "")
+              + (ok ? ` | 입고 전 ${f1(r.usePre ?? 0)} · 뒤 ${f1(r.usePost ?? r.use)} · 안전 ${f1(r.ssPost ?? r.ss)} | 추천 ${f1(r.orderQty)}${ou}` : v.r != null && v.r !== "" ? ` | 추천 ${v.r}${ou}` : "")
+              + ` · 넣음 ${num(v.o) > 0 ? v.o + ou : "없음"}` + (win.canOrder === false ? " · 오늘 발주일 아님" : ` · ${mmdd(win.deliv)} 입고`);
+            /* 날짜마다 요일을 붙임(12/12 시험: 숫자만 세 개 주니 쿠리가 화요일 값을 월요일로 읽음). 모자라는 첫 날은 코드가 계산해 줌: 그날 아침 재고 − 그날 하루 사용 < 0 */
+            const wd = (d) => DOW[dow(d)], amV = isFinite(sv) ? D3.map((d) => { try { const e = estStock(it, d); return e && !e.unk ? e.v : null; } catch (e) { return null; } }) : [], duV = ok ? D4.map((d) => { try { const c = calc(it, dayWin(d), 0, 0); return c.none ? null : c.useAvg ?? c.use; } catch (e) { return null; } }) : [];
+            const amOk = amV.length && amV.every((x) => x != null), duOk = duV.length && duV.every((x) => x != null);
+            if (duOk) t += ` | 하루 ${D4.map((d, i) => `${wd(d)} ${f1(duV[i])}`).join(" · ")}`;
+            if (amOk) t += ` | 아침 ${D3.map((d, i) => `${wd(d)} ${f1(amV[i])}`).join(" · ")}`;
+            if (amOk && duOk && !preMode) { const st = [sv + (pre ? arrT : 0), ...amV]; const i = D4.findIndex((d, j) => st[j] - duV[j] < -0.05); if (i >= 0) { const d = D4[i], fix = win.canOrder !== false && d >= win.deliv; t += ` | 모자람 ${wd(d)}${fix ? "(이번 발주가 들어오는 날)" : ""}`; shorts.push({ v: mr.vendor || it.vendor || "기타", t: `${it.key} ${wd(d)}${fix ? "(이번 발주 입고일)" : ""}` }); } }
+            if (!preMode) { try { const rk = risk1(it, v); if (rk) { t += ` | ${rk.label} ${rk.when}`; risks.push(`${it.key} ${rk.label} ${rk.when}`); } } catch (e) { /* */ } }
           }
-        } catch (e) { t = `${it.key} · 재고 ${v.s || "-"} · 발주 ${v.o || "-"}`; }
+        } catch (e) { t = `${it.key} | 재고 ${v.s || "-"} · 넣음 ${v.o || "-"}`; }
         if (t) rows.push({ v: mr.vendor || it.vendor || "기타", t });
       });
       const seen = new Set(M.items.map((it) => it.key)); // 계산 모델에 없는 품목(FOH 등)은 넣은 값만
-      Object.entries(inp).forEach(([k, v]) => { if (seen.has(k) || !v || !(num(v.r) > 0 || num(v.o) > 0)) return; const r = byName.get(k) || {}; rows.push({ v: r.vendor || "기타", t: `${k} · 재고 ${v.s === "" || v.s == null ? "-" : v.s} · 추천 ${v.r == null || v.r === "" ? "-" : v.r} · 발주 ${v.o === "" || v.o == null ? "0" : v.o}${r.unit || ""}` }); });
+      Object.entries(inp).forEach(([k, v]) => { if (seen.has(k) || !v || !(num(v.r) > 0 || num(v.o) > 0)) return; const r = byName.get(k) || {}; rows.push({ v: r.vendor || "기타", t: `${k} | 재고 ${v.s === "" || v.s == null ? "-" : v.s} | 추천 ${v.r == null || v.r === "" ? "-" : v.r} · 넣음 ${v.o === "" || v.o == null ? "0" : v.o}${r.unit || ""}` }); });
       if (rows.length) {
-        L.push(`[오늘 발주 화면 · 앱 계산 · ${rows.length}개 · 단위는 재고단위(괄호)와 발주단위]`);
+        const dn = (a) => a.map((d) => `${mmdd(d)}(${DOW[dow(d)]})`).join(" · ");
+        if (risks.length) L.push(`[86 표시 · 발주 화면 카드와 같은 계산 · ${risks.length}개] ` + risks.join(" / "));
+        if (shorts.length) { const bs = new Map(); shorts.forEach((x) => { if (!bs.has(x.v)) bs.set(x.v, []); bs.get(x.v).push(x.t); }); L.push(`[${mmdd(D4[3])}(${DOW[dow(D4[3])]})까지 모자랄 품목 · 그날 아침 재고 − 그날 하루 사용이 0 아래로 내려가는 첫 날 · 이미 시킨 입고만 넣음(오늘 넣을 발주는 빼고) · ${shorts.length}개] ` + [...bs].map(([v, ts]) => `<${v}> ${ts.join(", ")}`).join(" ")); }
+        else if (!preMode) L.push(`[${mmdd(D4[3])}(${DOW[dow(D4[3])]})까지 모자랄 품목] 없음 (아침 재고 − 하루 사용 기준)`);
+        L.push(`[오늘 발주 화면 품목 줄 · 앱 계산 · ${rows.length}개${preMode ? ` · 사전발주 화면(${mmdd(pDay())} 기준)` : ""}]`);
+        L.push(`줄 읽는 법: 품목(재고 단위) 보관 | 재고 = 오늘 기준 재고('셈' = 오늘 센 값, '예상' = 화면 카드의 예상 재고 = 마지막 센 값 + 그 뒤 입고 − 그 사이 사용) · 오늘 입고 N 포함 = 오늘 들어올 N이 재고 숫자에 이미 들어 있음, 아직 안 넣음 = 재고 숫자에 안 들어 있음 · 내일부터 올 입고 = 이미 시켜서 내일 이후 들어올 양 | 입고 전 = 이번 발주가 들어오기 전까지 쓸 양 · 뒤 = 들어온 뒤 다음 입고 전까지 쓸 양 · 안전 = 안전재고 | 추천 = 앱 추천 발주(발주 단위) · 넣음 = 발주 칸에 넣은 값 · 날짜 = 이번 발주 입고일 | 하루 = 요일별 하루 사용 예상(${dn(D4)}) | 아침 = 요일별 그날 아침 예상 재고(${dn(D3)} · 그날 들어올 이미 시킨 입고까지 넣은 값, 오늘 넣을 발주는 빼고) | 모자람 요일 = 아침 재고 − 하루 사용이 0 아래로 내려가는 첫 날(앱이 계산) | 끝의 '86 위험·확인필요 …' = 카드에 뜬 부족 표시`);
+        if (noEst) L.push(`(예상 재고가 없는 품목 ${noEst}개는 줄이 없음 · 7일 안에 센 적이 없거나 재고·발주만 하는 품목)`);
         const by = new Map(); rows.forEach((r) => { if (!by.has(r.v)) by.set(r.v, []); by.get(r.v).push(r.t); });
         [...by].forEach(([v, ts]) => { L.push(`<${v}>`); ts.forEach((t) => L.push(t)); });
-      } else L.push("[오늘 발주 칸] 아직 넣은 품목 없음");
+      } else L.push("[오늘 발주 칸] 품목 줄 없음 (예상 재고도 넣은 값도 없음)");
     } catch (e) { L.push("(앱 자료를 다 못 모음)"); }
-    return L.join("\n").slice(0, 24000);
+    return L.join("\n").slice(0, CHAT_CTX_MAX);
   }
   const CHAT_AV = '<img class="oder-av" src="icons/oder-96.webp" alt="" width="28" height="28" decoding="async">'; /* 12/10 KM이 보낸 쿠리 캐릭터(초록 배경을 지운 것) */
   function renderChat() {
@@ -2896,7 +2920,7 @@
     if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
     if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
-    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 쿠리예요</b>오늘 발주 칸·메모·입고 날${kbKey ? "과 매뉴얼(레시피·Shelf Life·POS)" : ""}을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
+    if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 쿠리예요</b>발주 화면의 재고·예상 재고·하루 사용량·86 표시와 메모·입고 날${kbKey ? ", 매뉴얼(레시피·Shelf Life·POS)" : ""}을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
     list.innerHTML = html;
     list.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => chatSend(b.dataset.q)));
     list.scrollTop = list.scrollHeight;
@@ -2933,7 +2957,9 @@
     chatBusy = true; chatErr = ""; chatPendT = t; chatPendPics = chatPics; chatPics = []; chatPicsRender(); $("chatIn").value = ""; chatGrow(); renderChat();
     const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + "초"; }, 1000); /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
     try {
-      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(), ...(kbKey ? { kk: kbKey } : {}), ...(chatPendPics.length ? { imgs: chatPendPics.map((p) => ({ t: p.t, d: p.d })) } : {}) });
+      const re = !chatPendPics.length && chatKeep && Date.now() - chatKeep.at < 20 * 60e3 && chatKeep.n < 6 ? chatKeep.pics : [], pics = chatPendPics.length ? chatPendPics : re;
+      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(), ...(kbKey ? { kk: kbKey } : {}), ...(pics.length ? { imgs: pics.map((p) => ({ t: p.t, d: p.d })) } : {}), ...(re.length ? { reimg: 1 } : {}) });
+      if (chatPendPics.length) chatKeep = { pics: chatPendPics, at: Date.now(), n: 0 }; else if (re.length) chatKeep.n++;
       if (d && d.boardChat) {
         db.boardChat = d.boardChat; lsSave();
         if (chatPendPics.length) { const mine = [...(d.boardChat.msgs || [])].reverse().find((m) => m.r === "u" && m.img); if (mine) chatThumbs.set(mine.at, chatPendPics.map((p) => p.thumb)); }
@@ -2956,7 +2982,7 @@
     $("chatIn").addEventListener("paste", (e) => { const fl = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type)); if (fl.length) { e.preventDefault(); chatAddFiles(fl); } });
     $("chatIn").addEventListener("input", chatGrow);
     $("chatIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); chatSend($("chatIn").value); } });
-    $("chatNew").onclick = () => { if (confirm("대화를 지울까요? 모든 폰에서 지워져요")) { setKey("boardChat", { msgs: [], at: Date.now() }); chatErr = ""; chatSig = ""; renderChat(); renderMemo(); } };
+    $("chatNew").onclick = () => { if (confirm("대화를 지울까요? 모든 폰에서 지워져요")) { setKey("boardChat", { msgs: [], at: Date.now() }); chatKeep = null; chatErr = ""; chatSig = ""; renderChat(); renderMemo(); } };
   })();
   // ---- 쿠리 매뉴얼 지식 (12/10 KM "너가 아는 모든 지식 정리해서 넣어주자" · 보호는 KM이 '지식 열쇠' 고름) ----
   //  매뉴얼·레시피·Shelf Life·POS 정리본(글 파일)을 서버(action "kb")에 올림. 서버는 시트 읽기로 안 내보내고, 지식 열쇠가 맞는 폰의 채팅에서만 쿠리가 찾아 읽음.
@@ -6671,5 +6697,5 @@
       health: { bad: hl.filter((x) => x.s === "bad").map((x) => x.k), warn: hl.filter((x) => x.s === "warn").map((x) => x.k) },
     };
   }
-  window.__orderCalc = { bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
+  window.__orderCalc = { chatCtx, bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
 })();
