@@ -2,8 +2,9 @@
 //  진짜 확장 + 가짜 GW·MIS + 진짜 Code.gs(가짜 Apps Script). 진짜 서버로는 요청이 안 나감 — 여기 숫자는 모두 '흉내 낸 조건에서 잰 값'이지 매장에서 잰 값이 아님
 //  지연 조건(LAT): net = 구글 왕복(실측: ver=1 가운데 0.83초) · read = 시트를 읽는 요청에 더 드는 시간(실측: status=1 가운데 2.20초 − net)
 //   write = 예전 방식 쓰기 한 번(새 줄 쓰고 옛 줄 지움 — 실측 아님: 12/5 실제 전송의 '맡기 6.4초'에서 거꾸로 셈) · inplace = 새 방식 쓰기(그 줄만 고침 — 실측 아님, 두 값으로 돌려 범위를 봄)
-//  MIS 화면·조회·저장 시간은 12/11 실제 전송 기록(창 → 주문등록 4.9초, 넣기 11.7초)에 예전 코드가 비슷하게 나오도록 맞춘 값
-// 사용: node order-src/test/gw/order-bench.mjs [--runs 3] [--only old|new] [--inplace 1000] [--write 2200] [--net 800] [--read 1400] [--page 330] [--search 600] [--save 500]
+//  쓰기·MIS 조회·저장 시간은 예전 코드의 단계 시간이 12/11 실제 전송과 비슷하게 나오도록 맞춘 값(맡기 실제 10.9 ↔ 11.3초 · 넣기 11.7 ↔ 11.0초 · 결과 2.2 ↔ 2.2초)
+//  'PC가 봄'만은 가짜 세계가 4.8초 늦음(확장이 3초마다 보는 박자가 늘 같은 자리에 떨어짐) — 그래서 예전 합계는 실제보다 그만큼 큼
+// 사용: node order-src/test/gw/order-bench.mjs [--runs 3] [--only old|new] [--inplace 800,1750] [--write 1750] [--net 800] [--read 1400] [--page 330] [--search 1150] [--save 900]
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -11,8 +12,8 @@ import { execFileSync } from "child_process";
 import { world, sleep, T, REPO } from "./fast-world.mjs";
 const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i > 0 ? process.argv[i + 1] : d; };
 const RUNS = Number(arg("runs", 3)), ONLY = arg("only", ""), BASE = arg("base", "81c8668"); // BASE = 속도 작업 바로 앞 커밋
-const LAT = { net: Number(arg("net", 800)), read: Number(arg("read", 1400)), write: Number(arg("write", 2200)) }, INPLACE = String(arg("inplace", "1000,2200")).split(",").map(Number);
-const PAGE = { pageMs: Number(arg("page", 330)), pagesMs: 150, ajax: { search: Number(arg("search", 600)), save: Number(arg("save", 500)) }, menu: "menu1.html", grid: "grid2.html" };
+const LAT = { net: Number(arg("net", 800)), read: Number(arg("read", 1400)), write: Number(arg("write", 1750)) }, INPLACE = String(arg("inplace", "800,1750")).split(",").map(Number);
+const PAGE = { pageMs: Number(arg("page", 330)), pagesMs: 150, ajax: { search: Number(arg("search", 1150)), save: Number(arg("save", 900)) }, menu: "menu1.html", grid: "grid2.html" };
 // 12/11 실제 전송과 같은 크기: 품목 14개 · 바꿀 것이 있는 주문그룹 한 곳
 const input = {}; [1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17].forEach((i, n) => { input["시험품목" + i] = { s: "1", o: String(1 + (n % 4)) }; });
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "gw-bench-"));
