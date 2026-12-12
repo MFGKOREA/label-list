@@ -35,7 +35,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-12c"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-12d"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -697,6 +697,7 @@ const KB_RULES = [
 //   POST {action:"pickle", op:"list"} 로 읽고 {action:"pickle", op:"ack", ids:[…]} 로 받았다고 표시. 50개까지 보관.
 const PICKLE_TOOL = { name: "pickle_send", description: "폰의 피클(대장님 창구·KM 승인 카드·알림 담당 AI)에게 글을 보냅니다. 묻는 사람이 '피클에게/대장님께 전해 줘·알려 줘·보내 줘·승인 받아 줘'처럼 보내 달라고 할 때만 씁니다. 보통 질문의 답에는 쓰지 않습니다. 보낼 글은 결론 한 줄 → 근거(어디서 본 숫자·시각) → 확인 필요 순서로 짧게, 고객 이름·연락처는 넣지 않습니다.",
   input_schema: { type: "object", properties: { text: { type: "string" }, kind: { type: "string", enum: ["알림", "승인 요청", "질문", "전달"] } }, required: ["text", "kind"] } };
+const CHAT_ASK = "(답 모양: 첫 줄 결론 한 문장. 그 아래 '- ' 목록은 5줄까지, 한 줄에 품목 · 언제 · 얼마나만. 해당 품목이 6개 이상이면 급한 5개만 쓰고 마지막 줄에 '외 N개 · 다 보려면 말해 주세요'. 목록 뒤 덧붙임은 한 줄까지. 자세히 알려 달라는 질문일 때만 길게)";
 const PICKLE_ASK = "(피클 질문 · 이 모양 그대로: 첫 줄 '결론: …', 다음 줄 '근거: …(어디서·몇 시 기준)', 정할 것이 있으면 '확인 필요: …'. 굵은 글씨·목록 기호 없이 세 이름표로만)";
 const PICKLE_SYS = "\n\n[피클에게서 온 질문] 이 질문은 폰의 피클(대장님 창구 AI)이 보낸 것이고, 답은 피클이 대장님·KM께 그대로 전합니다. 답 모양을 지킵니다: 첫 줄 '결론: …'(숫자면 숫자까지), 다음 '근거: 무엇을 어디서 봤는지 + 본 시각', 정할 것이 있으면 '확인 필요: …'(1~3개). 고객 이름·연락처는 쓰지 않고 예약은 팀 수·인원만. 결제·전송·발주 확정은 하지 말고 '확인 필요'에 적습니다.";
 function pickleBoxAdd_(kind, text, q) {
@@ -757,6 +758,7 @@ function chat_(b) {
     const last = msgs[msgs.length - 1];
     if (last && last.role === role) last.content += "\n\n" + t; else msgs.push({ role: role, content: t });
   });
+  if (b.src !== "pickle" && msgs.length) msgs[msgs.length - 1].content += "\n\n" + CHAT_ASK; /* 12/12: 시스템 지시만으론 품목 많은 질문이 12줄로 나와서 질문 바로 뒤에도 붙임(저장 글엔 안 넣음) */
   if (b.src === "pickle" && msgs.length) msgs[msgs.length - 1].content += "\n\n" + PICKLE_ASK; // 12/10 시스템 지시만으론 평소 모양으로 답해서 질문 바로 뒤에도 붙임(저장 글엔 안 넣음)
   const reimg = !!b.reimg && imgs.length > 0; // 12/12: 앱이 앞 질문 때 사진을 다시 붙여 보낸 것(이어 묻기) — 기록에는 '사진 N장'을 또 남기지 않음
   if (imgs.length) { const last = msgs[msgs.length - 1]; last.content = imgs.map((m) => ({ type: "image", source: { type: "base64", media_type: m.t, data: m.d } })).concat([{ type: "text", text: last.content + (reimg ? "\n(붙어 있는 사진은 앞 질문 때 보낸 사진을 앱이 다시 붙인 것 · 이번 질문이 사진과 상관없으면 쓰지 않음)" : "") }]); }

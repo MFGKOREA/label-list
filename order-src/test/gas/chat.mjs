@@ -23,7 +23,7 @@ ok(g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length === 2, "시
 reply = (body) => ({ code: 200, json: { stop_reason: "end_turn", content: [{ type: "text", text: "두 번째 답" }] } });
 r = g.post({ action: "chat", text: "파프리카는?" });
 const m2 = calls[1].body.messages;
-ok(r.ok && m2.length === 3 && m2[0].role === "user" && m2[1].role === "assistant" && m2[2].content === "파프리카는?", "지난 대화를 이어서 보냄 (user·assistant·user)", JSON.stringify(m2).slice(0, 200));
+ok(r.ok && m2.length === 3 && m2[0].role === "user" && m2[1].role === "assistant" && m2[2].content.startsWith("파프리카는?\n\n(답 모양:") && r.data.boardChat.msgs.filter((m) => m.r !== "a").every((m) => !/답 모양/.test(m.t)) && r.data.boardChat.msgs.some((m) => m.t === "파프리카는?"), "지난 대화를 이어서 보냄 (user·assistant·user) · 질문 뒤에 답 모양 안내를 붙이되 저장 글엔 안 넣음", JSON.stringify(m2).slice(0, 200));
 // CHAT_MODEL로 Opus를 고르면 thinking을 안 보냄(Opus 5.5는 between_tools 없음)
 g.props.CHAT_MODEL = "claude-opus-5-5"; g.post({ action: "chat", text: "opus?" });
 ok(calls.at(-1).body.model === "claude-opus-5-5" && !("thinking" in calls.at(-1).body), "CHAT_MODEL=Opus면 thinking 안 보냄");
@@ -53,7 +53,7 @@ ok(!r.ok && /다 썼어요/.test(r.error), "하루 한도 넘으면 거절");
 g.props.CHAT_MAX = "1000";
 let last; g.ctx.__fetch = (u, o) => { last = JSON.parse(o.payload); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }) }; };
 g.post({ action: "chat", text: "가".repeat(5000), ctx: "나".repeat(90000) });
-ok(last.messages[last.messages.length - 1].content.endsWith("가".repeat(10)) && last.messages.at(-1).content.length <= 2000 + 20 && last.system.length < 60000 + 18000 && last.system.includes("나".repeat(59000)), "질문 2,000자 · 앱 자료 60,000자로 자름(12/12 품목 줄을 다 받게 24,000 → 60,000)");
+ok(last.messages[last.messages.length - 1].content.includes("가".repeat(10) + "\n\n(답 모양:") && last.messages.at(-1).content.length <= 2000 + 260 && last.system.length < 60000 + 18000 && last.system.includes("나".repeat(59000)), "질문 2,000자 · 앱 자료 60,000자로 자름(12/12 품목 줄을 다 받게 24,000 → 60,000)");
 for (let i = 0; i < 35; i++) g.post({ action: "chat", text: "q" + i });
 const bc = g.get({ api: "1", keys: "boardChat" }).data.boardChat;
 ok(bc.msgs.length === 60 && bc.msgs.at(-1).t === "ok" && bc.msgs.at(-2).t === "q34", "대화는 최근 60줄만");
@@ -80,6 +80,8 @@ r = g.post({ action: "chat", text: "그럼 그 사진에서 가지는?", imgs: [
 ok(/보통 5줄 안/.test(lastB.system) && /나머지는 괜찮아요/.test(lastB.system) && /물었을 때만/.test(lastB.system) && !/긴 설명은 피합니다/.test(lastB.system), "지시문: 짧게 답하기(5줄 안 · 괜찮은 품목은 한마디 · 주의·제안은 물었을 때만)");
 { const n0 = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length; g.post({ action: "chat", text: "새 대화 시험", dry: 1, nohist: 1 }); const m1 = lastB.messages; g.post({ action: "chat", text: "새 대화 시험", nohist: 1 }); const m2 = lastB.messages;
   ok(n0 > 0 && m1.length === 1 && m1[0].role === "user" && m2.length > 1, "dry + nohist: 지난 대화 없이 물음 (dry 아닐 땐 nohist 무시)"); }
+{ g.post({ action: "chat", text: "오늘 매출", src: "pickle", dry: 1 }); const pm = lastB.messages.at(-1).content; const pt = typeof pm === "string" ? pm : JSON.stringify(pm);
+  ok(/피클 질문 · 이 모양 그대로/.test(pt) && !/답 모양: 첫 줄 결론/.test(pt), "피클 질문에는 피클 모양만 붙음(앱용 답 모양은 안 붙음)"); }
 ok(/오늘 발주 화면 품목 줄/.test(lastB.system) && /86\(품절\) 날 품목/.test(lastB.system) && /밤 12시~새벽 5시/.test(lastB.system) && /지어냈다/.test(lastB.system), "지시문: 품목 줄 읽기 · 86 날 품목 · 새벽 '내일' · 사진 답 뒤집지 않기");
 ok(!g.post({ action: "chat", text: "x", imgs: [{ t: "text/html", d: IMG }] }).ok, "사진이 아닌 파일은 거절");
 r = g.post({ action: "chat", text: "x", imgs: [1, 2, 3, 4, 5].map(() => ({ t: "image/jpeg", d: IMG })) });
