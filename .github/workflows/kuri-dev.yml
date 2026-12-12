@@ -1,0 +1,120 @@
+# 12/13 KM "쿠리한테 부탁하면 수정하도록해 바로": 쿠리가 접수한 앱 수정 요청(시트 devBox, 지식 열쇠 폰 것만)을
+# Claude Code 가 고치고 → 시험 통과하면 main 에 올려 앱에 바로 반영. 실패하면 main 은 그대로, 브랜치 kuri-dev/dN 에 남김.
+# 필요한 비밀(KM만 넣음): 저장소 Settings › Secrets › Actions 에 ANTHROPIC_API_KEY · DEV_RUN_KEY
+#                        Apps Script 스크립트 속성에 GH_TOKEN(이 저장소 Contents 읽기·쓰기) · DEV_RUN_KEY(위와 같은 값)
+# 순서·주의: order-src/kuri/dev-runner.md
+name: kuri-dev
+on:
+  repository_dispatch:
+    types: [kuri-dev]
+  workflow_dispatch:
+    inputs:
+      id:
+        description: "수정 요청 번호(d3 같은 것) · 비우면 가장 오래된 것"
+        required: false
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: kuri-dev
+  cancel-in-progress: false
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DEV_RUN_KEY: ${{ secrets.DEV_RUN_KEY }}
+      MODEL: ${{ vars.KURI_DEV_MODEL || 'claude-opus-5-5' }}
+    steps:
+      - name: 비밀이 있는지
+        id: ready
+        env:
+          AK: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$AK" ] || [ -z "$DEV_RUN_KEY" ]; then echo "ANTHROPIC_API_KEY · DEV_RUN_KEY 가 아직 없음 → 쉼"; echo "go=0" >> "$GITHUB_OUTPUT"; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.go == '1'
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 요청 고르기
+        id: pick
+        if: steps.ready.outputs.go == '1'
+        env:
+          WANT_ID: ${{ github.event.client_payload.id || inputs.id }}
+        run: python3 tools/kuri_dev_run.py pick >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.pick.outputs.id != ''
+        with:
+          node-version: 22
+      - name: 도구 설치 (Claude Code · Playwright)
+        if: steps.pick.outputs.id != ''
+        run: |
+          npm i -g @anthropic-ai/claude-code
+          npm i --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+          echo "BASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: 고치기 (Claude Code)
+        if: steps.pick.outputs.id != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEV_RUN_KEY: ""
+        run: |
+          python3 tools/kuri_dev_run.py prompt "${{ steps.pick.outputs.id }}"
+          claude -p "$(cat kuri_prompt.txt)" --model "$MODEL" --permission-mode acceptEdits \
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(python3 order-src/build.py),Bash(python3 tools/kuri_appkb.py*),Bash(python3 tools/kuri_dev_run.py check),Bash(node order-src/test/*),Bash(node --check *),Bash(git diff*),Bash(git status*),Bash(git checkout -- *),Bash(grep *),Bash(cp apps-script/order/Code.gs /tmp/*)" \
+            --max-budget-usd 6 --output-format text | tail -c 4000
+      - name: 시험
+        if: steps.pick.outputs.id != ''
+        run: python3 tools/kuri_dev_run.py check
+      - name: main 에 올리기
+        id: push
+        if: steps.pick.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          T: ${{ steps.pick.outputs.title }}
+          ID: ${{ steps.pick.outputs.id }}
+        run: |
+          git config user.name "kuri-dev[bot]"
+          git config user.email "kuri-dev@users.noreply.github.com"
+          git add -A order-src order.html apps-script/order/Code.gs
+          git commit -q -m "쿠리 수정 요청 ${ID}: ${T}" -m "$(cat .kuri-dev-summary.txt 2>/dev/null | head -c 500)"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q origin main
+          if [ "$(git rev-parse origin/main)" != "$BASE_SHA" ]; then
+            git merge --no-edit origin/main
+            python3 order-src/build.py && git add order.html && (git diff --cached --quiet || git commit -q -m "order.html 다시 빌드")
+            BASE_SHA=$(git rev-parse origin/main) python3 tools/kuri_dev_run.py check
+          fi
+          git push origin HEAD:main
+          echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" >/dev/null 2>&1 || true
+      - name: 앱 반영 확인
+        if: steps.pick.outputs.id != ''
+        run: python3 tools/kuri_dev_run.py deploy "${{ steps.pick.outputs.id }}"
+      - name: 끝 · 상태 적기
+        if: steps.pick.outputs.id != ''
+        env:
+          COMMIT: ${{ steps.push.outputs.sha }}
+        run: python3 tools/kuri_dev_run.py finish "${{ steps.pick.outputs.id }}" done "앱 반영 · $(head -c 300 .kuri-dev-summary.txt 2>/dev/null || echo 고침) · 앱을 새로 열면 보임"
+      - name: 실패 · 브랜치에 남기고 상태 적기
+        if: failure() && steps.pick.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.pick.outputs.id }}
+          PUSHED: ${{ steps.push.outputs.sha }}
+        run: |
+          if [ -n "$PUSHED" ]; then
+            BRANCH="" python3 tools/kuri_dev_run.py finish "$ID" fail "main 에 올렸으나 앱 반영 확인 실패 · 개발 담당 확인 필요" || true
+            exit 0
+          fi
+          git config user.name "kuri-dev[bot]"; git config user.email "kuri-dev@users.noreply.github.com"
+          git checkout -q -B "kuri-dev/${ID}"
+          git add -A order-src order.html apps-script/order/Code.gs .kuri-dev-summary.txt 2>/dev/null || true
+          git commit -q -m "쿠리 수정 요청 ${ID} (시험 실패 · 반영 안 함)" || true
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push -f origin "kuri-dev/${ID}" || true
+          BRANCH="kuri-dev/${ID}" python3 tools/kuri_dev_run.py finish "$ID" fail "시험을 통과 못 해 앱은 그대로 · $(head -c 200 .kuri-dev-summary.txt 2>/dev/null)" || true
