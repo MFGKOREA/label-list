@@ -2400,6 +2400,8 @@
     });
     return out;
   }
+  /* FOH 카드의 '지난번 · 4주 N번' (발주 카드와 쿠리 자료가 같은 값을 쓰게 한 곳에서) */
+  const fohLast = (it) => { if (!it.foh) return null; const h = (it.codes || [it.code]).flatMap((c) => fohHist(c)).sort((a, b) => (a.d < b.d ? 1 : -1)); return h.length ? { d: h[0].d, q: h[0].q, n4: h.filter((x) => x.d >= addDays(TODAY, -28)).length } : null; };
   function renderFoh() {
     if (scope !== "foh" || $("fohWrap").hidden) return;
     if ($("fohList").contains(document.activeElement)) return; // 수량을 넣는 중엔 다시 그리지 않음 (다른 기기 저장이 와도 칸이 안 날아가게)
@@ -2850,8 +2852,8 @@
   const chatHm = (t) => { const d = new Date(t); return `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   // 답의 꾸밈: **굵게**만 살림 (나머지는 글자 그대로, 줄바꿈 유지)
   const chatFmt = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^#{1,4}\s*/gm, "");
-  function chatCtx() {
-    const L = [], now = new Date();
+  function chatCtx(q) {
+    const L = [], now = new Date(), calcOf = new Map(); /* calcOf: 품목 줄을 만들 때 쓴 재고·입고·계산 → chatMore의 '품목 자세히'가 같은 값으로 */
     try {
       L.push(`오늘 ${TODAY}(${DOW[dow(TODAY)]}) · 지금 ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
       try { const w = orderWindow(TODAY); L.push(`오늘 발주 → ${mmdd(w.deliv)}(${DOW[dow(w.deliv)]}) 입고 · ${w.covered.join("·")} 사용분 · 그 기간 예상 매출 ${won(w.gross)}원`); } catch (e) { /* */ }
@@ -2867,7 +2869,7 @@
       // 12/12 KM "쿠리가 못하는 부분이 너무 많음 · 예상재고 다 나와있잖아": 오늘 아직 안 센 품목은 줄이 아예 안 갔음(사전발주일 때만 예상 재고를 썼음) → 카드와 같은 예상 재고로 늘 보냄.
       //  같이 넣은 것: 보관 위치 · 앞으로 3일 아침 예상 재고(이미 시킨 입고 반영) · 오늘부터 하루 사용 · 카드의 86 표시. 줄이 길어 이름표는 머리줄에 한 번만
       const f1 = (x) => (x == null || !isFinite(x) ? "-" : String(Math.round(x * 10) / 10)), inp = todayInput(), M = model(), rows = [];
-      const LOCN = { dry: "드라이", walk: "워크인", frz: "프리저", sup: "소모품", bar: "BAR" }, D4 = [TODAY, ...D3], risks = [], shorts = []; let noEst = 0;
+      const LOCN = { dry: "드라이", walk: "워크인", frz: "프리저", sup: "소모품", bar: "BAR" }, LOCF = Object.fromEntries(LOCS_FOH), D4 = [TODAY, ...D3], risks = [], shorts = []; let noEst = 0;
       M.items.forEach((it) => {
         const v = { s: "", o: "", ...(inp[it.key] || {}) }, mr = byName.get(it.key) || {}, ou = it.pk && it.pk.order ? it.pk.order : mr.unit || "", su = it.pk && it.pk.stock ? it.pk.stock : "";
         let t = "";
@@ -2882,11 +2884,13 @@
             if (!isFinite(sv) && !(num(v.o) > 0)) { noEst++; return; }
             const pre = est && !eK ? preE : meatOn(it, TODAY), arrT = preMode ? 0 : arrOnDay(it, TODAY), incF = incomingOf(it, TODAY);
             const inc = est && !eK ? incF + (pre ? arrBetween(it, TODAY, true, TODAY, false) : 0) : incNow(it), r = isFinite(sv) ? calc(it, win, sv, inc) : null, ok = r && !r.none;
-            let loc = ""; try { loc = LOCN[locOf(it)] || ""; } catch (e) { /* */ }
-            t = `${it.key}${su ? `(${su}${it.box ? ` · 1${it.boxLabel || "BOX"}=${it.box}` : ""})` : ""}${loc ? " " + loc : ""} | 재고 ${isFinite(sv) ? f1(sv) + (est ? " 예상" : v.est ? " 예상으로 채움" : " 셈") : unk ? "모름(입고 확인)" : "-"}`
+            let loc = ""; try { loc = (it.foh ? LOCF : LOCN)[locOf(it)] || ""; } catch (e) { /* */ }
+            calcOf.set(it.key, { sv, inc, r, est: !!est, win });
+            t = `${it.key}${su ? `(${su}${it.box ? ` · 1${it.boxLabel || "BOX"}=${it.box}` : ""})` : ""}${it.foh ? " FOH" : ""}${loc ? " " + loc : ""} | 재고 ${isFinite(sv) ? f1(sv) + (est ? " 예상" : v.est ? " 예상으로 채움" : " 셈") : unk ? "모름(입고 확인)" : "-"}`
               + (arrT > 0 ? ` · 오늘 입고 ${f1(arrT)} ${pre ? "아직 안 넣음" : "포함"}` : "") + (incF > 0 ? ` · 내일부터 올 입고 ${f1(incF)}` : "")
               + (ok ? ` | 입고 전 ${f1(r.usePre ?? 0)} · 뒤 ${f1(r.usePost ?? r.use)} · 안전 ${f1(r.ssPost ?? r.ss)} | 추천 ${f1(r.orderQty)}${ou}` : v.r != null && v.r !== "" ? ` | 추천 ${v.r}${ou}` : "")
               + ` · 넣음 ${num(v.o) > 0 ? v.o + ou : "없음"}` + (win.canOrder === false ? " · 오늘 발주일 아님" : ` · ${mmdd(win.deliv)} 입고`);
+            if (it.foh) { try { const fl = fohLast(it); if (fl) t += ` · 지난번 ${mmdd(fl.d)}(${DOW[dow(fl.d)]}) ${r1(fl.q)}${ou} · 4주 ${fl.n4}번`; } catch (e) { /* */ } }
             /* 날짜마다 요일을 붙임(12/12 시험: 숫자만 세 개 주니 쿠리가 화요일 값을 월요일로 읽음). 모자라는 첫 날은 코드가 계산해 줌: 그날 아침 재고 − 그날 하루 사용 < 0 */
             const wd = (d) => DOW[dow(d)], amV = isFinite(sv) ? D3.map((d) => { try { const e = estStock(it, d); return e && !e.unk ? e.v : null; } catch (e) { return null; } }) : [], duV = ok ? D4.map((d) => { try { const c = calc(it, dayWin(d), 0, 0); return c.none ? null : c.useAvg ?? c.use; } catch (e) { return null; } }) : [];
             const amOk = amV.length && amV.every((x) => x != null), duOk = duV.length && duV.every((x) => x != null);
@@ -2906,13 +2910,335 @@
         if (shorts.length) { const bs = new Map(); shorts.forEach((x) => { if (!bs.has(x.v)) bs.set(x.v, []); bs.get(x.v).push(x.t); }); L.push(`[${mmdd(D4[3])}(${DOW[dow(D4[3])]})까지 모자랄 품목 · 그날 아침 재고 − 그날 하루 사용이 0 아래로 내려가는 첫 날 · 이미 시킨 입고만 넣음(오늘 넣을 발주는 빼고) · ${shorts.length}개] ` + [...bs].map(([v, ts]) => `<${v}> ${ts.join(", ")}`).join(" ")); }
         else if (!preMode) L.push(`[${mmdd(D4[3])}(${DOW[dow(D4[3])]})까지 모자랄 품목] 없음 (아침 재고 − 하루 사용 기준)`);
         L.push(`[오늘 발주 화면 품목 줄 · 앱 계산 · ${rows.length}개${preMode ? ` · 사전발주 화면(${mmdd(pDay())} 기준)` : ""}]`);
-        L.push(`줄 읽는 법: 품목(재고 단위) 보관 | 재고 = 오늘 기준 재고('셈' = 오늘 센 값, '예상' = 화면 카드의 예상 재고 = 마지막 센 값 + 그 뒤 입고 − 그 사이 사용) · 오늘 입고 N 포함 = 오늘 들어올 N이 재고 숫자에 이미 들어 있음, 아직 안 넣음 = 재고 숫자에 안 들어 있음 · 내일부터 올 입고 = 이미 시켜서 내일 이후 들어올 양 | 입고 전 = 이번 발주가 들어오기 전까지 쓸 양 · 뒤 = 들어온 뒤 다음 입고 전까지 쓸 양 · 안전 = 안전재고 | 추천 = 앱 추천 발주(발주 단위) · 넣음 = 발주 칸에 넣은 값 · 날짜 = 이번 발주 입고일 | 하루 = 요일별 하루 사용 예상(${dn(D4)}) | 아침 = 요일별 그날 아침 예상 재고(${dn(D3)} · 그날 들어올 이미 시킨 입고까지 넣은 값, 오늘 넣을 발주는 빼고) | 모자람 요일 = 아침 재고 − 하루 사용이 0 아래로 내려가는 첫 날(앱이 계산) | 끝의 '86 위험·확인필요 …' = 카드에 뜬 부족 표시`);
+        L.push(`줄 읽는 법: 품목(재고 단위) 보관 | 재고 = 오늘 기준 재고('셈' = 오늘 센 값, '예상' = 화면 카드의 예상 재고 = 마지막 센 값 + 그 뒤 입고 − 그 사이 사용) · 오늘 입고 N 포함 = 오늘 들어올 N이 재고 숫자에 이미 들어 있음, 아직 안 넣음 = 재고 숫자에 안 들어 있음 · 내일부터 올 입고 = 이미 시켜서 내일 이후 들어올 양 | 입고 전 = 이번 발주가 들어오기 전까지 쓸 양 · 뒤 = 들어온 뒤 다음 입고 전까지 쓸 양 · 안전 = 안전재고 | 추천 = 앱 추천 발주(발주 단위) · 넣음 = 발주 칸에 넣은 값 · 날짜 = 이번 발주 입고일 | 하루 = 요일별 하루 사용 예상(${dn(D4)}) | 아침 = 요일별 그날 아침 예상 재고(${dn(D3)} · 그날 들어올 이미 시킨 입고까지 넣은 값, 오늘 넣을 발주는 빼고) | 모자람 요일 = 아침 재고 − 하루 사용이 0 아래로 내려가는 첫 날(앱이 계산) | 끝의 '86 위험·확인필요 …' = 카드에 뜬 부족 표시 | 이름 뒤 FOH = FOH 발주 탭 품목(없으면 BOH 발주 탭) · 지난번 = MIS 주문현황의 마지막 발주, 4주 N번 = 최근 4주 발주 횟수`);
         if (noEst) L.push(`(예상 재고가 없는 품목 ${noEst}개는 줄이 없음 · 7일 안에 센 적이 없거나 재고·발주만 하는 품목)`);
         const by = new Map(); rows.forEach((r) => { if (!by.has(r.v)) by.set(r.v, []); by.get(r.v).push(r.t); });
         [...by].forEach(([v, ts]) => { L.push(`<${v}>`); ts.forEach((t) => L.push(t)); });
       } else L.push("[오늘 발주 칸] 품목 줄 없음 (예상 재고도 넣은 값도 없음)");
     } catch (e) { L.push("(앱 자료를 다 못 모음)"); }
-    return L.join("\n").slice(0, CHAT_CTX_MAX);
+    /* 12/12 발주 화면 밖 자료(프랩·Forecast·리포트 등)를 뒤에 붙임. 길이는 합쳐서 CHAT_CTX_MAX 안(품목 줄을 먼저 줄임 — 지금은 넉넉함) */
+    let more = ""; try { more = chatMore(q, calcOf); } catch (e) { /* */ }
+    const base = L.join("\n");
+    if (!more) return base.slice(0, CHAT_CTX_MAX);
+    const room = CHAT_CTX_MAX - base.length - 1;
+    if (more.length <= room) return base + "\n" + more;
+    if (room < 2000) return base.slice(0, CHAT_CTX_MAX); /* 품목 줄이 먼저 */
+    return base + "\n" + more.slice(0, more.lastIndexOf("\n", room - 20)) + "\n(뒤는 길어서 줄임)";
+  }
+  /* ---- 쿠리에게 보내는 '발주 화면 밖' 자료 (12/12 KM "쿠리가 발주앱 모든것을 학습하게") ----
+     프랩·Forecast·인벤토리·야채 입고일·GW 상황판·알림·리포트·자료·설정 값과, 질문에 나온 품목·레시피의 설정·계산 근거를 [앱 자료] 뒤에 붙임.
+     화면과 같은 함수로 냄(숫자가 화면과 같게). 칸마다 따로 try — 한 칸이 깨져도 나머지는 감. 읽기만 함(시트에 쓰지 않음). 시험: order-src/test/chatctx.mjs */
+  const CHAT_MORE_MAX = 26000;
+  const VIEW_KO = { main: "발주", forecast: "Forecast", files: "자료 · 연결", report: "리포트", help: "사용방법", loc: "발주 품목 설정", log: "발주시트", veg: "야채 입고일", inv: "인벤토리", rec: "레시피", item: "품목 설정", alerts: "알림 · 자동 실행", set: "설정" };
+  const CHAT_STOPW = /^(발주|재고|예상|사용|사용량|필요|필요량|오늘|내일|어제|모레|이번|다음|지난|품목|입고|추천|설정|단위|얼마|얼마나|어떻게|어디|언제|무엇|뭐야|뭐가|알려|계산|근거|이유|정확도|주말|평일|여유|여유분|안전|위험|화면|버튼|쿠리|매장|수량|주문|전송|시켜|넣어|많이|적게|자세히|하루|이번주|다음주|모자라|모자랄|남아|남는|충분|확인|있어|없어|해줘|보여|레시피|프랩|메뉴|소스|만들|만드는|방법|재료|다시|그리고|지금|그럼|그러면|아까|이거|그거|저거|이건|그건|진짜|정말|혹시|근데|그런데|아직|이미|벌써|바로|먼저|나중|같이|계속|조금|너무|제일|가장|그냥|한번|말고|대신|때문|간략|짧게|길게)$/;
+  /* 질문 낱말: 조사를 뗀 것과 안 뗀 것을 같이 봄('오이'·'사과'처럼 끝 글자가 조사와 같은 이름이 있어서) */
+  const chatWords = (q) => String(q || "").replace(/[^0-9A-Za-z가-힣]+/g, " ").split(" ").filter(Boolean).map((w) => [w, w.replace(/(으로|에서|부터|까지|보다|처럼|한테|이랑|인데|이야|이요|은|는|이|가|을|를|도|만|의|에|로|랑|과|와|요|야)$/, "")]);
+  /* 질문에 나온 품목·레시피 찾기: 질문 낱말을 1~3개씩 붙여(긴 것부터) 품목 이름·레시피 이름과 맞춰 봄.
+     붙인 말이 맞으면 그 낱말은 다시 안 씀('매드 오일'이 레시피로 맞으면 '매드'로 매드깜빠뉴를 또 집지 않게).
+     2글자 낱말은 이름의 끝말(새송이'버섯')이거나 이름의 절반 넘게 덮을 때만('매드'로 매드깜빠뉴는 안 집음), 너무 여러 개에 맞으면 흔한 말로 보고 뺌 */
+  function chatFind(q, M) {
+    const toks = chatWords(q).slice(0, 40), used = new Set(), items = new Map(), recs = new Map();
+    const its = M.items.filter((i) => !i.ledgerOnly).map((it) => ({ it, n: norm(it.name), c: norm(cardName(it)) }));
+    const ko = new Map(); /* 프랩 레시피는 PDF 이름이 영어(Mad Oil)라 프랩 시트의 한글 이름(매드 오일)도 같이 맞춰 봄 */
+    try { (M.prepSheet || []).forEach((x) => { const pdf = prepPdfOf(M, x); if (pdf && pdf.name && !ko.has(pdf.name)) ko.set(pdf.name, x.name); }); } catch (e) { /* */ }
+    const rcs = [...recList("prep").map((r) => ({ r, kind: "prep", ko: ko.get(r.name) || "" })), ...recList("line").map((r) => ({ r, kind: "line", ko: "" }))].map((x) => ({ ...x, keys: [...new Set([x.r.name, x.r.short, x.ko].map(recKey).filter(Boolean))] }));
+    const fits = (w, k) => k === w || (w.length >= 2 && k.includes(w) && (w.length >= 3 || k.endsWith(w) || w.length * 2 >= k.length));
+    for (let n = Math.min(3, toks.length); n >= 1; n--) for (let i = 0; i + n <= toks.length; i++) {
+      let skip = false; for (let j = i; j < i + n; j++) if (used.has(j)) skip = true;
+      if (skip) continue;
+      const head = toks.slice(i, i + n - 1).map((t) => t[0]).join(""), last = toks[i + n - 1];
+      if (n === 1 && (CHAT_STOPW.test(last[0]) || CHAT_STOPW.test(last[1]))) continue;
+      for (const tail of [...new Set(last)]) {
+        const raw = head + tail, wi = norm(raw), wr = recKey(raw); let got = false;
+        if (wi && !CHAT_STOPW.test(wi)) {
+          const ex = its.filter((x) => x.c === wi || x.n === wi), hit = ex.length ? ex : its.filter((x) => fits(wi, x.n));
+          if (hit.length && (ex.length || hit.length <= 6)) { got = true; hit.forEach((x) => { const sc = wi.length + (ex.length ? 10 : 0) + wi.length / Math.max(1, x.n.length); if (!(items.get(x.it.key) >= sc)) items.set(x.it.key, sc); }); }
+        }
+        if (wr.length >= 2 && !CHAT_STOPW.test(wr)) {
+          const ex = rcs.filter((x) => x.keys.includes(wr)), hit = ex.length ? ex : rcs.filter((x) => x.keys.some((k) => fits(wr, k)));
+          if (hit.length && (ex.length || hit.length <= 4)) { got = true; hit.forEach((x) => { const id = x.kind + ":" + x.r.name, sc = wr.length + (ex.length ? 10 : 0) + wr.length / Math.max(1, x.keys[0].length); if (!(recs.get(id) && recs.get(id).sc >= sc)) recs.set(id, { sc, x }); }); }
+        }
+        if (got) { for (let j = i; j < i + n; j++) used.add(j); break; }
+      }
+    }
+    return { items: [...items].sort((p, q2) => q2[1] - p[1]).map(([k]) => M.items.find((i) => i.key === k)), recs: [...recs.values()].sort((p, q2) => q2.sc - p.sc).map((v) => v.x) };
+  }
+  function chatMore(q, calcOf) {
+    const S = [], M = model(), dd = (d) => `${mmdd(d)}(${DOW[dow(d)]})`, md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`, f1 = (x) => (x == null || !isFinite(x) ? "-" : String(Math.round(x * 10) / 10));
+    const hm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    const sec = (name, fn) => { try { const a = fn(); if (a && a.length) S.push({ name, lines: a }); } catch (e) { /* 한 칸이 깨져도 나머지는 보냄 */ } };
+    const SN = { ok: "정상", warn: "늦음", bad: "확인 필요", none: "아직 없음", info: "참고" };
+    const prevQ = (() => { try { const u = chatMsgs().filter((m) => m.r === "u").pop(); return u && Date.now() - (u.at || 0) < 30 * 60e3 ? String(u.t || "") : ""; } catch (e) { return ""; } })();
+    const find = (t) => { try { return chatFind(t, M); } catch (e) { return { items: [], recs: [] }; } };
+    let F = find(q); if (!F.items.length && !F.recs.length && prevQ) { const P = find(prevQ); F = { items: P.items.slice(0, 2), recs: P.recs.slice(0, 1) }; } /* 이번 질문에 없으면 바로 앞 질문에서(이어 묻기) */
+    /* 주제: 질문(과 바로 앞 질문)에 그 화면 말이 있거나 지금 그 화면을 보고 있으면 줄을 다 보내고, 아니면 요약만(글자 수 = 쿠리 비용). '전체·요약·뭐부터' 같은 넓은 질문은 다 보냄 */
+    const qq = `${q || ""} ${prevQ}`, dk = (() => { try { return curView === "main" ? dockKeyOf("main") : curView; } catch (e) { return ""; } })();
+    const broad = /뭐부터|뭘 ?해야|뭐 ?해야|할 ?일|전체|전부|모든|모두|요약|브리핑|한눈|다 ?알려|빠진 ?[거게것]|놓친/.test(q || "");
+    const on = (re, ...views) => broad || re.test(qq) || views.includes(dk);
+    const T = {
+      prep: on(/프랩|프렙|prep|만들|준비|on ?hand|온핸드|쉘프|배치/i, "prep"),
+      foh: on(/foh|홀|음료|주류|와인|맥주|시럽|커피|bar|엑스포|expo|지난번|언제 ?시|마지막 ?발주/i, "foh"),
+      veg: on(/야채|채소|입고일|사용기한|유통기한|보관|신선|새싹|오래|상한|버려|폐기/, "veg"),
+      rep: on(/정확도|오차|적중|학습|두뇌|bom|검증|리포트|데이터 ?요청|채점|어긋|더 ?쓴|덜 ?쓴|1tb|무게|범위/i, "report"),
+      file: on(/월별|파일|올[려린리]|수불|메뉴별|연결|숨[긴김겨기]|7일|일주일|세기|업로드|pdf|안 ?보[여이]|사라|없어졌/i, "files", "loc"),
+    };
+    const cut = new Set(); /* 요약만 보낸 칸 이름 */
+
+    // ① 질문에 나온 품목: 설정 · 계산 근거 · 최근 기록 (이번 질문에 없으면 바로 앞 질문에서)
+    sec("질문에 나온 품목 자세히", () => {
+      const its = F.items.slice(0, 3);
+      if (!its.length) return null;
+      const a = ["[질문에 나온 품목 자세히 · 품목 설정(설정 › 발주 품목 설정 › 품목의 [설정])과 계산 근거 · A = 월 수불현황으로 본 사용량, B = 메뉴 판매 × 레시피로 본 사용량]"];
+      let BR = null, BM = null, bm = null; try { BR = brainData(M); } catch (e) { /* */ } try { bm = bomPick(M); BM = bm ? bomData(M, bm) : null; } catch (e) { /* */ }
+      const inp = todayInput();
+      its.forEach((it) => {
+        const c = (db.itemCfg || {})[it.key] || {}, u = it.pk.stock || it.unit || "", ou = it.pk.order || u, LS = it.foh ? LOCS_FOH : LOCS, L = locOf(it), v = { s: "", o: "", ...(inp[it.key] || {}) };
+        a.push(`■ ${it.name}${cardName(it) !== it.name ? ` (카드 이름 ${cardName(it)})` : ""}`);
+        const set = [`${it.foh ? "FOH" : "BOH"} ${(LS.find(([k]) => k === L) || [, L])[1]}`, it.vendor ? `업체 ${it.vendor}` : "", it.hidden ? "숨김(발주 목록·추천·86에서 빠짐)" : "발주 목록에 보임"];
+        if (!it.foh) set.push(`여유분 ${SS_LV[ssLvOf(it)][0]}`);
+        if (c.recipeOnly) set.push("레시피로만 계산");
+        if (num(c.useK) > 0 && num(c.useK) !== 1) set.push(`사용량 배수 ${c.useK}`);
+        if (num(c.shelf) > 0) set.push(`유통기한 ${c.shelf}일`);
+        if (it.thaw > 0) set.push(`해동 ${it.thaw}일(입고 다음 날부터 씀)`);
+        if (it.box) set.push(`1${it.boxLabel || "BOX"} = ${it.box}${u}`);
+        if ((it.pk.mult || 1) > 1) set.push(`${it.pk.mult}${ou} 단위로 발주`);
+        if (it.pk.g || it.pk.ml) set.push(`1${u} = ${won(it.pk.g || it.pk.ml)}${it.pk.g ? "g" : "ml"}`);
+        if (plainNow(it)) set.push("재고·발주만 하는 품목(사용량 계산 없음)");
+        try { const vc = vcfg(it); if (vc.days) set.push(`발주 요일 ${vc.days.map((x) => DOW[x]).join("·")}`); if (vc.off.some((d) => d >= TODAY)) set.push(`발주 없는 날 ${vc.off.filter((d) => d >= TODAY).slice(0, 3).map(dd).join("·")}`); } catch (e) { /* */ }
+        a.push("- 설정: " + set.filter(Boolean).join(" · "));
+        try {
+          const w = orderWindowFor(it, TODAY), m = calcOf && calcOf.get(it.key), r = m && m.r && !m.r.none ? m.r : (() => { const z = calc(it, w, 0, 0); return z.none ? null : z; })();
+          if (r) {
+            const ab = r.useA != null && r.useB != null && r.wA != null ? ` (A ${f1(r.useA)} · B ${f1(r.useB)} · A 비중 ${Math.round(r.wA * 100)}%)` : r.useA != null ? " (A 수불현황만)" : r.useB != null ? " (B 레시피만)" : " (센 값으로 배운 사용량)";
+            a.push(`- 계산: ${w.canOrder === false ? "오늘은 발주일 아님 · " : ""}이번 발주 ${dd(w.deliv)} 입고 · ${w.days}일치 예상 매출 ${won(w.gross)}원 → 사용 예상 ${f1(r.use)}${u}${ab} · 범위 ±${f1(r.sd)} · 안전재고 ${f1(r.ss)}${r.wkPlus > 0 ? `(주말 여유 ${f1(r.wkPlus)} 포함)` : ""} → 필요 ${f1(r.need)}${u}`
+              + (m && m.r && !m.r.none ? ` · 재고 ${f1(m.sv)}${m.est ? "(예상)" : "(셈)"} + 들어올 입고 ${f1(m.inc)} → 모자람 ${f1(Math.max(0, r.short))} → 묶음 올림 → 추천 ${f1(r.orderQty)}${ou}` : "")
+              + (r.preShort > 0.05 ? ` · 입고 전에 ${f1(r.preShort)} 모자랄 수 있음(이번 발주로는 못 메움)` : "") + (r.batch && r.batch.notes && r.batch.notes.length ? " · 프랩 배치 반영" : "") + (r.flags && r.flags.length ? ` · 표시: ${r.flags.join(", ")}` : ""));
+          }
+        } catch (e) { /* */ }
+        try { const inc = []; for (let k = 0; k <= 7; k++) { const d = addDays(TODAY, k), n = arrOnDay(it, d); if (n > 0) inc.push(`${dd(d)} ${f1(n)}`); } if (inc.length) a.push(`- 들어올 입고(이미 시킨 것 · 재고 단위): ${inc.join(" · ")}`); } catch (e) { /* */ }
+        try { const h = []; for (let k = 0; k <= 14; k++) { const d = addDays(TODAY, -k), x = (db["input." + d] || {})[it.key]; if (!x) continue; const s = counted(x) ? `재고 ${x.s}` : "", o = num(x.o) > 0 ? `발주 ${x.o}` : ""; if (s || o) h.push(`${dd(d)} ${[s, o].filter(Boolean).join(" ")}`); } if (h.length) a.push(`- 최근 15일 기록(앱에 넣은 값 · 재고 ${it.box ? it.boxLabel || "BOX" : u} · 발주 ${ou}): ${h.join(" · ")}`); } catch (e) { /* */ }
+        try { const fl = fohLast(it); if (fl) a.push(`- 지난번 발주(MIS 주문현황): ${dd(fl.d)} ${r1(fl.q)}${ou} · 4주 ${fl.n4}번`); } catch (e) { /* */ }
+        try { const wk = weeklyOf(it); if (wk) a.push(`- 7일 세기 품목(거의 발주 안 함): 마지막 센 날 ${dd(wk.last)} · 다음 셀 날 ${dd(wk.next)}`); } catch (e) { /* */ }
+        try { const b = BR && BR.rows.find((x) => x.key === it.key); if (b && b.n) a.push(`- 발주 두뇌(최근 28일 예상 재고 채점): 맞음 ${b.hit}/${b.n} · 실제 ${bomFmt(b.sa)} / 계산 ${bomFmt(b.sp)}${b.unit} · ${BR_ST[b.state][0]} · ${b.src}`); } catch (e) { /* */ }
+        try { const b = BM && BM.rows.find((x) => x.key === it.key); if (b) a.push(`- BOM 검증(${+bm.slice(5)}월): 실제 ${bomFmt(b.act)} · 앱 레시피 ${bomFmt(b.app)} · MIS 이론 ${bomFmt(b.mt)}${b.unit} · ${b.why}`); } catch (e) { /* */ }
+        try { const use = new Set(); [...M.liveLine, ...M.livePrep].forEach((rc) => rc.ing.forEach((ing) => { const t = M.resolveIng(ing.n); if (t && t.kind === "item" && t.id === it.key) use.add(String(rc.short || rc.name).replace(/\s*\(.*?\)\s*$/, "")); })); if (use.size) a.push(`- 이 품목을 쓰는 레시피(${use.size}개): ${[...use].slice(0, 8).join(", ")}${use.size > 8 ? ` 외 ${use.size - 8}개` : ""}`); } catch (e) { /* */ }
+      });
+      return a;
+    });
+
+    // ② 질문에 나온 레시피 (레시피 탭의 자세히 보기와 같은 자료)
+    sec("질문에 나온 레시피", () => {
+      const rs = F.recs.slice(0, 2); if (!rs.length) return null;
+      const a = ["[질문에 나온 레시피 · 레시피 탭과 같은 자료(올린 레시피 PDF 기준)]"];
+      rs.forEach(({ r, kind, ko }) => {
+        const yl = String(r.yield || "").trim(), ing = (r.ing || []).filter((x) => x && x.n), st = recSteps(r, kind), pt = recPoints(r, kind), tm = recTimeSum(r, kind);
+        a.push(`■ ${kind === "prep" ? "Prep" : "Line"} ${recCode(r)} ${ko || recTitle(r)}${(ko || recTitle(r)) !== r.name ? ` (${r.name})` : ""}${yl ? ` · 수율 ${yl}` : ""}${num(r.shelf) > 0 ? ` · 쉘프라이프 ${num(r.shelf)}일` : ""}${tm.length ? ` · ${tm.join(" · ")}` : ""}`);
+        if (ing.length) a.push("- 재료: " + ing.slice(0, 24).map((x) => `${x.n}${x.w || x.v ? ` ${[x.w, x.v].filter(Boolean).join(" / ")}` : ""}`).join(" · "));
+        if (pt.size.length) a.push("- 크기: " + pt.size.slice(0, 4).join(" / "));
+        if (st.steps.length) a.push("- 순서: " + st.steps.slice(0, 10).map((t, i) => `${i + 1}. ${String(t).replace(/^\s*\d+\s*[.)]\s*/, "").slice(0, 110)}`).join(" "));
+        if (pt.ccp.length) a.push("- 주의: " + pt.ccp.slice(0, 3).map((t) => String(t).slice(0, 110)).join(" / "));
+      });
+      return a;
+    });
+
+    // ③ 지금 앱 상태 (설정 화면과 같은 값)
+    sec("지금 앱 상태", () => {
+      const items = M.items.filter((i) => !i.ledgerOnly), boh = items.filter((i) => !i.foh && !i.hidden), hid = items.filter((i) => i.hidden).length, guess = boh.filter((i) => !((db.itemCfg || {})[i.key] || {}).loc).length;
+      const view = curView === "main" ? ({ order: "발주(BOH)", foh: "FOH 발주", prep: "프랩" }[dockKeyOf("main")] || "발주") : VIEW_KO[curView] || curView;
+      const ag = db.misAgent || {}, ago = ag.at ? Math.round((Date.now() - ag.at) / 60e3) : null, nowH = new Date().getHours() + new Date().getMinutes() / 60;
+      return ["[지금 앱 상태 · 설정 화면과 같은 값]",
+        `보고 있는 화면 ${view} · 사전발주 ${preMode ? `ON(${dd(pDay())} 발주를 미리 보는 중)` : "OFF"} · 발주 화면 정렬 ${{ need: "발주필요순", sheet: "발주품목순", order: "주문현황" }[sortSel] || sortSel} · 주말 여유분 ${Math.round(weekendPlus() * 100)}% · ${dow(TODAY) === 0 ? "금일 발주 없음(일요일)" : nowH >= ORDER_CUTOFF_H ? "금일 발주 마감(14:30 지남)" : "금일 발주 가능(14:30 마감)"}`,
+        `발주 품목(BOH): ${LOCS.map(([k, t]) => `${t} ${boh.filter((i) => locOf(i) === k).length}`).join(" · ")}${guess ? ` · 위치 추정 ${guess}` : " · 위치 모두 확인됨"}${hid ? ` · 숨김 ${hid}` : ""} · FOH 품목 ${items.filter((i) => i.foh && !i.hidden).length}`,
+        `구글 시트 ${!API ? "주소 없음(이 폰에만 저장)" : online ? "연결됨" : "연결 안 됨(이 폰에만 저장 중)"}${pendLeft() ? ` · 아직 못 보낸 입력 ${pendLeft()}개(신호가 잡히면 저절로 보냄)` : ""} · 버튼 비밀번호 ${pinOn() ? "있음" : "없음"} · 매장 PC ${ago == null ? "신호 없음" : `신호 ${ago < 60 ? ago + "분" : Math.round(ago / 60) + "시간"} 전`}${ag.ver ? `(GW Agent ${ag.ver})` : ""} · 쿠리 지식 열쇠 ${kbKey ? "이 폰에 있음" : "이 폰에 없음"}`];
+    });
+
+    // ④ Forecast: 이번 주와 다음 주 (Forecast 화면과 같은 값 + 앱이 계산에 쓰는 값)
+    sec("Forecast", () => {
+      const a = ["[Forecast 화면(설정 › Forecast) · 하루 Gross Sales(원) · 줄: 날짜 | 데이터 예상(앱이 지난 실적으로 낸 값, 만원 단위) | Forecast(점장이 넣은 값) | 실제 | 오차 = (실제 − Forecast) ÷ Forecast | 계산값 = 오늘부터 발주·프랩 계산에 쓰는 하루 매출]"];
+      const fc = db.forecast || {}, man = (v) => (v > 0 ? won(Math.round(v / 1e4) * 1e4) : "–"), w0 = mondayOf(TODAY), srcN = { fc: "Forecast를 앱이 보정", est: "데이터 예상", act: "실적", none: "없음" };
+      for (let wkI = 0; wkI < 2; wkI++) {
+        const ws = addDays(w0, 7 * wkI); let sf = 0, sa = 0, sfa = 0, sde = 0, n = 0, tile = 0, ent = 0;
+        for (let i = 0; i < 7; i++) {
+          const d = addDays(ws, i), x = fc[d] || {}, de = dataForecast(d) || 0, fv = num(x.fc) || 0, av = num(x.act);
+          sf += fv; sde += de; if (isFinite(av)) { sa += av; sfa += fv; n++; }
+          try { const gg = dayGross(d, false); tile += gg.v; if (gg.src === "fc") ent++; } catch (e) { /* */ }
+          let t = `${dd(d)}${d === TODAY ? " 오늘" : ""}${isHoliday(d) ? " 공휴일" : ""} | ${man(de)} | ${isFinite(num(x.fc)) ? won(num(x.fc)) : "빈칸"} | ${isFinite(av) ? won(av) : "–"}`;
+          if (isFinite(av) && fv > 0) { const r = (av - fv) / fv * 100; t += ` | ${r >= 0 ? "+" : ""}${r.toFixed(0)}%`; }
+          if (d >= TODAY) { const g = dayGross(d, false), pc = g.src === "fc" && fv > 0 ? Math.round((g.v / fv - 1) * 100) : 0; t += ` | 계산값 ${won(g.v)}(${srcN[g.src] || g.src}${pc ? ` ${pc > 0 ? "+" : ""}${pc}%` : ""})`; }
+          const ex = [];
+          try { const why = dfWhyText(d); if (why) ex.push(why); } catch (e) { /* */ }
+          try { const ev = evDay(d); if (ev && ev.n) ex.push(`${ev.exh ? "전시회" : ev.conv ? "컨벤션" : "행사"}${famConv(d) ? "·가족" : ""} ${(ev.names || []).map(famName).slice(0, 2).join(", ")}${num(ev.exp) > 0 ? ` 예상 관람 ${won(num(ev.exp))}명` : ""}`); } catch (e) { /* */ }
+          try { const pr = promoDay(d); if (pr.length) ex.push(`프로모션 ${pr.map((p) => p.n).join(", ")}`); } catch (e) { /* */ }
+          try { const near = schoolDay(d).filter(schoolNear); if (near.length) ex.push(`${[...new Set(near.map((e) => e.k || "졸업식"))].join("·")} ${near.map((e) => e.n).slice(0, 3).join(", ")}`); } catch (e) { /* */ }
+          if (ex.length) t += ` | ${ex.join(" · ")}`;
+          a.push(t);
+        }
+        a.push(`${wkI ? "다음 주" : "이번 주"}(${isoWeek(ws).w}주차 ${mmdd(ws)}~${mmdd(addDays(ws, 6))}) 합계: 데이터 예상 ${man(sde)} · 점장이 넣은 Forecast ${won(sf)} · 실제 ${n ? `${won(sa)}(${n}일)` : "–"}${n && sfa ? ` · 실제 ÷ Forecast ${(sa / sfa * 100).toFixed(0)}%(실제가 있는 날끼리)` : ""}${wkI ? "" : ` · 설정 화면 '이번 주 Forecast' 칸 = ${ent ? `${won(tile)}원${ent < 7 ? "(일부 추정)" : ""}(앱이 계산에 쓰는 하루 값 7일 합)` : "입력 필요"}`}`);
+      }
+      return a;
+    });
+
+    // ⑤ 프랩 탭: 오늘 만들 양 (프랩 탭과 같은 계산)
+    sec("프랩 탭", () => {
+      const { g, list, entries } = prepEntries(M, TODAY); if (!list.length) return ["[프랩 탭] 프랩 목록이 없음 (설정 › 월별 자료에서 프랩 시트나 Prep 레시피를 올려야 함)"];
+      const store = db["prepOnhand." + TODAY] || {}, raw = num(((db.forecast || {})[TODAY] || {}).fc), pc = g.src === "fc" && raw > 0 ? Math.round((g.v / raw - 1) * 100) : 0, rows = []; let nIn = 0;
+      entries.forEach(({ name, code, shelf, ex, id }) => {
+        const unit = ex ? ex.unit : "", dp = ex ? prepDisp(unit, ex.e) : { u: "", f: 1 }; if (ex && ex.label && dp.f === 1) dp.u = ex.label;
+        const s = store[id] ?? ""; let need = "재고를 넣어야 나옴", pr = 0;
+        if (!ex) need = "모름(레시피 연결 없음)";
+        else if (s !== "") {
+          nIn++; let r = prepTarget(ex, shelf) - (num(s) * dp.f || 0);
+          if (r <= ex.e * 0.03) need = "충분";
+          else { if (ex.step > 1 || ex.unit === "EA") r = Math.ceil(r / (ex.step || 1) - 1e-9) * (ex.step || 1); need = `${prepRpu(r / dp.f, dp.u, true)}${dp.u}`; pr = r / Math.max(1e-9, ex.e); }
+        }
+        rows.push({ pr, k: recKey(name), nm: `${name} ${need}`, t: `${code ? code + " " : ""}${name} | ${shelf ? `${shelf}${shelf > 1 ? "days" : "day"}` : "-"} | 예상 ${ex ? prepRpu(ex.e / dp.f, dp.u) + dp.u : "–"}${s === "" && ex ? "" : ` | 재고 ${s === "" ? "안 넣음" : s + dp.u} | 필요량 ${need}`}${ex && ex.hot ? ` | ${ex.hot}` : ""}` });
+      });
+      const top = rows.filter((x) => x.pr > 0).sort((x, y) => y.pr - x.pr).slice(0, 8).map((x) => x.nm);
+      const asked = new Set(F.recs.filter((x) => x.kind === "prep").flatMap((x) => x.keys || []));
+      const show = T.prep ? rows : rows.filter((x) => asked.has(x.k)); if (!T.prep) cut.add("프랩 탭");
+      return [`[프랩 탭 · 오늘 ${DOW[dow(TODAY)]}요일 Forecast ${won(g.v)}원${g.src === "fc" ? (pc ? `(보정 ${pc > 0 ? "+" : ""}${pc}%)` : "") : "(추정)"} 기준 · 프랩 ${entries.length}개 · 오늘 재고 넣은 것 ${nIn}개]`,
+        "줄 읽는 법: 번호 이름 | 쉘프라이프 | 예상 = 이 프랩을 쓸 양(하루 쓰는 프랩은 오늘 하루, 2days 넘는 프랩은 쉘프라이프 절반 기간) | 재고 = 프랩 탭에 오늘 넣은 On Hand | 필요량 = 오늘 만들 양(충분 = 안 만들어도 됨) · 재고를 안 넣은 프랩은 예상까지만 적음(필요량은 재고를 넣어야 나옴)",
+        nIn ? (top.length ? `필요량이 예상에 견줘 큰 순서(먼저 만들 것): ${top.join(", ")}` : "재고를 넣은 프랩은 모두 충분") : "오늘은 아직 프랩 재고를 하나도 안 넣어서 필요량이 없음 → 프랩 탭에서 재고(On Hand)를 넣으면 만들 양이 나옴",
+        ...show.map((x) => x.t)];
+    });
+
+    // ⑥ FOH: 재고·발주만 하는 품목(사용량 계산이 없는 품목)의 지난 발주
+    sec("FOH 재고·발주만 품목", () => {
+      const inp = todayInput(), rows = []; let nOff = 0;
+      M.items.forEach((it) => { if (!it.foh || it.hidden || !plainNow(it)) return; const fl = fohLast(it), v = inp[it.key] || {}, ou = it.pk.order || it.pk.stock || "", od = isOrderDay(it, TODAY), pe = (() => { try { return od && vcfg(it).days ? plainEst(it, TODAY) : null; } catch (e) { return null; } })(); if (!od) nOff++; /* 예상 재고는 카드처럼 발주일에만 */
+        rows.push({ od, t: `${it.key} ${it.vendor || ""} | ${fl ? `지난번 ${dd(fl.d)} ${r1(fl.q)}${ou} · 4주 ${fl.n4}번` : "최근 발주 없음"}${pe && isFinite(pe.v) ? ` | 예상 재고 ${f1(pe.v)}` : ""}${counted(v) || num(v.o) > 0 ? ` | 오늘${counted(v) ? ` 재고 ${v.s}` : ""}${num(v.o) > 0 ? ` 넣음 ${v.o}${ou}` : ""}` : ""}` }); });
+      if (!rows.length) return null;
+      const allOff = nOff === rows.length, head = `[FOH 발주 탭 · 재고·발주만 하는 품목 ${rows.length}개(사용량 계산 없음 · 센 날이 ${PLAIN_N}번 모이면 계산 시작) · 지난번 = MIS 주문현황 기준${allOff ? " · 오늘은 모두 발주일 아님" : nOff ? ` · 오늘 발주일 아닌 것 ${nOff}개` : ""}]`;
+      let days = ""; try { days = [...new Set(M.items.filter((i) => i.foh && !i.hidden && i.vendor).map((i) => i.vendor))].map((v) => { const c = vcfg({ vendor: v }); return c.days || c.off.includes(TODAY) ? `${shortV(v)} ${c.off.includes(TODAY) ? "오늘 휴무(구매팀 공지)" : c.days.map((x) => DOW[x]).join("·")}` : ""; }).filter(Boolean).join(" · "); } catch (e) { /* */ }
+      const dayLine = days ? `업체 발주 요일: ${days} · 오늘 발주일이 아닌 업체 품목은 FOH 탭 맨 아래 '숨김'에 접혀 있음(누르면 펼침)` : "";
+      if (!T.foh) { cut.add("FOH 재고·발주만 품목"); return [head, dayLine].filter(Boolean); }
+      return [head, dayLine, "줄: 품목 업체 | 지난번 발주 · 4주 횟수 | 예상 재고(발주일에만 · 입고 + 수불부 사용량으로 계산) | 오늘 센 재고·넣은 발주(있을 때만)", ...rows.map((x) => x.t + (!allOff && !x.od ? " · 오늘 발주일 아님" : ""))].filter(Boolean);
+    });
+
+    // ⑦ 인벤토리 탭 (월재고 세기 진행)
+    sec("인벤토리", () => {
+      const P = invProg(M), gs = new Map(); P.T.rows.forEach((r) => { const x = gs.get(r.g) || { n: 0, c: 0 }; if (!r.stop) { x.n++; if (r.counted) x.c++; } gs.set(r.g, x); });
+      const off = P.T.rows.filter((r) => r.it && r.counted && invOff(r.tot, P.EXP.get(r.key))).slice(0, 8).map((r) => `${r.name} 센 값 ${invF(r.tot)} / 예상 ${invF(P.EXP.get(r.key))}`);
+      const a = [`[인벤토리 탭(월재고 마감용 재고 세기 · 발주 계산에는 안 씀) · ${md(invDay())} 기록 · 원자재 ${P.rc}/${P.need} · 프랩 ${P.pc}/${P.preps.length} 셈]`, `구역별 센 것: ${[...gs].map(([g, x]) => `${g} ${x.c}/${x.n}`).join(" · ")}`];
+      if (off.length) a.push(`예상 재고와 차이 큰 것(확인 필요 ${P.offN}개): ${off.join(" · ")}`);
+      if (P.T.bad.length) a.push(`환산 못 한 것: ${P.T.bad.slice(0, 6).join(", ")}`);
+      return a;
+    });
+
+    // ⑧ 야채 입고일 표
+    sec("야채 입고일", () => {
+      const rows = vegRows(M); if (!rows.length) return null;
+      const m2 = (d) => `${md(d)}(${DOW[dow(d)]})`, stN = { over: "사용기한 지남", soon: "사용기한 곧(내일까지)", ok: "" };
+      return [`[야채 입고일 화면(설정 › 더 보기 › 자료 · 연결 › 야채 입고일) · 새싹농산 BOH ${rows.length}개 · 줄: 품목 | 재고 | 남은 재고 중 가장 오래된 입고일(며칠째) | 사용기한 = 그 입고일 + 보관일 | 최근 입고 · 남은 재고는 최근 입고분부터 거꾸로 채워 봄(먼저 온 것부터 썼다고 봄)]`,
+        `사용기한 지남 ${rows.filter((r) => r.st === "over").length}개 · 곧 ${rows.filter((r) => r.st === "soon").length}개`,
+        ...(T.veg ? rows : (cut.add("야채 입고일"), rows.filter((r) => r.st === "over" || r.st === "soon"))).map((r) => `${cardName(r.it)} | ${r.stock == null ? "모름" : f1(r.stock) + (r.it.pk.stock || "") + (r.cnt ? " 셈" : " 예상")} | ${r.oldest ? `${m2(r.oldest)} 입고분(${r.ageD}일째)` : "입고 기록 없음"}${r.old ? " · 그 전 입고분도 남음" : ""} | ${r.until ? m2(r.until) : "모름"}${stN[r.st] ? " " + stN[r.st] : ""} · 보관 ${r.vd ? r.vd.d + "일" + (r.vd.set ? "" : "(기본값)") : "모름"} | ${r.last ? `최근 입고 ${m2(r.last.d)} ${f1(r.last.q)}` : "4주 안 입고 없음"}`)];
+    });
+
+    // ⑨ GW 상황판
+    sec("GW 상황판", () => {
+      const rows = gwHealth(), bad = rows.filter((r) => r.s === "bad").length, warn = rows.filter((r) => r.s === "warn").length, sold = [];
+      for (let d = mondayOf(TODAY); d <= TODAY; d = addDays(d, 1)) Object.keys(db["soldout." + d] || {}).forEach((k) => sold.push(`${k}(${dd(d)})`));
+      let n86 = null; try { n86 = risk86(M, todayInput()).length; } catch (e) { /* */ }
+      return [`[GW 상황판(설정 › 매장 PC · 알림 › GW 상황판) · ${bad ? `확인 필요 ${bad}` : warn ? `늦음 ${warn}` : "이상 없음"} · 매장 PC가 MIS에서 받아 오는 자료가 어디까지 왔는지]`,
+        rows.map((r) => `${r.t} ${r.v}${r.sub ? `(${r.sub})` : ""}${r.s === "ok" ? "" : ` [${SN[r.s] || r.s}]`}`).join(" · "),
+        `${nightNow() ? "내일" : "오늘"} 86 위험 ${n86 == null ? "모름" : n86 + "개"} · 이번 주 품절 기록 ${sold.length}번${sold.length ? `: ${sold.slice(0, 6).join(", ")}` : ""}`];
+    });
+
+    // ⑩ 알림 · 자동 실행
+    sec("알림 · 자동 실행", () => {
+      const c = lcCfg(), run = lcRunAt(c.time), days = lcDays(), last = days[0], lc = last ? db[last] : null, ag = db.misAgent || {}, mode = ((db.invCfg || {}).misMode) || "copy";
+      const a = [`[알림 · 자동 실행 화면(설정 › 매장 PC · 알림 › 라인체크 알림)]`,
+        `라인체크 알림 ${c.on ? "켬" : "끔"} · 마지막 확인 시각 ${c.time}${run == null ? "(20시 뒤라 매장 PC가 확인 못 함)" : `(매장 PC가 도는 12·16·20시 중 ${run}:00에 확인)`} · 런치 먼저 확인 ${c.lunch || "안 함"} · 볼 구역 ${Object.keys(c.secs).filter((k) => c.secs[k]).join("·") || "없음"} · 알릴 것 ${[c.x ? "X" : "", c.kinds.chk ? "체크 빠짐" : "", c.kinds.inp ? "온도·입력 빠짐" : "", c.kinds.pic ? "사진 빠짐" : ""].filter(Boolean).join("·")} · 빠짐 ${c.min}개부터 알림 · 제외 낱말 ${c.skip || "없음"} · 일요일 쉬기 ${c.skipSun ? "켬" : "끔"}`];
+      if (lc) a.push(`마지막 확인 ${last.slice(15).replace("-", "/")} ${lc.at ? hm(lc.at) : ""}${lc.phase === "lunch" ? "(런치만)" : ""} · ${lcMarks(lc.status) || "표시 없음"}${(lc.x || []).length ? ` · X ${lc.x.length}` : ""}${Object.keys(lc.why || {}).map((k) => ` · ${k} 빠짐 ${lc.why[k].items != null ? lc.why[k].items : lcUniq(lc.why[k].miss).length}(${lcUniq(lc.why[k].miss).slice(0, 4).join(", ")})`).join("")}${lc.sent ? ` · 보낸 알림: ${String(lc.sent).slice(0, 80)}` : lc.say ? ` · 알림 안 보냄: ${String(lc.say).slice(0, 60)}` : ""}`);
+      else a.push("라인체크를 확인한 기록이 아직 없음");
+      a.push(`인벤토리 → MIS 실사재고: ${{ copy: "복사해서 직접 입력(지금 방식)", fill: "PC가 채워만 두기(준비 중)", save: "PC가 저장까지(준비 중)" }[mode] || mode} · 매장 PC 자동 수집 ${ag.auto === 0 ? "꺼짐" : ag.auto == null ? "모름" : "켜짐"}(매장 PC 크롬의 GW Agent 확장에서 켜고 끔)`);
+      return a;
+    });
+
+    // ⑪ 리포트: 발주 정확도
+    sec("발주 정확도", () => {
+      const { byWeek, weeks } = repWeeks(M); if (!weeks.length) return ["[발주 정확도] 채점 기록이 아직 없음 (같은 품목 재고를 다른 날 두 번 이상 넣으면 채점)"];
+      const w = weeks[weeks.length - 1], list = byWeek.get(w), pl = weeks.length > 1 ? byWeek.get(weeks[weeks.length - 2]) : null, acc = repAcc(list, "pF"), prev = pl ? repAcc(pl, "pF") : null, dlt = prev != null ? Math.round(acc - prev) : null;
+      const S2 = repSales(w), hw = repHit(list), hp = pl ? repHit(pl) : null, we = addDays(w, 6), fq = (v, u) => (/^(g|ml|cc)$/i.test(u) ? String(Math.max(1, Math.round(v))) : (Math.round(v * 10) / 10).toFixed(1));
+      const ms = [["C 최종(A·B 결합)", repAcc(list, "pF")], ["A 수불현황", repAcc(list, "pA")], ["B 메뉴별 매출현황", repAcc(list, "pB")]].filter((m) => m[1] != null).map(([n, v]) => `${n} ${(+v.toFixed(1)).toFixed(1)}%`);
+      return [`[발주 정확도 화면(설정 › 더 보기 › 리포트 › 발주 정확도) · ${isoWeek(w).w}주차 ${mmdd(w)} ~ ${mmdd(we)} · 재고 입력 기준]`,
+        `발주 예측 정확도 ${Math.round(acc)}%${dlt == null ? "" : ` (지난주 대비 ${dlt >= 0 ? "▲" : "▼"} ${Math.abs(dlt)}%p)`} · Forecast 정확도 ${S2.act ? Math.round(100 - Math.abs(S2.act - S2.f) / S2.act * 100) + "%" : "–"} · 채점한 품목 ${new Set(list.map((s) => s.key)).size}개 · 재고 입력 ${(db.onhand || []).filter((l) => l.t.slice(0, 10) >= w && l.t.slice(0, 10) <= we).length}건`,
+        `방식별: ${ms.join(" · ")}${hw ? ` · 예상 재고 적중 ${Math.round(hw.hit)}% / 오차 ${hw.wape != null ? Math.round(hw.wape) + "%" : "–"}(${hw.n}번 비교${hp ? ` · 지난주 ${Math.round(hp.hit)}%${hp.wape != null ? ` / ${Math.round(hp.wape)}%` : ""}` : ""})` : ""}`,
+        `지난 주들: ${weeks.slice(-7, -1).map((x) => `${isoWeek(x).w}주 ${Math.round(repAcc(byWeek.get(x), "pF"))}%`).join(" · ") || "없음"}`,
+        ...(T.rep ? [`오차 범위 큰 품목 10개(예상 사용량 대비 ± 범위): ${repWide(M).map((m) => `${m.it.name} ±${fq(Math.max(0.1, m.sd), m.u)}${m.u}(±${Math.round(m.rel * 100)}% · 예상 사용 ${fq(m.use, m.u)}${m.u})`).join(" / ")}`] : (cut.add("발주 정확도"), [])),
+        "뜻: 정확도 = 100 − 품목별 |예상 사용 − 실제 사용| ÷ 실제 사용의 평균(품목마다 100%에서 자름) · 적중 = 예상 재고가 실제 센 값과 1단위(또는 10%) 안으로 맞은 비율 · 오차 = 틀린 양 합 ÷ 센 양 합"];
+    });
+
+    // ⑫ 리포트: 학습 상태 · 발주 두뇌 · BOM 검증 · 데이터 요청
+    sec("학습 상태", () => {
+      const L = learnLevel(M), a = M.withA.length, b = M.withB.length;
+      return [`[학습 상태 화면(설정 › 더 보기 › 리포트 › 학습 상태) · 데이터 학습량 ${L.pct.toFixed(3)}%]`,
+        L.parts.map((p) => `${p.t} ${p.v}(${p.p.toFixed(1)}/${p.max}점)`).join(" · "),
+        `A · 수불현황: 수불현황 + Gross Sales가 있는 달 ${a}개${a ? `(${+M.withA[0].m.slice(5)}월~${+M.withA[a - 1].m.slice(5)}월)` : ""} · ${M.items.filter((i) => i.rateA != null).length}개 품목 / B · 레시피: 메뉴별 판매 + 레시피가 있는 달 ${b}개 · ${M.items.filter((i) => i.rateB != null).length}개 품목 / D · 고정량 + 비례량: ${M.items.filter((i) => i.fixedA > 0).length}개 품목 / G · 재고채점: ${M.scores.filter((x) => !x.src).length}건`];
+    });
+    sec("발주 두뇌", () => {
+      const D = brainData(M), c = {}; D.rows.forEach((x) => { c[x.state] = (c[x.state] || 0) + 1; });
+      const ln = (x) => `${x.name} ${x.n}구간 실제 ${bomFmt(x.sa)} / 계산 ${bomFmt(x.sp)}${x.unit}(${(x.sa / Math.max(x.sp, 1e-9)).toFixed(2)}배)`;
+      const more = D.rows.filter((x) => x.state === "more").sort((p, q2) => q2.gap - p.gap).slice(0, 8), less = D.rows.filter((x) => x.state === "less").sort((p, q2) => p.gap - q2.gap).slice(0, 5), neg = D.bad.slice(0, 5);
+      const log = (db.learnlog || []).slice().sort((p, q2) => (p.t < q2.t ? 1 : -1)).slice(0, 2);
+      const a = [`[발주 두뇌 화면(설정 › 더 보기 › 리포트 › 발주 두뇌) · 최근 28일 센 값으로 앱 계산을 채점]`,
+        `예상 재고 맞음 ${D.N ? Math.round(D.H / D.N * 100) + "%" : "–"}(${D.H}/${D.N}) · 배운 품목 ${D.rows.filter((x) => x.n >= 4).length}/${D.rows.length} · 어긋나는 품목 ${(c.more || 0) + (c.less || 0)}(더 씀 ${c.more || 0} · 덜 씀 ${c.less || 0}) · 잘 맞음 ${c.ok || 0} · 자료 모으는 중 ${c.few || 0} · ${brainSumText()}`];
+      if (!T.rep) { cut.add("발주 두뇌"); return a; }
+      if (more.length) a.push(`계산보다 실제로 더 쓴 품목: ${more.map(ln).join(" / ")}`);
+      if (less.length) a.push(`계산보다 실제로 덜 쓴 품목: ${less.map(ln).join(" / ")}`);
+      if (neg.length) a.push(`기록 확인(센 값이 전날 재고 + 입고보다 많음): ${neg.map((x) => `${x.name} ${md(x.d)} 센 값 ${bomFmt(x.a) === "–" ? 0 : bomFmt(x.a)}${x.unit} > ${md(x.x)} 재고 + 입고 ${bomFmt(x.base) === "–" ? 0 : bomFmt(x.base)}`).join(" / ")}`);
+      if (log.length) a.push(`최근 학습 기록: ${log.map((e) => `${md(e.t.slice(0, 10))} ${e.t.slice(11, 16)}${e.by ? " " + e.by : ""} — ${(e.notes || []).slice(0, 3).map(([k, t]) => String(t).slice(0, 70)).join("; ")}`).join(" / ")}`);
+      return a;
+    });
+    sec("BOM 검증", () => {
+      const m = bomPick(M); if (!m) return ["[BOM 검증] 레시피와 월 자료(메뉴 판매 · 수불부)가 있어야 비교할 수 있음"];
+      const D = bomData(M, m), c = D.cnt, both = (c.ok || 0) + (c.warn || 0) + (c.bad || 0), bad = D.rows.filter((x) => x.st === "bad").slice(0, 10);
+      const a = [`[BOM 검증 화면(설정 › 더 보기 › 리포트 › BOM 검증) · ${+m.slice(5)}월 · 앱 레시피로 낸 사용량을 MIS 이론 사용량·실제 사용량과 견줌]`,
+        `맞음 ${c.ok || 0}${both ? `(${Math.round((c.ok || 0) / both * 100)}%)` : ""} · 조금 다름 ${c.warn || 0} · 크게 다름 ${c.bad || 0} · 레시피 없이 쓰는 품목 ${c.aonly || 0} · MIS 이론에만 있음 ${c.none || 0} · 전체 ${D.rows.length}`];
+      if (!T.rep) { cut.add("BOM 검증"); return a; }
+      if (bad.length) a.push(`크게 다른 품목: ${bad.map((x) => `${x.name} 실제 ${bomFmt(x.act)} · 앱 레시피 ${bomFmt(x.app)} · MIS 이론 ${bomFmt(x.mt)}${x.unit}(${x.why})`).join(" / ")}`);
+      return a;
+    });
+    sec("데이터 요청", () => {
+      const all = dataRequests(M);
+      if (!T.rep) { cut.add("데이터 요청"); return [`[데이터 요청 화면(설정 › 더 보기 › 리포트 › 데이터 요청) · ${all.length}개 · 무게·용량을 알려 주면 계산이 더 정확해지는 것]`]; }
+      return [`[데이터 요청 화면(설정 › 더 보기 › 리포트 › 데이터 요청) · ${all.length}개 · 무게·용량을 알려 주면 계산이 더 정확해지는 것]`,
+        all.length ? all.slice(0, 8).map((r) => (r.kind === "tb" ? `${r.label} 1TB 무게(레시피 ${r.n}줄 · 지금은 물처럼 15g으로 계산)` : `${r.label} 1${r.unit} 용량(레시피 ${r.n}줄 · 지금은 계산에서 빠짐)`)).join(" / ") + (all.length > 8 ? ` 외 ${all.length - 8}개` : "") : "요청할 자료가 없음"];
+    });
+
+    // ⑬ 자료: 월별 자료 · 레시피 · 품목 연결
+    sec("월별 자료", () => {
+      const nowM = TODAY.slice(0, 7), a = [`[월별 자료 화면(설정 › 더 보기 › 자료 · 연결 › 월별 자료) · 달마다 올린 파일]`];
+      const ml = monthList(); if (!T.file && ml.length > 3) cut.add("월별 자료");
+      (T.file ? ml : ml.slice(-3)).forEach((m) => {
+        const d = mget(m), ps = KINDS.map((K) => { const v = d[K.k], inh = !v && (K.k === "line" || K.k === "prep") && hasRecipeBefore(m, K.k); return `${K.t} ${v ? (K.k === "ledger" && v.src === "mis" ? "MIS 자동" : "있음") : inh ? "지난달 것 그대로" : m === nowM ? "달이 끝나면" : "없음"}`; });
+        a.push(`${+m.slice(5)}월${m === nowM ? "(진행 중)" : ""}: ${ps.join(" · ")} · Gross Sales ${num(d.gross) || grossFromForecast(m) ? "있음" : "없음"}`);
+      });
+      return a;
+    });
+    sec("레시피 · 품목 연결", () => {
+      const lastSales = [...M.monthRows].reverse().find((r) => r.theo && Array.isArray(((mget(r.m) || {}).sales || {}).rows)); if (!M.line.length || !lastSales) return ["[레시피 · 품목 연결] Line 레시피와 메뉴별 매출현황을 올리면 연결을 확인할 수 있음"];
+      const ingNames = [...new Set(M.liveLine.concat(M.livePrep).flatMap((r) => r.ing.map((i) => i.n)))], badIng = ingNames.filter((n) => !M.resolveIng(n));
+      const badMenu = mget(lastSales.m).sales.rows.slice().sort((p, q2) => q2.qty - p.qty).filter((s) => { const r = M.resolveMenu(s.menu, s.cat); return !r || r.auto; });
+      return [`[레시피 · 품목 연결 화면(설정 › 더 보기 › 자료 · 연결 › 레시피 · 품목 연결) · 메뉴 ${Math.round(lastSales.menuMapped / Math.max(1, lastSales.menuQty) * 100)}% 연결 · 재료 ${ingNames.length - badIng.length}/${ingNames.length}]`,
+        `확인할 메뉴(연결 안 됨·자동 연결) ${badMenu.length}개${badMenu.length ? `: ${badMenu.slice(0, 6).map((s) => s.menu).join(", ")}` : ""} · 연결 안 된 재료 ${badIng.length}개${badIng.length ? `: ${badIng.slice(0, 8).join(", ")}` : ""}`];
+    });
+
+    // ⑭ 숨긴 품목 · 7일에 한 번 세는 품목
+    sec("숨긴 품목 · 7일 세기", () => {
+      const items = M.items.filter((i) => !i.ledgerOnly), hid = items.filter((i) => i.hidden), inp = todayInput(), wk = [];
+      items.forEach((it) => { if (it.hidden) return; try { const w = weeklyOf(it); if (w) { const st = weeklyState(it, inp[it.key]); wk.push(`${cardName(it)}(다음 ${mmdd(w.next)}${st && !st.fold ? ` · 오늘은 위에 보임: ${{ today: "오늘 넣음", due: "셀 날", low: "모자랄 수 있음" }[st.why] || ""}` : ""})`); } } catch (e) { /* */ } });
+      if (!T.file) { cut.add("숨긴 품목 · 7일 세기"); return [`[숨긴 품목 ${hid.length}개(발주 목록·추천·86 알림에서 빠짐 · 설정 › 발주 품목 설정에서 되돌림) · 7일 세기 품목 ${wk.length}개(거의 발주 안 하는 품목 · 7일에 한 번만 셈 · 셀 날이 아니면 발주 목록 맨 아래에 접힘)]`]; }
+      const a = [`[숨긴 품목 ${hid.length}개(발주 목록·추천·86 알림에서 빠짐 · 설정 › 발주 품목 설정에서 되돌림)] ${hid.slice(0, 40).map((i) => cardName(i)).join(", ")}${hid.length > 40 ? ` 외 ${hid.length - 40}개` : ""}`];
+      if (wk.length) a.push(`[7일 세기 품목 ${wk.length}개(거의 발주 안 하는 품목 · 7일에 한 번만 셈 · 셀 날이 아니면 발주 목록 맨 아래에 접힘)] ${wk.slice(0, 45).join(", ")}${wk.length > 45 ? ` 외 ${wk.length - 45}개` : ""}`);
+      return a;
+    });
+
+    if (!S.length) return "";
+    const toc = `[발주 화면 밖 자료 · 아래 순서로 들어 있음] ${S.map((s) => s.name + (cut.has(s.name) ? "(요약)" : "")).join(" / ")}${cut.size ? "\n(요약) = 줄을 줄여 보낸 칸. 그 화면 이름(프랩 · FOH · 야채 입고일 · 정확도 · 발주 두뇌 · BOM · 월별 자료 · 숨긴 품목)을 넣어 물으면 줄을 다 보냄" : ""}`;
+    let out = [toc, ...S.map((s) => s.lines.join("\n"))].join("\n");
+    if (out.length > CHAT_MORE_MAX) out = out.slice(0, out.lastIndexOf("\n", CHAT_MORE_MAX)) + "\n(뒤는 길어서 줄임)";
+    return out;
   }
   const CHAT_AV = '<img class="oder-av" src="icons/oder-96.webp" alt="" width="28" height="28" decoding="async">'; /* 12/10 KM이 보낸 쿠리 캐릭터(초록 배경을 지운 것) */
   function renderChat() {
@@ -2963,7 +3289,7 @@
     const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + "초"; }, 1000); /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
     try {
       const re = !chatPendPics.length && chatKeep && Date.now() - chatKeep.at < 20 * 60e3 && chatKeep.n < 6 ? chatKeep.pics : [], pics = chatPendPics.length ? chatPendPics : re;
-      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(), ...(kbKey ? { kk: kbKey } : {}), ...(pics.length ? { imgs: pics.map((p) => ({ t: p.t, d: p.d })) } : {}), ...(re.length ? { reimg: 1 } : {}) });
+      const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(t), ...(kbKey ? { kk: kbKey } : {}), ...(pics.length ? { imgs: pics.map((p) => ({ t: p.t, d: p.d })) } : {}), ...(re.length ? { reimg: 1 } : {}) });
       if (chatPendPics.length) chatKeep = { pics: chatPendPics, at: Date.now(), n: 0 }; else if (re.length) chatKeep.n++;
       if (d && d.boardChat) {
         db.boardChat = d.boardChat; lsSave();
@@ -3905,8 +4231,7 @@
     const estTxt = pe ? `예상 ${r1(pe.v)}${it.box ? it.boxLabel : esc(unit)}` : !e0 ? "" : estGap ? "확인" : (() => { const st = countStepOf(it), et = st && e0.v >= st ? e0.v : r1((st ? e0.raw : e0.v) / (it.box || 1)); return `예상 ${et}${it.box ? it.boxLabel : esc(unit)}`; })();
     const yv = (db["input." + addDays(TODAY, -1)] || {})[it.key], sameBtn = v.s === "" && counted(yv) ? `<button type="button" class="samebtn" data-s="${esc(yv.s)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>어제와 같음 <b>${esc(yv.s)}</b></button>` : "";
     // FOH 카드: 이름 아래 한 줄 "지난번 11.16(월) 2BOX · 4주 5번" (11/19 KM "FOH 지난번 줄정렬해서 ㅇㅋ(요일도)") — MIS 주문현황 기준
-    const lastLine = (() => { if (!it.foh) return ""; const h = (it.codes || [it.code]).flatMap((c) => fohHist(c)).sort((a, b) => (a.d < b.d ? 1 : -1)); if (!h.length) return ""; const n4 = h.filter((x) => x.d >= addDays(TODAY, -28)).length;
-      return `<div class="c-last"><span>지난번</span><b>${mmdd(h[0].d)}(${DOW[dow(h[0].d)]})</b><b>${r1(h[0].q)}${esc(ou)}</b><span>4주 ${n4}번</span></div>`; })();
+    const lastLine = (() => { const h = fohLast(it); return h ? `<div class="c-last"><span>지난번</span><b>${mmdd(h.d)}(${DOW[dow(h.d)]})</b><b>${r1(h.q)}${esc(ou)}</b><span>4주 ${h.n4}번</span></div>` : ""; })();
     d.innerHTML = top + lastLine +
       `<div class="c-bot">` + /* 12/6 왼쪽 글(c-meta)은 DOM 맨 끝: 탭 순서 = 재고 → 발주 → 품절 기록·[맞아요] (390 아래 화면 순서와 같게), 자리는 CSS grid 로 */
       // 재고칸 + 그 위 예상 재고 상자 (11/15 KM "예상 재고는 원래 위치에서 진하게") + 그 아래 작은 [어제와 같음 N] (11/19 KM "카드 재고칸 아래로 작게": 오늘 안 셌고 어제 센 값이 있을 때만, 누르면 그 값이 들어가 저장)
@@ -4327,9 +4652,9 @@
   //  입고 = MIS 입고현황(misRecv) + 손으로 적은 입고(recvAdd). 보관일은 품목마다 바꿀 수 있음(itemCfg.vegDays), 안 정하면 기본값(VEG_DAYS)
   const VEG_DAYS = [[/루꼴라|애플민트/, 3], [/쪽파|무채|당근채|바나나|느타리|깐대파/, 4], [/가지|방울토마토/, 5], [/간마늘|새송이|미니양배추|로즈마리|파프리카/, 7], [/깐마늘/, 10], [/어니언/, 14]];
   const vegDaysOf = (it) => { const c = num(((db.itemCfg || {})[it.key] || {}).vegDays); if (c > 0) return { d: c, set: true }; const m = VEG_DAYS.find(([re]) => re.test(it.name)); return m ? { d: m[1], set: false } : null; };
-  function renderVeg() {
-    const M = model(), list = M.items.filter((i) => !i.ledgerOnly && !i.foh && !i.hidden && /새싹/.test(i.vendor || "") && !/소금/.test(i.name));
-    const rows = list.map((it) => {
+  function vegRows(M) { /* 야채 입고일 표의 줄 (화면과 쿠리 자료가 같이 씀) */
+    const list = M.items.filter((i) => !i.ledgerOnly && !i.foh && !i.hidden && /새싹/.test(i.vendor || "") && !/소금/.test(i.name));
+    return list.map((it) => {
       const v = (db["input." + TODAY] || {})[it.key], cnt = counted(v), e = cnt ? null : estStock(it, TODAY), stock = cnt ? stockOf(it, v) : e ? Math.max(0, e.v) : null;
       const rec = []; for (let k = 0; k <= 35; k++) arrivalsOf(it, addDays(TODAY, -k)).forEach((a) => { if (a.d <= TODAY && a.d >= addDays(TODAY, -28)) rec.push({ d: a.d, q: a.q, ord: !a.recv }); }); // 입고현황이 아직 없는 날(어제·오늘)은 발주(주문현황 입고일)로
       rec.sort((a, b) => (a.d < b.d ? 1 : -1));
@@ -4339,6 +4664,9 @@
       const st = until ? (until < TODAY ? "over" : until <= addDays(TODAY, 1) ? "soon" : "ok") : old ? "soon" : "ok";
       return { it, stock, cnt, lots, old, oldest, ageD, until, vd, st, last: rec[0] || null };
     }).sort((a, b) => ({ over: 0, soon: 1, ok: 2 }[a.st] - { over: 0, soon: 1, ok: 2 }[b.st]) || (a.until || "9") .localeCompare(b.until || "9"));
+  }
+  function renderVeg() {
+    const rows = vegRows(model());
     const md2 = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}(${DOW[dow(d)]})`, f1 = (x) => String(Math.round(x * 10) / 10);
     $("vegTable").innerHTML = `<p class="vegnote">${md2(TODAY)} 기준 · 입고현황은 ${(Object.keys(db).filter((k) => /^misRecv\.\d{4}-\d\d-\d\d$/.test(k)).sort().pop() || "—").slice(13).replace("-", "/")}까지(그 뒤는 발주 입고일로) · 남은 재고 = 최근 입고분부터(먼저 온 것부터 씀) · 보관일을 바꾸면 저장</p>` +
       `<div class="logscroll"><table class="logt vegt"><thead><tr><th class="nm">품목</th><th>재고</th><th>남은 것 입고일</th><th>사용기한</th><th>며칠째</th><th>보관일</th><th class="nm">최근 입고</th></tr></thead><tbody>` +
@@ -4559,6 +4887,13 @@
     const extra = [...fromPrep].filter(([k]) => !byKey.has(k)).map(([k, v]) => { const it = M.items.find((i) => i.key === k); return { name: it ? it.name : k, v, unit: it ? invUnitName(it) : "" }; });
     return { rows: out, fromPrep, bad, part, extra };
   }
+  /* 인벤토리 진행(원자재·프랩 센 수 · 예상과 차이 큰 수) — 화면과 쿠리 자료가 같이 씀 */
+  function invProg(M) {
+    const rec = invRec(), T = invTotals(M), EXP = invExpected(M), preps = invPreps(M);
+    const PS = new Map(preps.map((x) => [x.id, invPrepSum(M, x, rec)])), pc = preps.filter((x) => PS.get(x.id).has).length, rc = T.rows.filter((r) => r.counted && !r.stop).length, need = T.rows.filter((r) => !r.stop).length; /* 사용중단 줄에 0을 넣어도 158/156처럼 넘지 않게 */
+    const offN = T.rows.filter((r) => r.it && r.counted && invOff(r.tot, EXP.get(r.key))).length;
+    return { T, EXP, preps, PS, pc, rc, need, offN };
+  }
   function renderInv() {
     const M = model();
     if (!$("invDate").value) $("invDate").value = TODAY;
@@ -4567,9 +4902,7 @@
     $("invSearch").hidden = invTab === "sum";
     const rec = invRec(), box = $("invBody"), q = invQ.trim();
     const hit = (...t) => !q || t.some((x) => x && (String(x).replace(/\s/g, "").toLowerCase().includes(q.replace(/\s/g, "").toLowerCase()) || dice(q, x) > 0.5));
-    const T = invTotals(M), EXP = invExpected(M), preps = invPreps(M);
-    const PS = new Map(preps.map((x) => [x.id, invPrepSum(M, x, rec)])), pc = preps.filter((x) => PS.get(x.id).has).length, rc = T.rows.filter((r) => r.counted && !r.stop).length, need = T.rows.filter((r) => !r.stop).length; /* 사용중단 줄에 0을 넣어도 158/156처럼 넘지 않게 */
-    const offN = T.rows.filter((r) => r.it && r.counted && invOff(r.tot, EXP.get(r.key))).length;
+    const { T, EXP, preps, PS, pc, rc, need, offN } = invProg(M);
     const done = Math.min(1, (rc + pc) / Math.max(1, need + preps.length));
     // 선택지 줄이기(11/26 KM 공유 "선택지를 줄이는 규칙"): 거르기는 해당 품목이 있을 때만, 숫자와 함께. 확인 필요만 색으로
     const todoN = invTab === "prep" ? preps.filter((x) => x.opts.length && !PS.get(x.id).has).length : need - rc;
@@ -6545,14 +6878,19 @@
     const rank = { bad: 0, warn: 1 }; rows.sort((a, b) => (rank[a.s] ?? 2) - (rank[b.s] ?? 2)); // 빨강·노랑을 위로 (나머지는 원래 순서)
     $("hlth").innerHTML = rows.map((r) => `<div class="cell kv hl"><span><i class="dot ${r.s}" aria-hidden="true"></i>${esc(r.t)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span><b class="${{ ok: "ok", bad: "bad", warn: "warn" }[r.s] || "mut"}">${esc(r.v)}</b></div>`).join("");
   }
+  /* 발주 정확도 계산 (화면과 쿠리 자료가 같이 씀): 주별 채점 묶음 · 정확도 · 적중/오차 · Forecast 합 · 오차 범위 큰 품목 */
+  function repWeeks(M) { const byWeek = new Map(); M.scores.forEach((s) => { if (s.src === "ledger") return; const w = mondayOf(s.end); if (!byWeek.has(w)) byWeek.set(w, []); byWeek.get(w).push(s); }); return { byWeek, weeks: [...byWeek.keys()].sort() }; }
+  const repAcc = (list, f) => { const e = list.filter((s) => s[f] != null).map((s) => Math.min(1, Math.abs(s[f] - s.actual) / s.actual)); return e.length ? 100 - (e.reduce((a, b) => a + b, 0) / e.length) * 100 : null; };
+  const repHit = (l) => { const z = l.filter((x) => x.pF != null && isFinite(x.actual) && isFinite(x.e)); if (!z.length) return null; const hit = z.filter((x) => Math.abs(x.pF - x.actual) <= Math.max(x.u || 1, 0.1 * Math.abs(x.e))).length, ae = z.reduce((t, x) => t + Math.abs(x.pF - x.actual), 0), se = z.reduce((t, x) => t + Math.abs(x.e), 0); return { n: z.length, hit: hit / z.length * 100, wape: se ? ae / se * 100 : null }; };
+  const repSales = (w) => { let f = 0, act = 0; for (let d = w; d <= addDays(w, 6); d = addDays(d, 1)) { const z = (db.forecast || {})[d] || {}; if (isFinite(num(z.fc)) && isFinite(num(z.act))) { f += num(z.fc); act += num(z.act); } } return { f, act }; };
+  const repWide = (M) => M.items.filter((it) => !it.ledgerOnly).map((it) => { const c = calc(it, orderWindowFor(it, TODAY), 0, 0), u0 = c.useAvg ?? c.use; return c.none || !(u0 > 0) || !(c.sd > 0) ? null : { it, sd: c.sd, use: u0, rel: c.sd / u0, u: it.pk.stock || "" }; })
+    .filter(Boolean).sort((p, q) => q.rel - p.rel || q.sd - p.sd).slice(0, 10);
   function renderReport() {
     setTimeout(catSync, 0); // 데이터 요청 칸이 비었는지 다시 봄
     const M = model();
     renderXp(M); renderReq(M); renderHealth(M);
     // 한 주(월~일) 단위로 채점: 재고 입력 사이 사용량이 끝난 날의 주 (수불현황은 한 달 단위라 주 채점에서는 뺌)
-    const byWeek = new Map();
-    M.scores.forEach((s) => { if (s.src === "ledger") return; const w = mondayOf(s.end); if (!byWeek.has(w)) byWeek.set(w, []); byWeek.get(w).push(s); });
-    const weeks = [...byWeek.keys()].sort();
+    const { byWeek, weeks } = repWeeks(M);
     const monKo = (w) => `${isoWeek(w).w}주`, monEnd = (w) => addDays(w, 6);
     const sel = $("rSel");
     if (!weeks.length) {
@@ -6566,7 +6904,7 @@
     if (!rWeek || !byWeek.has(rWeek)) rWeek = weeks[weeks.length - 1];
     sel.innerHTML = weeks.map((w) => `<option value="${w}"${w === rWeek ? " selected" : ""}>${isoWeek(w).w}주차 ${mmdd(w)} ~ ${mmdd(monEnd(w))}</option>`).join("");
     // 품목별 오차는 100%에서 자름 (한두 품목이 전체 점수를 0으로 만들지 않게)
-    const acc = (list, f) => { const e = list.filter((s) => s[f] != null).map((s) => Math.min(1, Math.abs(s[f] - s.actual) / s.actual)); return e.length ? 100 - (e.reduce((a, b) => a + b, 0) / e.length) * 100 : null; };
+    const acc = repAcc;
     const list = byWeek.get(rWeek), idx = weeks.indexOf(rWeek);
     const pl = idx > 0 ? byWeek.get(weeks[idx - 1]) : null;
     const a = acc(list, "pF"), prev = pl ? acc(pl, "pF") : null;
@@ -6594,7 +6932,7 @@
     });
     $("rTrend").innerHTML = g;
     // Gross Sales 예측
-    let f = 0, act = 0; for (let d = rWeek; d <= monEnd(rWeek); d = addDays(d, 1)) { const z = (db.forecast || {})[d] || {}; if (isFinite(num(z.fc)) && isFinite(num(z.act))) { f += num(z.fc); act += num(z.act); } }
+    const { f, act } = repSales(rWeek);
     $("kSales").innerHTML = act ? `${Math.round(100 - Math.abs(act - f) / act * 100)}<small>%</small>` : "–";
     $("kItems").innerHTML = `${new Set(list.map((s) => s.key)).size}<small>개</small>`;
     $("kLogs").innerHTML = `${(db.onhand || []).filter((l) => l.t.slice(0, 10) >= rWeek && l.t.slice(0, 10) <= monEnd(rWeek)).length}<small>건</small>`;
@@ -6603,14 +6941,13 @@
     const bestV = Math.max(...ms.map((m) => m[2]));
     // 적중률·WAPE (11/6): 작은 품목의 ±1개 차이가 30~50% 오차로 잡혀 평균 상대오차는 60%대가 천장 → 적중(|예상−실제| ≤ max(1단위, 10%))과 양 기준 오차(WAPE = Σ|예상−실제| ÷ Σ실제)를 같이 보여 줌
     //  예상 재고 기준 (2팀 G 백테스트와 같은 정의): 예상 재고(시작 재고 + 입고 − 예상 사용) vs 실제 끝 재고 → 오차는 |예상 사용 − 실제 사용|과 같음. 허용 = max(1단위(박스째 세면 1박스), 끝 재고의 10%), WAPE = Σ|오차| ÷ Σ끝 재고
-    const hitOf = (l) => { const z = l.filter((x) => x.pF != null && isFinite(x.actual) && isFinite(x.e)); if (!z.length) return null; const hit = z.filter((x) => Math.abs(x.pF - x.actual) <= Math.max(x.u || 1, 0.1 * Math.abs(x.e))).length, ae = z.reduce((t, x) => t + Math.abs(x.pF - x.actual), 0), se = z.reduce((t, x) => t + Math.abs(x.e), 0); return { n: z.length, hit: hit / z.length * 100, wape: se ? ae / se * 100 : null }; };
+    const hitOf = repHit;
     const hw = hitOf(list), hwPrev = pl ? hitOf(pl) : null;
     const hwRow = hw ? `<div class="cell mrow hw"><span class="nm">예상 재고 적중 · 오차<small>${hw.n}번 비교${hwPrev ? ` · <span class="nw">지난주 ${Math.round(hwPrev.hit)}%${hwPrev.wape != null ? ` / ${Math.round(hwPrev.wape)}%` : ""}</span>` : ""}</small></span><span class="pc">${Math.round(hw.hit)}%${hw.wape != null ? ` / ${Math.round(hw.wape)}%` : ""}</span></div>` : "";
     $("rMethods").innerHTML = hwRow + ms.map(([n, s, v]) => `<div class="cell mrow${v === bestV ? " best" : ""}"><span class="nm">${n}</span><span class="mbar"><i style="width:${Math.min(100, v)}%"></i></span><span class="pc">${v.toFixed(1)}%</span></div>`).join("");
     // 오차 범위 큰 품목 10개: 발주 카드의 ± 범위(예상 사용량의 몇 %)가 큰 순서. 범위 = 사용량 계산 오차 + Forecast 오차
     const fmtQ = (v, u) => (/^(g|ml|cc)$/i.test(u) ? String(Math.max(1, Math.round(v))) : (Math.round(v * 10) / 10).toFixed(1));
-    const wide = M.items.filter((it) => !it.ledgerOnly).map((it) => { const c = calc(it, orderWindowFor(it, TODAY), 0, 0), u0 = c.useAvg ?? c.use; return c.none || !(u0 > 0) || !(c.sd > 0) ? null : { it, sd: c.sd, use: u0, rel: c.sd / u0, u: it.pk.stock || "" }; })
-      .filter(Boolean).sort((p, q) => q.rel - p.rel || q.sd - p.sd).slice(0, 10);
+    const wide = repWide(M);
     // 옵션 비율: 메뉴별 매출에 안 나오는 선택(안맵게 등)을 달마다 수불현황으로 구한 값. 앞으로 계산에 쓰는 값 = 최근 달 평균
     const sh = (M.shares || []).filter((x) => x.byMonth.length);
     $("rSharesH").hidden = $("rShares").hidden = true; // 옵션 비율은 계산에만 쓰고 리포트에는 안 보임 (KM 요청)
@@ -6713,5 +7050,5 @@
       health: { bad: hl.filter((x) => x.s === "bad").map((x) => x.k), warn: hl.filter((x) => x.s === "warn").map((x) => x.k) },
     };
   }
-  window.__orderCalc = { chatCtx, bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
+  window.__orderCalc = { chatCtx, chatFind: (q) => { const F = chatFind(q, model()); return { items: F.items.map((i) => i.key), recs: F.recs.map((x) => `${x.kind}:${x.ko || x.r.short || x.r.name}`) }; }, bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
 })();
