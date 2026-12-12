@@ -77,6 +77,9 @@ ok(typeof lastB.messages.at(-1).content === "string" && lastB.messages.some((m) 
 r = g.post({ action: "chat", text: "그럼 그 사진에서 가지는?", imgs: [{ t: "image/jpeg", d: IMG }], reimg: 1 });
 { const lm = lastB.messages.at(-1), sv = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.at(-2);
   ok(r.ok && Array.isArray(lm.content) && lm.content[0].type === "image" && /앞 질문 때 보낸 사진을 앱이 다시 붙인 것/.test(lm.content.at(-1).text) && sv.r === "u" && sv.t === "그럼 그 사진에서 가지는?" && !sv.img, "reimg: 사진은 다시 가고 기록엔 사진 표시 없음", JSON.stringify(sv)); }
+ok(/보통 5줄 안/.test(lastB.system) && /나머지는 괜찮아요/.test(lastB.system) && /물었을 때만/.test(lastB.system) && !/긴 설명은 피합니다/.test(lastB.system), "지시문: 짧게 답하기(5줄 안 · 괜찮은 품목은 한마디 · 주의·제안은 물었을 때만)");
+{ const n0 = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length; g.post({ action: "chat", text: "새 대화 시험", dry: 1, nohist: 1 }); const m1 = lastB.messages; g.post({ action: "chat", text: "새 대화 시험", nohist: 1 }); const m2 = lastB.messages;
+  ok(n0 > 0 && m1.length === 1 && m1[0].role === "user" && m2.length > 1, "dry + nohist: 지난 대화 없이 물음 (dry 아닐 땐 nohist 무시)"); }
 ok(/오늘 발주 화면 품목 줄/.test(lastB.system) && /86\(품절\) 날 품목/.test(lastB.system) && /밤 12시~새벽 5시/.test(lastB.system) && /지어냈다/.test(lastB.system), "지시문: 품목 줄 읽기 · 86 날 품목 · 새벽 '내일' · 사진 답 뒤집지 않기");
 ok(!g.post({ action: "chat", text: "x", imgs: [{ t: "text/html", d: IMG }] }).ok, "사진이 아닌 파일은 거절");
 r = g.post({ action: "chat", text: "x", imgs: [1, 2, 3, 4, 5].map(() => ({ t: "image/jpeg", d: IMG })) });
