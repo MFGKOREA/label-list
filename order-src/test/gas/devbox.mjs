@@ -71,3 +71,31 @@ let w = g.post({ action: "set", key: "devBox", value: { msgs: [] } });
 ok(!w.ok && JSON.stringify(box()) === before, "공개 set 으로 devBox 못 씀");
 w = g.post({ action: "merge", key: "devBox", patch: { n: 0 } });
 ok(!w.ok && JSON.stringify(box()) === before, "공개 merge 로도 못 씀");
+
+// 9) 12/13 KM "쿠리랑 클로드 듀엣 · 주고받는 대화": 쿠리 → claude_ask → devBox(질문) → 클로드 op reply → 쿠리 창에 '클로드' 답
+const useAsk = (id, text) => () => ({ stop_reason: "tool_use", content: [{ type: "tool_use", id: id, name: "claude_ask", input: { text: text } }] });
+g.post({ action: "chat", text: "안녕" });
+ok((calls.at(-1).tools || []).some((t) => t.name === "claude_ask") && /클로드와 주고받기/.test(sysOf(calls.at(-1))), "앱 질문엔 claude_ask 도구 · 지시문에 주고받기 규칙");
+script = [useAsk("a1", "라인체크 알림이 일요일에도 오는 이유를 알려 주세요"), () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "클로드에게 보냈어요" }] })];
+r = g.post({ action: "chat", text: "클로드한테 라인체크 알림 왜 일요일에도 오는지 물어봐 줘" });
+tr = calls.at(-1).messages.at(-1).content[0];
+const qm = box().msgs.find((m) => m.kind === "질문");
+ok(qm && qm.st === "new" && /^질문: 라인체크/.test(qm.title) && /일요일에도/.test(qm.text), "devBox 에 kind 질문 · 상태 new", JSON.stringify(qm));
+ok(/클로드에게 보냄\(d\d+\)/.test(tr.content) && /1시간 안/.test(tr.content), "쿠리에게 '보냄 · 보통 1시간 안' 돌려줌", tr.content);
+ok(r.data.ck === 1 && r.data.boardChat.msgs.at(-1).ck === 1, "답에 ck 1 (앱 말풍선 '클로드에게 보냄')");
+script = [useAsk("a2", "시험 질문입니다"), () => ({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] })];
+const nBefore = box().msgs.length;
+r = g.post({ action: "chat", text: "시험", dry: 1 });
+ok(box().msgs.length === nBefore && /시험이라 보내지 않음/.test(calls.at(-1).messages.at(-1).content[0].content) && !r.data.ck, "dry 는 보내지 않음");
+// 클로드 답
+ok(!g.post({ action: "dev", op: "reply", id: qm.id }).ok && !g.post({ action: "dev", op: "reply", id: "d99", text: "답" }).ok, "글 없거나 없는 번호면 답 거절");
+r = g.post({ action: "dev", op: "reply", id: qm.id, text: "수원은 일요일도 영업이라 일요일 알림을 켜 둠(11/28 결정)" });
+const bc = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs, last = bc.at(-1);
+ok(r.ok && r.data.msg.st === "ans" && last.r === "a" && last.src === "claude" && last.re === qm.id && /일요일도 영업/.test(last.t), "reply → 상태 ans · 쿠리 창(boardChat)에 src claude 답", JSON.stringify(last));
+// 다음 질문 때 쿠리가 클로드 답을 앎(이력에 표시)
+g.post({ action: "chat", text: "클로드가 뭐래?" });
+const hist = calls.at(-1).messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+ok(/\(클로드가 쓴 답 · 쿠리 아님\) 수원은 일요일도 영업/.test(hist), "다음 질문 이력에 '클로드가 쓴 답' 표시로 들어감");
+// 수정 요청에 reply 하면 상태는 그대로
+r = g.post({ action: "dev", op: "reply", id: "d1", text: "글자 크기 14px 로 고칠 계획 · KM 승인 기다림" });
+ok(r.ok && r.data.msg.st === "ready", "수정 요청(질문 아님)에 답하면 상태는 그대로");

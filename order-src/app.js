@@ -227,7 +227,7 @@
   // 재고·발주·프랩 입력은 계산 모델을 통째로 다시 만들지 않고 채점만 다시 (입력할 때마다 느려지지 않게)
   function light(key) {
     if (/^soldout\./.test(key)) return; // 품절 기록(11/15)은 계산에 안 씀
-    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm|boardMemo|boardChat|orderKBInfo)$/.test(key)) { if (/^board/.test(key)) setTimeout(renderMemo, 0); return; } /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
+    if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm|boardMemo|boardChat|orderKBInfo)$/.test(key)) { if (/^board/.test(key)) setTimeout(renderMemo, 0); if (key === "boardChat") setTimeout(renderChat, 0); /* 12/13 클로드 답이 동기화로 와도 채팅창을 다시 그림(메모 고치는 중에도) */ return; } /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
     if (/^(prepOnhand\.|prepLog$)/.test(key)) { if (cache) cache.plan = null; return; }
     if (/^(inv\.|lineCheckCfg$|invCfg$|misKnown$)/.test(key)) return; // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
     if (/^(input\.|onhand$)/.test(key) && cache) { if (!cache.scoresStale) { cache.scoresStale = true; queueMicrotask(() => model()); } return; } /* 12/3 렉: 재고 한 칸 저장에 input·onhand 두 번 채점하던 것을 한 번으로 (다음 model() 때, 늦어도 이 일이 끝난 바로 뒤) */
@@ -3240,6 +3240,7 @@
     if (out.length > CHAT_MORE_MAX) out = out.slice(0, out.lastIndexOf("\n", CHAT_MORE_MAX)) + "\n(뒤는 길어서 줄임)";
     return out;
   }
+  const CHAT_CK = '<span class="chat-ck" aria-hidden="true">C</span>'; /* 12/13 클로드 답은 쿠리 얼굴 대신 C 표시 */
   const CHAT_AV = '<img class="oder-av" src="icons/oder-96.webp" alt="" width="28" height="28" decoding="async">'; /* 12/10 KM이 보낸 쿠리 캐릭터(초록 배경을 지운 것) */
   function renderChat() {
     const dlg = $("chatDlg"), list = $("chatList"); if (!dlg || !dlg.open || !list) return;
@@ -3247,7 +3248,7 @@
     $("chatGo").disabled = chatBusy; $("chatNew").hidden = !ms.length || chatBusy;
     if (sig === chatSig) return; chatSig = sig;
     let html = "", lastT = 0;
-    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${CHAT_AV}<div class="chat-m a">${chatFmt(m.t)}${m.pk ? `<span class="chat-pk">피클에게 보냄</span>` : ""}${m.dv ? `<span class="chat-pk">앱 수정 요청 접수</span>` : ""}</div></div>` : `<div class="chat-m u${m.src === "pickle" ? " pk" : ""}">${m.src === "pickle" ? `<span class="chat-src">피클</span>` : ""}${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
+    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${m.src === "claude" ? CHAT_CK : CHAT_AV}<div class="chat-m a${m.src === "claude" ? " ck" : ""}">${m.src === "claude" ? `<span class="chat-src">클로드</span>` : ""}${chatFmt(m.t)}${m.pk ? `<span class="chat-pk">피클에게 보냄</span>` : ""}${m.dv ? `<span class="chat-pk">앱 수정 요청 접수</span>` : ""}${m.ck ? `<span class="chat-pk">클로드에게 보냄</span>` : ""}</div></div>` : `<div class="chat-m u${m.src === "pickle" ? " pk" : ""}">${m.src === "pickle" ? `<span class="chat-src">피클</span>` : ""}${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
     if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
     if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
