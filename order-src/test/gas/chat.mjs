@@ -4,6 +4,7 @@ import { load } from "./sim.mjs";
 const code = new URL("../../../apps-script/order/Code.gs", import.meta.url).pathname;
 const g = load(code), ok = (c, m, x) => { console.log((c ? "✓ " : "✗ ") + m + (c || x === undefined ? "" : " :: " + x)); if (!c) process.exitCode = 1; };
 const calls = [];
+const sysT = (b) => (typeof b.system === "string" ? b.system : b.system.map((x) => x.text).join("\n")); // 12/13 깊은 두뇌는 system 이 캐시 블록 배열
 let reply = (body) => ({ code: 200, json: { model: body.model, stop_reason: "end_turn", content: [{ type: "thinking", thinking: "" }, { type: "text", text: "답: " + body.messages[body.messages.length - 1].content.slice(0, 20) }] } });
 g.ctx.__fetch = (u, o) => { const body = JSON.parse(o.payload); calls.push({ u, o, body }); const r = reply(body); return { getResponseCode: () => r.code, getContentText: () => JSON.stringify(r.json) }; };
 
@@ -53,7 +54,7 @@ ok(!r.ok && /다 썼어요/.test(r.error), "하루 한도 넘으면 거절");
 g.props.CHAT_MAX = "1000";
 let last; g.ctx.__fetch = (u, o) => { last = JSON.parse(o.payload); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] }) }; };
 g.post({ action: "chat", text: "가".repeat(5000), ctx: "나".repeat(90000) });
-ok(last.messages[last.messages.length - 1].content.includes("가".repeat(10) + "\n\n(답 모양:") && last.messages.at(-1).content.length <= 2000 + 260 && last.system.length < 60000 + 18000 && last.system.includes("나".repeat(59000)), "질문 2,000자 · 앱 자료 60,000자로 자름(12/12 품목 줄을 다 받게 24,000 → 60,000)");
+ok(last.messages[last.messages.length - 1].content.includes("가".repeat(10) + "\n\n(답 모양:") && last.messages.at(-1).content.length <= 2000 + 260 && sysT(last).length < 60000 + 18000 && sysT(last).includes("나".repeat(59000)), "질문 2,000자 · 앱 자료 60,000자로 자름(12/12 품목 줄을 다 받게 24,000 → 60,000)");
 for (let i = 0; i < 35; i++) g.post({ action: "chat", text: "q" + i });
 const bc = g.get({ api: "1", keys: "boardChat" }).data.boardChat;
 ok(bc.msgs.length === 60 && bc.msgs.at(-1).t === "ok" && bc.msgs.at(-2).t === "q34", "대화는 최근 60줄만");
@@ -77,7 +78,7 @@ ok(typeof lastB.messages.at(-1).content === "string" && lastB.messages.some((m) 
 r = g.post({ action: "chat", text: "그럼 그 사진에서 가지는?", imgs: [{ t: "image/jpeg", d: IMG }], reimg: 1 });
 { const lm = lastB.messages.at(-1), sv = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.at(-2);
   ok(r.ok && Array.isArray(lm.content) && lm.content[0].type === "image" && /앞 질문 때 보낸 사진을 앱이 다시 붙인 것/.test(lm.content.at(-1).text) && sv.r === "u" && sv.t === "그럼 그 사진에서 가지는?" && !sv.img, "reimg: 사진은 다시 가고 기록엔 사진 표시 없음", JSON.stringify(sv)); }
-ok(/보통 5줄 안/.test(lastB.system) && /나머지는 괜찮아요/.test(lastB.system) && /물었을 때만/.test(lastB.system) && !/긴 설명은 피합니다/.test(lastB.system), "지시문: 짧게 답하기(5줄 안 · 괜찮은 품목은 한마디 · 주의·제안은 물었을 때만)");
+ok(/보통 5줄 안/.test(sysT(lastB)) && /나머지는 괜찮아요/.test(sysT(lastB)) && /물었을 때만/.test(sysT(lastB)) && !/긴 설명은 피합니다/.test(sysT(lastB)), "지시문: 짧게 답하기(5줄 안 · 괜찮은 품목은 한마디 · 주의·제안은 물었을 때만)");
 { const n0 = g.get({ api: "1", keys: "boardChat" }).data.boardChat.msgs.length; g.post({ action: "chat", text: "새 대화 시험", dry: 1, nohist: 1 }); const m1 = lastB.messages; g.post({ action: "chat", text: "새 대화 시험", nohist: 1 }); const m2 = lastB.messages;
   ok(n0 > 0 && m1.length === 1 && m1[0].role === "user" && m2.length > 1, "dry + nohist: 지난 대화 없이 물음 (dry 아닐 땐 nohist 무시)"); }
 { g.post({ action: "chat", text: "오늘 매출", src: "pickle", dry: 1 }); const pm = lastB.messages.at(-1).content; const pt = typeof pm === "string" ? pm : JSON.stringify(pm);

@@ -3248,9 +3248,9 @@
     $("chatGo").disabled = chatBusy; $("chatNew").hidden = !ms.length || chatBusy;
     if (sig === chatSig) return; chatSig = sig;
     let html = "", lastT = 0;
-    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${m.src === "claude" ? CHAT_CK : CHAT_AV}<div class="chat-m a${m.src === "claude" ? " ck" : ""}">${m.src === "claude" ? `<span class="chat-src">클로드</span>` : ""}${chatFmt(m.t)}${m.pk ? `<span class="chat-pk">피클에게 보냄</span>` : ""}${m.dv ? `<span class="chat-pk">앱 수정 요청 접수</span>` : ""}${m.ck ? `<span class="chat-pk">클로드에게 보냄</span>` : ""}</div></div>` : `<div class="chat-m u${m.src === "pickle" ? " pk" : ""}">${m.src === "pickle" ? `<span class="chat-src">피클</span>` : ""}${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
+    ms.forEach((m) => { if (m.at && m.at - lastT > 30 * 60e3) html += `<div class="chat-t">${chatHm(m.at)}</div>`; lastT = m.at || lastT; html += m.r === "a" ? `<div class="chat-row">${m.src === "claude" ? CHAT_CK : CHAT_AV}<div class="chat-m a${m.src === "claude" ? " ck" : ""}">${m.src === "claude" ? `<span class="chat-src">클로드</span>` : ""}${chatFmt(m.t)}${m.pk ? `<span class="chat-pk">피클에게 보냄</span>` : ""}${m.dv ? `<span class="chat-pk">앱 수정 요청 접수</span>` : ""}${m.ck ? `<span class="chat-pk">클로드에게 보냄</span>` : ""}${m.mm ? `<span class="chat-pk">기억함</span>` : ""}${m.bd ? `<span class="chat-bd">깊게 생각함</span>` : ""}</div></div>` : `<div class="chat-m u${m.src === "pickle" ? " pk" : ""}">${m.src === "pickle" ? `<span class="chat-src">피클</span>` : ""}${chatPicsHtml(chatThumbs.get(m.at)) || (m.img ? `<span class="chat-imgn">사진 ${m.img}장</span>` : "")}${esc(m.t)}</div>`; });
     if (chatPendT) html += `<div class="chat-m u">${chatPicsHtml(chatPendPics.map((p) => p.thumb))}${esc(chatPendT)}</div>`;
-    if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중">자료 보는 중 <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
+    if (chatBusy) html += `<div class="chat-row busy">${CHAT_AV}<div class="chat-m a wait" aria-label="생각 중"><span id="chatWaitT">자료 보는 중</span> <i></i><i></i><i></i> <small id="chatSec"></small></div></div>`;
     if (chatErr) html += `<div class="chat-m err">${esc(chatErr)}</div>`;
     if (!html) html = `<div class="chat-empty"><img class="oder-hero" src="icons/oder-224.webp" alt="" width="112" height="112" decoding="async"><b>안녕하세요, 쿠리예요</b>발주 화면의 재고·예상 재고·하루 사용량·86 표시와 메모·입고 날${kbKey ? ", 매뉴얼(레시피·Shelf Life·POS)" : ""}을 보고 답해요.<br>시트에 쓰거나 전송하지는 않아요.<div class="chat-sug">${["월요일까지 모자랄 품목?", "오늘 추천보다 적게 넣은 것", "휴무 전에 챙길 것"].map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
     list.innerHTML = html;
@@ -3287,7 +3287,7 @@
     const t = t0q || "이 사진 보고 알려 줘";
     if (!API) { chatErr = "구글 시트 주소가 없어 쿠리를 부를 수 없어요 (설정 → 시트 주소)"; renderChat(); return; }
     chatBusy = true; chatErr = ""; chatPendT = t; chatPendPics = chatPics; chatPics = []; chatPicsRender(); $("chatIn").value = ""; chatGrow(); renderChat();
-    const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"); if (e) e.textContent = Math.round((Date.now() - t0) / 1000) + "초"; }, 1000); /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
+    const t0 = Date.now(), tick = setInterval(() => { const e = $("chatSec"), sec = Math.round((Date.now() - t0) / 1000), w = $("chatWaitT"); if (e) e.textContent = sec + "초"; if (w && sec >= 8) w.textContent = "깊게 생각하는 중"; }, 1000); /* 12/13 어려운 질문은 깊은 두뇌가 오래 생각함 → 8초 넘으면 글을 바꿔 멈춘 게 아님을 알림 */ /* 기다리는 동안 초를 보여 줌 (멈춘 게 아님을 알게) */
     try {
       const re = !chatPendPics.length && chatKeep && Date.now() - chatKeep.at < 20 * 60e3 && chatKeep.n < 6 ? chatKeep.pics : [], pics = chatPendPics.length ? chatPendPics : re;
       const d = await apiCall({ action: "chat", text: t, ctx: chatCtx(t), ...(kbKey ? { kk: kbKey } : {}), ...(pics.length ? { imgs: pics.map((p) => ({ t: p.t, d: p.d })) } : {}), ...(re.length ? { reimg: 1 } : {}) });
