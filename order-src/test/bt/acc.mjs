@@ -108,12 +108,13 @@ function fwdRows(R, T, H, f, t) {
   const IT = T.items, TR = new Map(T.rows.map((r) => [r.key + "|" + r.x + "|" + r.y, r])), out = [];
   Object.keys(R).forEach((d) => { if ((f && d < f) || (t && d > t)) return; const best = new Map();
     R[d].fwd.forEach((p) => { if (!IT[p.key]) return; const tr = TR.get(p.key + "|" + d + "|" + p.y); if (!tr || tr.k < H || tr.k > H + 2) return; const c = best.get(p.key); if (!c || tr.k < c.tr.k) best.set(p.key, { p, tr }); });
-    best.forEach(({ p, tr }) => out.push({ use: p.use, U: Math.max(0, tr.base - tr.a), stp: IT[p.key].cstep || IT[p.key].step, gpd: tr.gross / Math.max(0.25, tr.days) })); });
+    best.forEach(({ p, tr }) => out.push({ use: p.use, U: Math.max(0, tr.base - tr.a), U0: tr.base - tr.a, stp: IT[p.key].cstep || IT[p.key].step, gpd: tr.gross / Math.max(0.25, tr.days) })); });
   return out;
 }
 function showTerc(title, RA, RB, T, f, t) {
-  const m = (rows) => { let e = 0, su = 0, b = 0, un = 0, ov = 0; rows.forEach((r) => { e += Math.abs(r.use - r.U); su += r.U; b += r.use - r.U; if (r.use < r.U - r.stp) un++; if (r.use > r.U + r.stp) ov++; });
-    return su > 0 ? `오차 ${(e / su * 100).toFixed(1)}% · 치우침 ${b >= 0 ? "+" : ""}${(b / su * 100).toFixed(1)}% · 모자람 ${un} · 남음 ${ov}` : "-"; };
+  /* 12/13 Gauge: 실제 사용은 0에서 잘라(U) 짧은 구간·한가한 날에 실제가 부풀어 '낮게 잡음'으로 잘못 읽힘 → 자르지 않은 치우침(U0 합 기준)도 같이 찍음 */
+  const m = (rows) => { let e = 0, su = 0, b = 0, un = 0, ov = 0, su0 = 0, b0 = 0; rows.forEach((r) => { e += Math.abs(r.use - r.U); su += r.U; b += r.use - r.U; su0 += r.U0; b0 += r.use - r.U0; if (r.use < r.U - r.stp) un++; if (r.use > r.U + r.stp) ov++; });
+    return su > 0 ? `오차 ${(e / su * 100).toFixed(1)}% · 치우침 ${b >= 0 ? "+" : ""}${(b / su * 100).toFixed(1)}%(안 자르면 ${su0 > 0 ? (b0 >= 0 ? "+" : "") + (b0 / su0 * 100).toFixed(1) + "%" : "-"}) · 모자람 ${un} · 남음 ${ov}` : "-"; };
   const lines = [];
   [[1, "1~3일"], [3, "3~5일"], [6, "6~8일"]].forEach(([H, lab]) => { const A = fwdRows(RA, T, H, f, t), B = fwdRows(RB, T, H, f, t); if (A.length < 30) return;
     const g = A.map((r) => r.gpd).sort((x, y) => x - y), q1 = g[Math.floor(g.length / 3)], q2 = g[Math.floor(2 * g.length / 3)];

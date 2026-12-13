@@ -3613,7 +3613,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const famSum = (from, to, act, left) => { let s = 0; for (let d = from; d < to; d = addDays(d, 1)) if (famDay(d)) s += (d === from && left != null ? left : 1) * dayGross(d, act).v; return s; };
   function wxK() {
     const s = (db.settings || {}).wxK || {}, k = (v, d, lo, hi) => (isFinite(num(v)) ? Math.min(hi == null ? 1.3 : hi, Math.max(lo == null ? 0.6 : lo, num(v))) : d);
-    return { rain: k(s.rain, 0.9), cold: k(s.cold, 0.95), evDef: k(s.evDef, 1.02, 1, 1.08), evAtt: k(s.evAtt, 0.10, 0, 0.2), evMax: k(s.evMax, 1.12, 1, 1.2) };
+    return { rain: k(s.rain, 0.9), cold: k(s.cold, 0.95), evDef: k(s.evDef, 1.02, 1, 1.08), evAtt: k(s.evAtt, 0.10, 0, 0.2), evMax: k(s.evMax, 1.12, 1, 1.2), evExh: k(s.evExh, 1.10, 1, 1.2) };
   }
   // 행사 배수. 예상 관람(exp)이 있으면 수용 인원 대비로 올리고, 없으면 evDef(기본 +2%). 상한 evMax(기본 1.12).
   function evUplift(d) {
@@ -3649,7 +3649,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
        12/1~11 데이터 예상 하루 오차 29.1 → 26.2%(차이의 90% 범위 −5.1~−0.5%p), 2~3일 앞 22.9 → 18.4%. 비는 자료가 11일뿐이라 그대로(30일 모이면 다시 잼) */
     if (on && isCold(x) && !/^(12|01|02)$/.test(d.slice(5, 7))) { k *= K.cold; parts.push({ t: "한파", p: Math.round((K.cold - 1) * 100) }); }
     if (e && num(e.n) > 0) {
-      const eu = evUplift(d); k *= eu;
+      /* 12/13 Horizon: 데이터 예상(점장 Forecast 없는 날)에서만 전시회 날(관람 예상 없음) ×1.10 — 같은 요일 기준이 전시회를 못 담아 낮게 잡혔음.
+         9/14~12/12 아침 90번 되돌려 보기: 하루 오차 27.2 → 25.8%, 3일 합 15.4 → 14.5%, 평일·주말·앞·뒤·최근 14일 모두 나아짐. 점장 Forecast 쪽(fcAdj)은 그대로 */
+      const eu = on && num(e.exh) > 0 && !(num(e.exp) > 0) ? K.evExh : evUplift(d); k *= eu;
       parts.push({ t: "행사", p: Math.round((eu - 1) * 100), name: ((e.names || [])[0] || "").replace(/&#0?38;/g, "·") });
     }
     return (whyMemo.set(d, { k, parts }), whyMemo.get(d));
