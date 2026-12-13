@@ -24,7 +24,7 @@ script = [useDev("t1", REQ), () => ({ stop_reason: "end_turn", content: [{ type:
 r = g.post({ action: "chat", text: "GW 전송 칸 글자 좀 크게 고쳐 줘" });
 let tr = calls.at(-1).messages.at(-1).content[0], bx = box();
 ok(r.ok && bx.msgs && bx.msgs.length === 1 && bx.msgs[0].id === "d1" && bx.msgs[0].st === "new" && bx.msgs[0].from === "쿠리" && bx.msgs[0].kind === "화면" && bx.msgs[0].q === "GW 전송 칸 글자 좀 크게 고쳐 줘", "devBox 에 d1 · 상태 new · 묻는 사람 말(q) 같이", JSON.stringify(bx).slice(0, 300));
-ok(tr.type === "tool_result" && /수정 요청 1번\(d1\)으로 접수함/.test(tr.content) && /KM 확인/.test(tr.content), "쿠리에게 번호·KM 확인 뒤 반영이라고 돌려줌", tr.content);
+ok(tr.type === "tool_result" && /수정 요청 1번\(d1\)으로 접수함/.test(tr.content) && /클로드에게 보냄/.test(tr.content) && /KM이 승인하면/.test(tr.content) && /바로 바뀌지는 않음/.test(tr.content), "쿠리에게 번호 · 클로드에게 보냄 · KM 승인 뒤 반영이라고 돌려줌", tr.content);
 ok(r.data.dv === 1 && r.data.boardChat.msgs.at(-1).dv === 1, "답에 dv 1 (앱 말풍선 '앱 수정 요청 접수')");
 
 // 3) 같은 제목은 다시 안 만듦 · 빈 요청 거절 · dry 는 안 넣음
@@ -50,6 +50,7 @@ delete g.props.DEV_MAX;
 // 5) 개발 담당: 읽기·상태 적기
 r = g.post({ action: "dev", op: "list" });
 ok(r.ok && r.data.msgs.length === 2, "op list → 열린 요청 2개");
+ok(g.post({ action: "dev", op: "set", id: "d1", st: "wait", note: "클로드가 봄 · KM 승인 기다림" }).ok, "wait(클로드가 봄 · KM 승인 기다림) 상태");
 r = g.post({ action: "dev", op: "set", id: "d1", st: "ready", note: "고침 · 시험 통과 · KM 확인 기다림" });
 ok(r.ok && r.data.msg.st === "ready" && r.data.msg.note && r.data.msg.upAt, "op set → 상태·글·시각");
 ok(!g.post({ action: "dev", op: "set", id: "d1", st: "deployed" }).ok && !g.post({ action: "dev", op: "set", id: "d99", st: "done" }).ok, "없는 상태·없는 번호는 거절");
@@ -59,7 +60,14 @@ ok(g.post({ action: "dev", op: "list" }).data.msgs.length === 1 && g.post({ acti
 // 6) 쿠리가 진행을 앎
 g.post({ action: "chat", text: "수정 요청 어떻게 됐어?" });
 const s = sysOf(calls.at(-1));
-ok(/\[앱 수정 요청 · 쿠리가 접수한 것/.test(s) && /1번 GW 전송 칸 글자 크게 · 고침 · KM 확인 기다림\(고침 · 시험 통과/.test(s) && /2번 둘째 · 앱에 반영됨/.test(s), "매장 자료에 '앱 수정 요청' 줄(번호·제목·상태·글)", (s.match(/\[앱 수정 요청[^\n]*/) || [""])[0].slice(0, 300));
+ok(/\[앱 수정 요청 · 쿠리가 접수한 것/.test(s) && /1번 GW 전송 칸 글자 크게 · 고침 · KM 배포 확인 기다림\(고침 · 시험 통과/.test(s) && /2번 둘째 · 앱에 반영됨/.test(s), "매장 자료에 '앱 수정 요청' 줄(번호·제목·상태·글)", (s.match(/\[앱 수정 요청[^\n]*/) || [""])[0].slice(0, 300));
 
 // 7) 공개 쓰기로 devBox 를 덮어쓰는 길은 그대로(다른 키처럼) — 쿠리 진행 줄은 읽기만 함
 ok(g.post({ action: "dev", op: "nope" }).ok, "모르는 op 은 list 로(쓰기 없음)");
+
+// 8) 공개 쓰기로 devBox 를 덮어쓰지 못함
+const before = JSON.stringify(box());
+let w = g.post({ action: "set", key: "devBox", value: { msgs: [] } });
+ok(!w.ok && JSON.stringify(box()) === before, "공개 set 으로 devBox 못 씀");
+w = g.post({ action: "merge", key: "devBox", patch: { n: 0 } });
+ok(!w.ok && JSON.stringify(box()) === before, "공개 merge 로도 못 씀");
