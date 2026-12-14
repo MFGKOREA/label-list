@@ -4146,13 +4146,13 @@
   const qtyChk = (it, v, rec) => {
     const q = num((v || {}).o); if (preMode || !(q > 0) || num(v.qok) === q) return null;
     const ou = it.pk.order || it.pk.stock || "", m = it.pk.mult || 1, f = (x) => Math.round(x * 10) / 10;
-    if (m > 1 && it.pk.sameUnit !== false && Math.abs(q / m - Math.round(q / m)) > 1e-9) return { k: "unit", why: `발주는 ${m}${ou} 단위` };
+    if (m > 1 && it.pk.sameUnit !== false && Math.abs(q / m - Math.round(q / m)) > 1e-9) return { k: "unit", why: `${m}${ou} 단위` };
     const h = ordHist(it.key).slice(-8);
     if (h.length >= 3) {
       const mx = Math.max(...h), s = [...h].sort((a, b) => a - b), md = s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
-      return q >= 1.5 * mx && q >= 2 * md && q - mx >= 2 && (rec == null || q >= 1.5 * rec) ? { k: "many", why: `지난 ${h.length}번 최대 ${f(mx)}${ou}` } : null;
+      return q >= 1.5 * mx && q >= 2 * md && q - mx >= 2 && (rec == null || q >= 1.5 * rec) ? { k: "many", why: `지난 최대 ${f(mx)}${ou}`, n: h.length } : null;
     }
-    return rec > 0 && q >= 3 * rec && q - rec >= 4 ? { k: "rec", why: `앱 추천 ${f(rec)}${ou}의 ${f(q / rec)}배` } : null;
+    return rec > 0 && q >= 3 * rec && q - rec >= 4 ? { k: "rec", why: `추천의 ${f(q / rec)}배` } : null;
   };
   const qchkOf = (it, v) => imGet(it, "qchk|" + rowSig(v), () => qtyChk(it, v, recNow(it, v)));
   const PIN_CHK = -2; // 수량 확인필요 = 맨 위
@@ -4276,7 +4276,7 @@
     const yv = (db["input." + addDays(TODAY, -1)] || {})[it.key], sameBtn = v.s === "" && counted(yv) ? `<button type="button" class="samebtn" data-s="${esc(yv.s)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>어제와 같음 <b>${esc(yv.s)}</b></button>` : "";
     // FOH 카드: 이름 아래 한 줄 "지난번 11.16(월) 2BOX · 4주 5번" (11/19 KM "FOH 지난번 줄정렬해서 ㅇㅋ(요일도)") — MIS 주문현황 기준
     /* 12/14 KM "발주완료 아래 수량 확인필요 빨간 카드": 이유 한 줄 + [맞아요](이 수량이 맞으면 다시 안 띄움) */
-    const qcHtml = () => { const c = qchkOf(it, v); if (!c) return ""; d.dataset.qchk = c.k; return `<div class="qchk" role="note" data-q="${esc(String(num(v.o)))}"><b>수량 확인필요</b><span>${esc(c.why)}</span><button type="button" class="qchk-ok" aria-label="${esc(cardName(it))} 발주 ${esc(String(num(v.o)))}${esc(ou)} 맞아요">맞아요</button></div>`; };
+    const qcHtml = () => { const c = qchkOf(it, v); if (!c) return ""; d.dataset.qchk = c.k; return `<div class="qchk" role="note" data-q="${esc(String(num(v.o)))}" title="${esc(c.k === "many" ? `지난 ${c.n}번 발주 중 최대의 1.5배 넘음` : c.k === "unit" ? "묶음 단위의 배수가 아님" : "앱 추천보다 많이 넣음")}"><b>수량 확인필요</b><span>${esc(c.why)}</span><button type="button" class="qchk-ok" aria-label="${esc(cardName(it))} 발주 ${esc(String(num(v.o)))}${esc(ou)} 맞아요">맞아요</button></div>`; };
     const lastLine = (() => { const h = fohLast(it); return h ? `<div class="c-last"><span>지난번</span><b>${mmdd(h.d)}(${DOW[dow(h.d)]})</b><b>${r1(h.q)}${esc(ou)}</b><span>4주 ${h.n4}번</span></div>` : ""; })();
     d.innerHTML = top + lastLine +
       `<div class="c-bot">` + /* 12/6 왼쪽 글(c-meta)은 DOM 맨 끝: 탭 순서 = 재고 → 발주 → 품절 기록·[맞아요] (390 아래 화면 순서와 같게), 자리는 CSS grid 로 */

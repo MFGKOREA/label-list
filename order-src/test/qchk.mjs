@@ -54,7 +54,7 @@ ok((await f(H.key, big, null) || {}).k === "many", `지난 8번 최대 ${mx}·�
 ok(await f(H.key, small, null) === null, `${small}(지난 최대와 같음)은 안 뜸`);
 ok(big - 1 < Math.max(1.5 * mx, 2 * md, mx + 2) ? (await f(H.key, big - 1, null)) === null : true, `${big - 1}(기준 바로 아래)은 안 뜸`);
 ok(await f(H.key, big, Math.ceil(big / 1.5) + 1) === null, "앱 추천이 크면(넣은 값 < 추천의 1.5배) 안 뜸");
-ok(/^지난 \d번 최대 /.test((await f(H.key, big, null) || {}).why || ""), "이유 글: " + ((await f(H.key, big, null)) || {}).why);
+ok(/^지난 최대 /.test((await f(H.key, big, null) || {}).why || ""), "이유 글: " + ((await f(H.key, big, null)) || {}).why);
 ok((await f(pick.unit.key, pick.unit.m + 1, null) || {}).k === "unit", `묶음 ${pick.unit.m}단위에 ${pick.unit.m + 1} → '단위'`);
 ok((await f(pick.unit.key, pick.unit.m * 2, null) || {}).k !== "unit", `묶음 ${pick.unit.m * 2}(배수)는 단위로 안 뜸`);
 if (pick.fresh) {
@@ -74,10 +74,10 @@ ok(ci.keys[0] === H.key && ci.q.includes(H.key), `넣은 품목이 맨 위 + 빨
 ok(ci.heads[0] && ci.heads[0].startsWith("수량 확인필요"), "첫 머리글 = " + ci.heads[0]);
 ok(ci.heads.some((h) => /^발주완료/.test(h)), "발주완료 머리글은 그대로 있음");
 const qtxt = await cell(H.key).locator(".qchk").innerText();
-ok(/수량 확인필요/.test(qtxt) && /지난 \d번 최대/.test(qtxt) && /맞아요/.test(qtxt), "빨간 칸 글: " + qtxt.replace(/\s+/g, " "));
+ok(/수량 확인필요/.test(qtxt) && /지난 최대/.test(qtxt) && /맞아요/.test(qtxt), "빨간 칸 글: " + qtxt.replace(/\s+/g, " "));
 ok(await cell(H.key).locator(".need.done").count() === 1, "발주완료 칸은 그대로 (빨간 칸은 그 아래)");
 { const [a, c] = await Promise.all([cell(H.key).locator(".needbox").boundingBox(), cell(H.key).locator(".qchk").boundingBox()]);
-  ok(c.y >= a.y + a.height - 1 && Math.abs(c.x + c.width - (a.x + a.width)) <= 1, "빨간 칸 = 발주완료 칸 바로 아래, 오른쪽 끝 맞춤"); }
+  ok(c.y >= a.y + a.height - 1 && Math.abs(c.x + c.width - (a.x + a.width)) <= 1 && Math.abs(c.width - a.width) <= 1, "빨간 칸 = 발주완료 칸 바로 아래, 가로 길이 같음"); }
 ok(await p.evaluate(() => { const q = document.querySelector("#orderList .qchk"); const s = getComputedStyle(q); return s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.color === "rgb(255, 255, 255)"; }), "빨강 바탕 · 흰 글씨(밝은 화면)");
 ok(ci.sw <= 390, "390 폭 가로 넘침 없음");
 // 입력 중 다른 숫자면 빨간 칸 숨김
@@ -101,7 +101,7 @@ ok((await p.evaluate(([k, o]) => window.__orderCalc.qtyChk(k, o, null), [H.key, 
 await cell(pick.unit.key).scrollIntoViewIfNeeded();
 await cell(pick.unit.key).locator(".fld-ord input").fill(String(pick.unit.m + 1)); await cell(pick.unit.key).locator(".fld-ord input").dispatchEvent("change"); await p.waitForTimeout(600);
 ci = await cellInfo(p);
-ok(ci.keys[0] === pick.unit.key && /발주는 \d+/.test(await cell(pick.unit.key).locator(".qchk").innerText()), "묶음 단위 아님 → 맨 위 + '발주는 N 단위'");
+ok(ci.keys[0] === pick.unit.key && /\d+\S* 단위/.test(await cell(pick.unit.key).locator(".qchk").innerText()), "묶음 단위 아님 → 맨 위 + 'N 단위'");
 // 사전발주 화면엔 없음
 await p.evaluate(() => document.getElementById("preBtn").click()); await p.waitForTimeout(800);
 ok(await p.locator("#orderList .qchk").count() === 0, "사전발주 ON 화면엔 빨간 칸 없음");
