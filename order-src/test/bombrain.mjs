@@ -24,8 +24,8 @@ await p.waitForTimeout(2500); const post0 = posts.length; // 처음 여는 동�
 // 1) 설정 줄
 await p.evaluate(() => window.__go("set")); await p.waitForTimeout(300);
 const st = await p.evaluate(() => ({ bom: document.getElementById("stBom").textContent.replace(/\u00a0/g, " "), brain: document.getElementById("stBrain").textContent.replace(/\u00a0/g, " "), rows: !!document.querySelector('[data-go="report:bom"]') && !!document.querySelector('[data-go="report:brain"]') }));
-ok(st.rows && /월 · 맞음 \d+ · 조금 다름 \d+ · 크게 다름 \d+/.test(st.bom), "설정에 BOM 검증 줄: " + st.bom);
-ok(/배우는 품목 \d+\/\d+/.test(st.brain), "설정에 발주 두뇌 줄: " + st.brain);
+ok(st.rows && /월 · 맞음 \d+% · 조금 다름 \d+% · 크게 다름 \d+%/.test(st.bom), "설정에 BOM 검증 줄: " + st.bom);
+ok(/배우는 품목 \d+%\(\d+\/\d+\)/.test(st.brain), "설정에 발주 두뇌 줄: " + st.brain);
 
 // 2) BOM 검증: 화면 = 계산, 계산 = 원본 합계
 await p.evaluate(() => window.__go("report:bom")); await p.waitForTimeout(300);
@@ -43,7 +43,8 @@ const bom = await p.evaluate(() => {
 });
 ok(bom.title === "BOM 검증" && bom.n > 50 && bom.dom === Math.min(bom.n, 400), `BOM 검증 ${bom.m}: 품목 ${bom.n}줄 · 화면 ${bom.dom}줄`);
 ok(bom.keys === bom.n, "같은 품목이 두 번 나오지 않음");
-ok(new RegExp(`^${bom.cnt.ok || 0} 맞음.* ${bom.cnt.warn || 0} 조금 다름 ${bom.cnt.bad || 0} 크게 다름$`).test(bom.sumTxt), "요약 3칸 = 줄 수: " + bom.sumTxt);
+{ const all = (bom.cnt.ok || 0) + (bom.cnt.warn || 0) + (bom.cnt.bad || 0), P = (n) => Math.round(n / all * 100); /* 12/14 KM: 큰 글씨 %, 개수는 작은 글씨 */
+  ok(bom.sumTxt === `${P(bom.cnt.ok || 0)}% 맞음 · ${bom.cnt.ok || 0}개 ${P(bom.cnt.warn || 0)}% 조금 다름 · ${bom.cnt.warn || 0}개 ${P(bom.cnt.bad || 0)}% 크게 다름 · ${bom.cnt.bad || 0}개`, "요약 3칸 = 줄 수(%): " + bom.sumTxt); }
 ok(Math.abs(bom.act - bom.actSrc) <= 1e-6 * Math.max(1, bom.actSrc), `실제 합 = 수불부 합 (${bom.act.toFixed(1)} / ${bom.actSrc.toFixed(1)})`);
 ok(Math.abs(bom.app - bom.appSrc) <= 1e-6 * Math.max(1, bom.appSrc), `앱 레시피 합 = 그 달 레시피 계산 합 (${bom.app.toFixed(1)} / ${bom.appSrc.toFixed(1)})`);
 ok(Math.abs(bom.mis - bom.misSrc) <= 1e-6 * Math.max(1, bom.misSrc), `MIS 이론 합 = 비교수불부 이론 합 (${bom.mis.toFixed(1)} / ${bom.misSrc.toFixed(1)})`);

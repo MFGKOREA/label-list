@@ -6624,6 +6624,8 @@
   //  판정: 앱 ÷ MIS 이론이 0.8~1.25배 = 맞음, 0.5~2배 = 조금 다름, 그 밖 = 크게 다름. MIS 이론이 없으면 실제 ÷ 앱(로스가 섞여 0.7~1.6배를 맞음으로).
   //  줄을 누르면 그 품목을 쓴 메뉴(판매 수 × 1개당 양)를 많은 순으로 — 어느 레시피가 틀렸는지 바로 보이게. 계산은 바꾸지 않는 보기 전용
   let bomM = null, bomF = "", bomOpen = null;
+  /* 12/14 KM "몇 %로": 실제 ÷ 계산 같은 비율을 +N%·−N%로. 3배를 넘으면 %가 오히려 안 읽혀(+2053%) 'N배'로 */
+  const ratioTxt = (r) => (!(r > 0) ? "–" : r >= 3 ? `${r >= 10 ? Math.round(r) : r.toFixed(1)}배` : `${r >= 1 ? "+" : "−"}${Math.round(Math.abs(r - 1) * 100)}%`);
   const BOM_ST = { bad: ["크게 다름", "bad"], warn: ["조금 다름", "warn"], ok: ["맞음", "ok"], none: ["앱 레시피 없음", "mute"], aonly: ["레시피 없음", "mute"], misonly: ["MIS에만", "mute"], mute: ["기록 없음", "mute"] };
   const bomFmt = (v) => (v > 1e-9 ? (v >= 100 ? Math.round(v).toLocaleString("ko-KR") : v >= 1 ? String(+v.toFixed(v >= 10 ? 1 : 2)) : String(+v.toPrecision(2))) : "–");
   const bomMonthsOf = (M) => M.monthRows.filter((r) => r.theo || r.actual).map((r) => r.m);
@@ -6642,8 +6644,8 @@
       let st, why, q = null;
       /* 12/4: 그 달 중간에 처음 들어온 품목은 며칠 치 실제와 한 달 치 레시피를 견주게 됨 → 견주지 않고 까닭을 적음 */
       if (it.newFrom && it.newFrom.slice(0, 7) === m && app > 1e-9) { st = "mute"; why = `${Number(it.newFrom.slice(5, 7))}/${Number(it.newFrom.slice(8, 10))}부터 들어온 새 품목 · ${it.newDays}일 치라 아직 견주지 않음`; }
-      else if (app > 1e-9 && mt > 1e-9) { q = app / mt; st = judge(q, 0.8, 1.25, 0.5, 2); why = `앱 ÷ MIS ${q.toFixed(2)}배`; }
-      else if (app > 1e-9 && act > 1e-9) { q = act / app; st = judge(q, 0.7, 1.6, 0.4, 2.5); why = `실제 ÷ 앱 ${q.toFixed(2)}배`; }
+      else if (app > 1e-9 && mt > 1e-9) { q = app / mt; st = judge(q, 0.8, 1.25, 0.5, 2); why = `앱 레시피: MIS 이론 대비 ${ratioTxt(q)}`; }
+      else if (app > 1e-9 && act > 1e-9) { q = act / app; st = judge(q, 0.7, 1.6, 0.4, 2.5); why = `실제: 앱 레시피 대비 ${ratioTxt(q)}`; }
       else if (app > 1e-9) { st = "mute"; why = "쓴 기록 없음"; }
       else if (mt > 1e-9) { st = "none"; why = "MIS 이론에는 있음"; }
       else { st = "aonly"; why = "레시피 없이 쓰는 품목"; }
@@ -6659,7 +6661,8 @@
   function bomSumText() {
     const M = model(), m = bomPick(M); if (!m) return { t: "레시피와 월 자료가 있으면 비교해요", bad: 0 };
     const D = bomData(M, m), c = D.cnt;
-    return { t: `${+m.slice(5)}월 · 맞음 ${c.ok || 0} · 조금 다름 ${c.warn || 0} · 크게 다름 ${c.bad || 0}`, bad: c.bad || 0 };
+    const all = (c.ok || 0) + (c.warn || 0) + (c.bad || 0), pc = (n) => (all ? Math.round(n / all * 100) : 0) + "%"; /* 12/14 KM: % */
+    return { t: `${+m.slice(5)}월 · 맞음 ${pc(c.ok || 0)} · 조금 다름 ${pc(c.warn || 0)} · 크게 다름 ${pc(c.bad || 0)}`, bad: c.bad || 0 };
   }
   function renderBom() {
     const box = $("bomList"); if (!box) return;
@@ -6669,7 +6672,8 @@
     const D = bomData(M, bomM), c = D.cnt, q = ($("bomQ").value || "").trim().toLowerCase();
     $("bomMonths").innerHTML = ms.map((m) => `<button type="button" data-m="${m}" aria-pressed="${m === bomM}">${+m.slice(5)}월</button>`).join("");
     const both = (c.ok || 0) + (c.warn || 0) + (c.bad || 0);
-    $("bomSum").innerHTML = `<div class="ok"><b>${c.ok || 0}</b><span>맞음${both ? ` · ${Math.round((c.ok || 0) / both * 100)}%` : ""}</span></div><div><b>${c.warn || 0}</b><span>조금 다름</span></div><div class="bad"><b>${c.bad || 0}</b><span>크게 다름</span></div>`;
+    const bp = (n) => (both ? Math.round(n / both * 100) + "%" : "–"); /* 12/14 KM: 큰 글씨는 %, 개수는 작은 글씨 */
+    $("bomSum").innerHTML = `<div class="ok"><b>${bp(c.ok || 0)}</b><span>맞음 · ${c.ok || 0}개</span></div><div><b>${bp(c.warn || 0)}</b><span>조금 다름 · ${c.warn || 0}개</span></div><div class="bad"><b>${bp(c.bad || 0)}</b><span>크게 다름 · ${c.bad || 0}개</span></div>`;
     const etc = (c.none || 0) + (c.aonly || 0) + (c.misonly || 0) + (c.mute || 0);
     const F = [["", "전체", D.rows.length], ["bad", "크게 다름", c.bad || 0], ["warn", "조금 다름", c.warn || 0], ["ok", "맞음", c.ok || 0], ["etc", "레시피 없음", etc]];
     $("bomFilt").innerHTML = F.map(([k, t, n]) => `<button type="button" data-f="${k}" aria-pressed="${bomF === k}">${t}<span class="cnt">${n}</span></button>`).join("");
@@ -6678,7 +6682,7 @@
       const rq = [...(D.r.recQ || new Map()).values()].map(({ recipe, q: n }) => { const v = M.perMenu(recipe, bomM).acc.get(x.key) || 0; return { n: recipe.name, q: n, v, t: v * n }; }).filter((z) => z.t > 1e-9).sort((a, b) => b.t - a.t);
       const top = rq.slice(0, 8), rest = rq.slice(8).reduce((t, z) => t + z.t, 0), u = esc(x.unit), ex = (D.r.extra && D.r.extra.get(x.key)) || 0; /* ex: 커팅비프 부족분을 부채살로 채운 몫처럼 메뉴 줄에 안 잡히는 레시피 사용 */
       return `<div class="bm-det">${top.length ? top.map((z) => `<div><span>${esc(z.n)}</span><span>${Math.round(z.q).toLocaleString("ko-KR")}개 × ${bomFmt(z.v)} = <b>${bomFmt(z.t)}</b>${u}</span></div>`).join("") + (rest > 1e-9 ? `<div><span>그 밖 ${rq.length - 8}개 메뉴</span><span><b>${bomFmt(rest)}</b>${u}</span></div>` : "") + (ex > 1e-9 ? `<div><span>프랩 부족분을 이 품목으로 채움</span><span><b>${bomFmt(ex)}</b>${u}</span></div>` : "") : ex > 1e-9 ? `<div><span>프랩 부족분을 이 품목으로 채움</span><span><b>${bomFmt(ex)}</b>${u}</span></div>` : `<div><span>이 품목을 쓰는 레시피가 그 달 판매에 없어요</span><span></span></div>`}` +
-        (x.act > 1e-9 && x.app > 1e-9 ? `<div><span>실제 ÷ 앱 레시피 (로스 포함)</span><span><b>${(x.act / x.app).toFixed(2)}</b>배</span></div>` : "") + (x.act > 1e-9 && x.mt > 1e-9 ? `<div><span>실제 ÷ MIS 이론</span><span><b>${(x.act / x.mt).toFixed(2)}</b>배</span></div>` : "") + `</div>`;
+        (x.act > 1e-9 && x.app > 1e-9 ? `<div><span>실제 ÷ 앱 레시피 (로스 포함)</span><span><b>${ratioTxt(x.act / x.app)}</b></span></div>` : "") + (x.act > 1e-9 && x.mt > 1e-9 ? `<div><span>실제 ÷ MIS 이론</span><span><b>${ratioTxt(x.act / x.mt)}</b></span></div>` : "") + `</div>`;
     };
     box.innerHTML = list.length ? list.slice(0, 400).map((x) => { const [t, cl] = BOM_ST[x.st], u = esc(x.unit), open = bomOpen === x.key;
       return `<button type="button" class="bm-row" data-key="${esc(x.key)}" aria-expanded="${open}"><span class="t"><b>${esc(x.name)}</b><span class="chip ${cl}">${t}</span></span><span class="n"><span>실제<i>${bomFmt(x.act)}${x.act > 1e-9 ? u : ""}</i></span><span>앱 레시피<i>${bomFmt(x.app)}${x.app > 1e-9 ? u : ""}</i></span><span>MIS 이론<i>${bomFmt(x.mt)}${x.mt > 1e-9 ? u : ""}</i></span></span><span class="w">${esc(x.why)}</span></button>` + (open ? det(x) : ""); }).join("") : '<div class="empty">해당하는 품목이 없어요</div>';
@@ -6733,19 +6737,21 @@
   function brainSumText() {
     const M = model(), its = M.items.filter((i) => !i.ledgerOnly && !i.hidden), n5 = its.filter((i) => (i.scoreF || []).length >= 5).length;
     const last = (db.learnlog || []).map((x) => String(x.t || "")).sort().pop();
-    return `배우는 품목 ${n5}/${its.length}${last ? ` · 마지막 학습 ${+last.slice(5, 7)}/${+last.slice(8, 10)}` : ""}`;
+    return `배우는 품목 ${its.length ? Math.round(n5 / its.length * 100) : 0}%(${n5}/${its.length})${last ? ` · 마지막 학습 ${+last.slice(5, 7)}/${+last.slice(8, 10)}` : ""}`;
   }
   const BR_ST = { ok: ["잘 맞음", "ok"], more: ["실제가 더 많음", "bad"], less: ["실제가 더 적음", "warn"], few: ["자료 모으는 중", "mute"] };
   function renderBrain() {
     const box = $("brItems"); if (!box) return;
     const M = model(), D = brainData(M), c = {}; D.rows.forEach((x) => { c[x.state] = (c[x.state] || 0) + 1; });
     const learned = D.rows.filter((x) => x.n >= 4).length;
-    $("brSum").innerHTML = `<div class="ok"><b>${D.N ? Math.round(D.H / D.N * 100) + "%" : "–"}</b><span>예상 재고 맞음 · 28일</span></div><div><b>${learned}</b><span>배운 품목 / ${D.rows.length}</span></div><div class="${(c.more || 0) ? "bad" : ""}"><b>${(c.more || 0) + (c.less || 0)}</b><span>어긋나는 품목</span></div>`;
+    const pc = (a, b) => (b ? Math.round(a / b * 100) + "%" : "–"), off = (c.more || 0) + (c.less || 0); /* 12/14 KM: 숫자 대신 % (개수는 작은 글씨) */
+    $("brSum").innerHTML = `<div class="ok"><b>${pc(D.H, D.N)}</b><span>예상 재고 맞음 · 28일</span></div><div title="${learned}/${D.rows.length}개"><b>${pc(learned, D.rows.length)}</b><span>배운 품목</span></div><div class="${(c.more || 0) ? "bad" : ""}" title="${off}개"><b>${pc(off, learned)}</b><span>어긋나는 품목</span></div>`;
     const more = D.rows.filter((x) => x.state === "more").sort((a, b) => b.gap - a.gap).slice(0, 8), less = D.rows.filter((x) => x.state === "less").sort((a, b) => a.gap - b.gap).slice(0, 5), neg = D.bad.slice(0, 8);
     const f1 = (v) => bomFmt(v), md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
     const line = (t, s, cl, tag) => `<div class="br-f"><span class="chip ${cl}">${tag}</span><span class="t"><b>${esc(t)}</b><small>${s}</small></span></div>`;
-    const find = more.map((x) => line(x.name, `${x.n}구간 · 실제 ${f1(x.sa)} / 계산 ${f1(x.sp)}${esc(x.unit)} · ${(x.sa / Math.max(x.sp, 1e-9)).toFixed(2)}배`, "bad", "더 씀"))
-      .concat(less.map((x) => line(x.name, `${x.n}구간 · 실제 ${f1(x.sa)} / 계산 ${f1(x.sp)}${esc(x.unit)} · ${(x.sa / Math.max(x.sp, 1e-9)).toFixed(2)}배`, "warn", "덜 씀")))
+    const gapT = (x) => { const r = x.sa / Math.max(x.sp, 1e-9); if (r >= 3) return `계산의 ${ratioTxt(r)} 씀`; const g = Math.round((r - 1) * 100); return g >= 0 ? `계산보다 ${g}% 더 씀` : `계산보다 ${-g}% 덜 씀`; };
+    const find = more.map((x) => line(x.name, `${gapT(x)} · ${x.n}구간 실제 ${f1(x.sa)} / 계산 ${f1(x.sp)}${esc(x.unit)}`, "bad", "더 씀"))
+      .concat(less.map((x) => line(x.name, `${gapT(x)} · ${x.n}구간 실제 ${f1(x.sa)} / 계산 ${f1(x.sp)}${esc(x.unit)}`, "warn", "덜 씀")))
       .concat(neg.map((x) => line(x.name, `${md(x.d)} 센 값 ${f1(x.a) === "–" ? 0 : f1(x.a)}${esc(x.unit)}이 ${md(x.x)} 재고 + 입고 ${f1(x.base) === "–" ? 0 : f1(x.base)}보다 많음`, "mute", "기록")));
     $("brFind").innerHTML = find.length ? find.join("") : '<div class="empty">지금은 눈에 띄는 이상이 없어요</div>';
     $("brFindN").textContent = find.length ? `${find.length}건 · 더 씀·덜 씀은 사용량 배수나 레시피, 기록은 입고·센 값 확인` : "";
@@ -6756,7 +6762,7 @@
     $("brItemsN").textContent = `${list.length}개`;
     box.innerHTML = list.length ? list.slice(0, 400).map((x) => { const [t, cl] = BR_ST[x.state];
       const tags = [x.src, x.mw > 0 ? `메뉴 역산 ${Math.round(x.mw * 100)}` : "", x.rr ? "최근 15일" : "", x.we ? "주말 배수" : "", x.useK !== 1 ? `배수 ${x.useK}` : ""].filter(Boolean).join(" · ");
-      return `<div class="bm-row br-row"><span class="t"><b>${esc(x.name)}</b><span class="chip ${cl}">${t}</span></span><span class="n"><span>맞음<i>${x.n ? `${x.hit}/${x.n}` : "–"}</i></span><span>실제<i>${x.n ? f1(x.sa) + esc(x.unit) : "–"}</i></span><span>계산<i>${x.n ? f1(x.sp) + esc(x.unit) : "–"}</i></span></span><span class="w">${esc(tags)}${x.neg ? ` · 기록 확인 ${x.neg}` : ""}</span></div>`; }).join("") : '<div class="empty">해당하는 품목이 없어요</div>';
+      return `<div class="bm-row br-row"><span class="t"><b>${esc(x.name)}</b><span class="chip ${cl}">${t}</span></span><span class="n"><span title="${x.n ? `${x.n}번 중 ${x.hit}번` : ""}">맞음<i>${x.n ? pc(x.hit, x.n) : "–"}</i></span><span>실제<i>${x.n ? f1(x.sa) + esc(x.unit) : "–"}</i></span><span title="${x.n ? `계산 ${f1(x.sp)}${esc(x.unit)}` : ""}">계산 대비<i>${x.n && x.sp > 1e-9 ? ratioTxt(x.sa / x.sp) : "–"}</i></span></span><span class="w">${esc(tags)}${x.neg ? ` · 기록 확인 ${x.neg}` : ""}</span></div>`; }).join("") : '<div class="empty">해당하는 품목이 없어요</div>';
     const log = (db.learnlog || []).slice().sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 4);
     $("brLog").innerHTML = log.length ? log.map((e) => `<div class="pn"><h4>${+e.t.slice(5, 7)}월 ${+e.t.slice(8, 10)}일 (${DOW[dow(e.t.slice(0, 10))]})<small>${e.t.slice(11, 16)}</small>${e.by ? `<small>${esc(e.by)}</small>` : ""}</h4><ul>${(e.notes || []).slice(0, 6).map(([k, t]) => `<li><i class="${k}">${TAG_KO[k] || k}</i><span>${esc(t)}</span></li>`).join("")}</ul></div>`).join("") : '<div class="empty">아직 학습 기록이 없어요</div>';
   }
