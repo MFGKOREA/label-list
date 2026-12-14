@@ -73,8 +73,8 @@ let ci = await cellInfo(p);
 ok(ci.keys[0] === H.key && ci.q.includes(H.key), `넣은 품목이 맨 위 + 빨간 칸 (첫 카드 ${ci.keys[0]})`);
 ok(ci.heads[0] && ci.heads[0].startsWith("수량 확인필요"), "첫 머리글 = " + ci.heads[0]);
 ok(ci.heads.some((h) => /^발주완료/.test(h)), "발주완료 머리글은 그대로 있음");
-const qtxt = await cell(H.key).locator(".qchk").innerText();
-ok(/수량 확인필요/.test(qtxt) && /지난 최대/.test(qtxt), "빨간 칸 글: " + qtxt.replace(/\s+/g, " "));
+const qtxt = await cell(H.key).locator(".qchk").innerText(), qtip = await cell(H.key).locator(".qchk").getAttribute("title");
+ok(qtxt.trim() === "수량 확인필요" && /지난 \d번 발주 중 최대/.test(qtip), "빨간 칸 글: " + qtxt.trim() + " · 이유(누르면·title): " + qtip);
 ok(await cell(H.key).locator(".need.done").count() === 1, "발주완료 칸은 그대로 (빨간 칸은 그 아래)");
 { const [a, c] = await Promise.all([cell(H.key).locator(".needbox").boundingBox(), cell(H.key).locator(".qchk").boundingBox()]);
   ok(c.y >= a.y + a.height - 1 && Math.abs(c.x + c.width - (a.x + a.width)) <= 1 && Math.abs(c.width - a.width) <= 1, "빨간 칸 = 발주완료 칸 바로 아래, 가로 길이 같음"); }
@@ -103,7 +103,7 @@ ok((await p.evaluate(([k, o]) => window.__orderCalc.qtyChk(k, o, null), [H.key, 
 await cell(pick.unit.key).scrollIntoViewIfNeeded();
 await cell(pick.unit.key).locator(".fld-ord input").fill(String(pick.unit.m + 1)); await cell(pick.unit.key).locator(".fld-ord input").dispatchEvent("change"); await p.waitForTimeout(600);
 ci = await cellInfo(p);
-ok(ci.keys[0] === pick.unit.key && /\d+\S* 단위/.test(await cell(pick.unit.key).locator(".qchk").innerText()), "묶음 단위 아님 → 맨 위 + 'N 단위'");
+ok(ci.keys[0] === pick.unit.key && /배수가 아님/.test(await cell(pick.unit.key).locator(".qchk").getAttribute("title")), "묶음 단위 아님 → 맨 위 + 'N 단위'");
 // 사전발주 화면엔 없음
 await p.evaluate(() => document.getElementById("preBtn").click()); await p.waitForTimeout(800);
 ok(await p.locator("#orderList .qchk").count() === 0, "사전발주 ON 화면엔 빨간 칸 없음");
@@ -116,7 +116,7 @@ await p.context().close();
   const k = pick.unit.key, c = o.p.locator(`#orderList .cell[data-key="${k.replace(/"/g, '\\"')}"]`);
   await c.scrollIntoViewIfNeeded(); await c.locator(".fld-ord input").fill(String(pick.unit.m + 1)); await c.locator(".fld-ord input").dispatchEvent("change"); await o.p.waitForTimeout(600);
   const r = await o.p.evaluate((k) => { const c = [...document.querySelectorAll("#orderList .cell[data-key]")].find((x) => x.dataset.key === k), q = c.querySelector(".qchk").getBoundingClientRect(), m = c.querySelector(".c-meta").getBoundingClientRect(), n = c.querySelector(".needbox").getBoundingClientRect(), cr = c.getBoundingClientRect(); return { h: Math.round(q.height), sw: document.documentElement.scrollWidth, inCard: q.right <= cr.right + 1 && q.left >= cr.left - 1, below: q.top >= n.bottom - 1, metaBelow: m.height === 0 || m.top >= q.bottom - 1 }; }, k);
-  ok(r.h <= 44, "빨간 칸 높이 " + r.h + "px (두 줄)");
+  ok(r.h <= 20, "빨간 칸 높이 " + r.h + "px (한 줄)");
   ok(r.sw <= 320 && r.inCard && r.below && r.metaBelow, "320 폭: 넘침 없음 · 빨간 칸은 발주완료 아래 · 왼쪽 글은 그 아래 " + JSON.stringify(r));
   ok(o.errs.length === 0, "320 폭 오류 없음");
   await o.p.context().close(); }

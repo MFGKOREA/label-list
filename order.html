@@ -2242,12 +2242,11 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 
 /* ---------- 수량 확인필요 (12/14 KM "너무 많이 넣거나 이상하면 발주완료 아래 '수량 확인필요' 빨간 카드, 그 품목은 제일 상단") ---------- */
 /* 발주 칸 + 발주완료 칸 아래 한 줄(같은 폭). 빨강 바탕 흰 글씨 = 할 일, 연한 분홍(예상 발주량 부족)과 구별 */
-#orderList .c-bot:not(.pre) > .qchk { grid-row: 2; grid-column: -2 / -1; display: grid; justify-items: center; text-align: center; row-gap: 1px; margin: 0; padding: 5px 4px; border: 0; border-radius: 10px; background: var(--rose-strong); color: #fff; font: inherit; line-height: 1.2; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform .1s ease-out; } /* 12/14 KM "작게, 발주완료 칸 가로 길이 맞춰서 · 세로 길이 너무 길어": 두 줄, 칸 전체가 버튼 */
-#orderList .qchk b { font-size: 12px; font-weight: 800; letter-spacing: -0.04em; white-space: nowrap; }
-#orderList .qchk span { font-size: 11px; font-weight: 600; opacity: .92; letter-spacing: -0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; font-variant-numeric: tabular-nums; }
+#orderList .c-bot:not(.pre) > .qchk { grid-row: 2; grid-column: -2 / -1; position: relative; display: block; margin: 0; padding: 3px 2px; border: 0; border-radius: 7px; background: var(--rose-strong); color: #fff; font: inherit; font-size: 11px; font-weight: 800; letter-spacing: -0.04em; line-height: 1.15; text-align: center; white-space: nowrap; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform .1s ease-out; } /* 12/14 KM "발주완료 칸 가로 길이 맞춰서 · 세로 길이 너무 길어 · 반에 반": 한 줄 */
+#orderList .c-bot:not(.pre) > .qchk::after { content: ""; position: absolute; inset: -8px 0 -10px; } /* 누르는 자리는 위아래로 넓힘 */
 #orderList .qchk:active { transform: scale(.97); }
 #orderList .qchk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-#orderList .c-bot:not(.pre):has(.qchk):has(.samebtn:not([hidden])) { row-gap: 34px; } /* '어제와 같음'이 재고 칸 아래에 떠 있으면 빨간 칸과 겹치지 않게 */
+#orderList .c-bot:not(.pre):has(.qchk):has(.samebtn:not([hidden])) { row-gap: 30px; } /* '어제와 같음'이 재고 칸 아래에 떠 있으면 빨간 칸과 겹치지 않게 */
 .cell:has(.qchk) .c-bot { margin-bottom: 0; }
 .subhead.chk { color: var(--rose-strong); }
 .subhead.buy { color: var(--fg); }
@@ -7109,9 +7108,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const yv = (db["input." + addDays(TODAY, -1)] || {})[it.key], sameBtn = v.s === "" && counted(yv) ? `<button type="button" class="samebtn" data-s="${esc(yv.s)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>어제와 같음 <b>${esc(yv.s)}</b></button>` : "";
     // FOH 카드: 이름 아래 한 줄 "지난번 11.16(월) 2BOX · 4주 5번" (11/19 KM "FOH 지난번 줄정렬해서 ㅇㅋ(요일도)") — MIS 주문현황 기준
     /* 12/14 KM "발주완료 아래 수량 확인필요 빨간 카드": 이유 한 줄 + [맞아요](이 수량이 맞으면 다시 안 띄움) */
-    /* 12/14 KM "작게 · 세로 길이 너무 길어": 두 줄(수량 확인필요 / 이유)만. 칸을 누르면 "맞나요?" → [확인]이면 그 수량은 다시 안 띄움, [취소]면 발주 칸으로 */
+    /* 12/14 KM "작게 · 세로 길이 너무 길어 · 반에 반": 한 줄(수량 확인필요)만. 칸을 누르면 "맞나요?" → [확인]이면 그 수량은 다시 안 띄움, [취소]면 발주 칸으로 */
     const qcWhy = (c) => (c.k === "many" ? `지난 ${c.n}번 발주 중 최대 ${c.why.replace(/^지난 최대 /, "")}의 1.5배 넘음` : c.k === "unit" ? `묶음 ${c.why}의 배수가 아님` : `앱 ${c.why} 넣음`);
-    const qcHtml = () => { const c = qchkOf(it, v); if (!c) return ""; d.dataset.qchk = c.k; return `<button type="button" class="qchk" data-q="${esc(String(num(v.o)))}" title="${esc(qcWhy(c))}" aria-label="${esc(cardName(it))} 발주 ${esc(String(num(v.o)))}${esc(ou)} 수량 확인필요: ${esc(qcWhy(c))}. 누르면 맞는지 확인"><b>수량 확인필요</b><span>${esc(c.why)}</span></button>`; };
+    const qcHtml = () => { const c = qchkOf(it, v); if (!c) return ""; d.dataset.qchk = c.k; return `<button type="button" class="qchk" data-q="${esc(String(num(v.o)))}" title="${esc(qcWhy(c))}" aria-label="${esc(cardName(it))} 발주 ${esc(String(num(v.o)))}${esc(ou)} 수량 확인필요: ${esc(qcWhy(c))}. 누르면 맞는지 확인">수량 확인필요</button>`; }; /* 12/14 KM "반에 반 사이즈": 한 줄만, 이유는 누르면 나오는 확인 창·title 에 */
     const lastLine = (() => { const h = fohLast(it); return h ? `<div class="c-last"><span>지난번</span><b>${mmdd(h.d)}(${DOW[dow(h.d)]})</b><b>${r1(h.q)}${esc(ou)}</b><span>4주 ${h.n4}번</span></div>` : ""; })();
     d.innerHTML = top + lastLine +
       `<div class="c-bot">` + /* 12/6 왼쪽 글(c-meta)은 DOM 맨 끝: 탭 순서 = 재고 → 발주 → 품절 기록·[맞아요] (390 아래 화면 순서와 같게), 자리는 CSS grid 로 */

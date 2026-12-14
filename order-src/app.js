@@ -4276,9 +4276,9 @@
     const yv = (db["input." + addDays(TODAY, -1)] || {})[it.key], sameBtn = v.s === "" && counted(yv) ? `<button type="button" class="samebtn" data-s="${esc(yv.s)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>어제와 같음 <b>${esc(yv.s)}</b></button>` : "";
     // FOH 카드: 이름 아래 한 줄 "지난번 11.16(월) 2BOX · 4주 5번" (11/19 KM "FOH 지난번 줄정렬해서 ㅇㅋ(요일도)") — MIS 주문현황 기준
     /* 12/14 KM "발주완료 아래 수량 확인필요 빨간 카드": 이유 한 줄 + [맞아요](이 수량이 맞으면 다시 안 띄움) */
-    /* 12/14 KM "작게 · 세로 길이 너무 길어": 두 줄(수량 확인필요 / 이유)만. 칸을 누르면 "맞나요?" → [확인]이면 그 수량은 다시 안 띄움, [취소]면 발주 칸으로 */
+    /* 12/14 KM "작게 · 세로 길이 너무 길어 · 반에 반": 한 줄(수량 확인필요)만. 칸을 누르면 "맞나요?" → [확인]이면 그 수량은 다시 안 띄움, [취소]면 발주 칸으로 */
     const qcWhy = (c) => (c.k === "many" ? `지난 ${c.n}번 발주 중 최대 ${c.why.replace(/^지난 최대 /, "")}의 1.5배 넘음` : c.k === "unit" ? `묶음 ${c.why}의 배수가 아님` : `앱 ${c.why} 넣음`);
-    const qcHtml = () => { const c = qchkOf(it, v); if (!c) return ""; d.dataset.qchk = c.k; return `<button type="button" class="qchk" data-q="${esc(String(num(v.o)))}" title="${esc(qcWhy(c))}" aria-label="${esc(cardName(it))} 발주 ${esc(String(num(v.o)))}${esc(ou)} 수량 확인필요: ${esc(qcWhy(c))}. 누르면 맞는지 확인"><b>수량 확인필요</b><span>${esc(c.why)}</span></button>`; };
+    const qcHtml = () => { const c = qchkOf(it, v); if (!c) return ""; d.dataset.qchk = c.k; return `<button type="button" class="qchk" data-q="${esc(String(num(v.o)))}" title="${esc(qcWhy(c))}" aria-label="${esc(cardName(it))} 발주 ${esc(String(num(v.o)))}${esc(ou)} 수량 확인필요: ${esc(qcWhy(c))}. 누르면 맞는지 확인">수량 확인필요</button>`; }; /* 12/14 KM "반에 반 사이즈": 한 줄만, 이유는 누르면 나오는 확인 창·title 에 */
     const lastLine = (() => { const h = fohLast(it); return h ? `<div class="c-last"><span>지난번</span><b>${mmdd(h.d)}(${DOW[dow(h.d)]})</b><b>${r1(h.q)}${esc(ou)}</b><span>4주 ${h.n4}번</span></div>` : ""; })();
     d.innerHTML = top + lastLine +
       `<div class="c-bot">` + /* 12/6 왼쪽 글(c-meta)은 DOM 맨 끝: 탭 순서 = 재고 → 발주 → 품절 기록·[맞아요] (390 아래 화면 순서와 같게), 자리는 CSS grid 로 */
