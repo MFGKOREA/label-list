@@ -2161,7 +2161,7 @@
       // 그날 재고는 발주 탭에 마지막으로 남은 값으로 (44로 잘못 쳤다가 4로 고친 경우 등)
       //  박스로 세는 품목은 예전에 팩으로 넣은 날이 있어 기록 그대로 씀
       if (!it.box) list = list.map((l) => { const r = (db["input." + l.t.slice(0, 10)] || {})[key]; return r && counted(r) ? { ...l, s: num(r.s) } : l; });
-      else list = list.map((l) => (l.src === "input" ? { ...l, s: l.s * it.box } : l)); // 발주 탭 재고는 박스 수 → 재고 단위(팩)로
+      else list = list.map((l) => ({ ...l, s: boxFix(it, l.src === "input" ? l.s : l.s / it.box) * it.box })); // 발주 탭 재고는 박스 수 → 재고 단위(팩)로 · 기록(팩)도 팩 수를 박스 칸에 적은 날은 바로잡음(boxFix)
       // 미트카운트(10시 전 입력) = 전날 마감 재고 → 전날 24시에 센 것으로 (그날 입고·매출은 다음 구간)
       list = list.map((l) => (isMeat(l.t, it) ? { ...l, t: addDays(l.t.slice(0, 10), -1) + " 24:00" } : l)).sort((x, y) => (x.t < y.t ? -1 : 1));
       let uG = 0, gG = 0;
@@ -3638,7 +3638,10 @@
   }
   const todayInput = () => { const t = db["input." + TODAY] || {}; return t; };
   // 재고를 넣었고 발주가 필요한 품목 → 목록 맨 위 "발주 필요"로
-  const stockOf = (it, v) => num(v.s) * (it.box || 1); // 박스로 넣는 품목은 팩으로 바꿔 계산
+  /* 12/14 KM "6배수면 팩이고 1단위면 박스 · 보통 7박스 이상 시키는 일이 없으니": 박스로 세는 품목(itemCfg.box, 냉동감자튀김 1박스 = 6팩) 칸에
+     7 이상이면서 box 의 배수가 들어오면 팩 수를 박스 칸에 적은 것으로 봄 → ÷ box (12/1·12/4 '12' = 2박스). 시트 값은 그대로 */
+  const boxFix = (it, b) => (it && it.box > 1 && !it.packN && b >= 7 && Math.abs(b / it.box - Math.round(b / it.box)) < 1e-9 ? b / it.box : b);
+  const stockOf = (it, v) => boxFix(it, num(v.s)) * (it.box || 1); // 박스로 넣는 품목은 팩으로 바꿔 계산
   // 발주수량(o, 발주단위) → 재고단위. 예전 기록의 익일(i)은 다음 영업일 입고
   const ordToStock = (it, o) => (it.pk.sameUnit === false ? o * (it.pk.mult || 1) : o);
   // GW 주문현황(misOrder.날짜, GW Agent가 매일 읽음) = MIS에 실제로 넣은 발주. 앱 발주 칸이 빈 품목(MIS에만 넣은 날: 10/30·11/2·11/7·11/10·11/11 등)의 입고를 이걸로 채움.
@@ -4336,7 +4339,7 @@
     if (!isFinite(a) || preMode) return null;
     for (let k = 1; k <= 3; k++) {
       const x = addDays(TODAY, -k), r = (db["input." + x] || {})[it.key]; if (!counted(r)) continue;
-      const b = num(r.s), f = it.box || 1; if (!(b > 0)) return null;
+      const b = boxFix(it, num(r.s)), f = it.box || 1; if (!(b > 0)) return null;
       const arr = arrBetween(it, x, meatOn(it, x), TODAY, meatOn(it, TODAY) || (it.thaw > 0 && new Date().getHours() < MEAT_H)) / f;
       const c = calc(it, { ...orderWindow(x), days: k, gross: sumGross(x, TODAY, true).s, weGross: weSum(x, TODAY, true), famGross: famSum(x, TODAY, true), fcVar: fcVar(x, TODAY, true) }, 0, 0), use = c.none ? 0 : c.use / f;
       const up = (m) => a >= m * (b + arr) && a - (b + arr) >= 2, down = (m) => a <= b / m && b - a >= 2 && b - a > 3 * use + arr;
