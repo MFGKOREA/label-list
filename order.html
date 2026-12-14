@@ -2257,6 +2257,9 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 @media (max-width: 389.98px) {
   #orderList .c-bot:not(.pre):has(.qchk) > .c-meta { grid-row: 3; }
 }
+/* 12/14 KM 화면: 발주 칸에 'MIS' 꼬리표가 붙으면 이름표(발주 EA MIS)가 칸(64px)보다 길어져 숫자가 칸 밖으로 밀렸음 → 꼬리표는 칸 오른쪽 위 모서리 작은 표로 */
+#orderList .fld-ord:has(.mis-tag) { position: relative; grid-template-columns: minmax(0, 1fr); }
+#orderList .fld-ord .mis-tag { position: absolute; top: -6px; right: -4px; font-size: 9.5px; line-height: 1.2; padding: 1px 4px; border-radius: 5px; background: var(--accent-text); color: var(--surface); vertical-align: 0; pointer-events: none; }
 
 </style>
 </head>
