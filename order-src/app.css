@@ -2222,22 +2222,18 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 
 /* ---------- 수량 확인필요 (12/14 KM "너무 많이 넣거나 이상하면 발주완료 아래 '수량 확인필요' 빨간 카드, 그 품목은 제일 상단") ---------- */
 /* 발주 칸 + 발주완료 칸 아래 한 줄(같은 폭). 빨강 바탕 흰 글씨 = 할 일, 연한 분홍(예상 발주량 부족)과 구별 */
-#orderList .c-bot:not(.pre) > .qchk { grid-row: 2; grid-column: -2 / -1; display: grid; justify-items: center; text-align: center; row-gap: 2px; padding: 6px 4px; border-radius: 12px; background: var(--rose-strong); color: #fff; line-height: 1.2; } /* 12/14 KM "작게, 발주완료 칸 가로 길이 맞춰서" */
+#orderList .c-bot:not(.pre) > .qchk { grid-row: 2; grid-column: -2 / -1; display: grid; justify-items: center; text-align: center; row-gap: 1px; margin: 0; padding: 5px 4px; border: 0; border-radius: 10px; background: var(--rose-strong); color: #fff; font: inherit; line-height: 1.2; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform .1s ease-out; } /* 12/14 KM "작게, 발주완료 칸 가로 길이 맞춰서 · 세로 길이 너무 길어": 두 줄, 칸 전체가 버튼 */
 #orderList .qchk b { font-size: 12px; font-weight: 800; letter-spacing: -0.04em; white-space: nowrap; }
-#orderList .qchk span { font-size: 11px; font-weight: 600; opacity: .92; letter-spacing: -0.03em; word-break: keep-all; font-variant-numeric: tabular-nums; }
-#orderList .qchk-ok { position: relative; margin-top: 2px; border: 0; border-radius: 999px; background: #fff; color: var(--rose-strong); font-size: 11px; font-weight: 800; line-height: 1.2; padding: 3px 10px; white-space: nowrap; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform .1s ease-out; }
-#orderList .qchk-ok::after { content: ""; position: absolute; inset: -9px -12px; }
-#orderList .qchk-ok:active { transform: scale(.96); }
-#orderList .qchk-ok:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#orderList .qchk span { font-size: 11px; font-weight: 600; opacity: .92; letter-spacing: -0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; font-variant-numeric: tabular-nums; }
+#orderList .qchk:active { transform: scale(.97); }
+#orderList .qchk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 #orderList .c-bot:not(.pre):has(.qchk):has(.samebtn:not([hidden])) { row-gap: 34px; } /* '어제와 같음'이 재고 칸 아래에 떠 있으면 빨간 칸과 겹치지 않게 */
 .cell:has(.qchk) .c-bot { margin-bottom: 0; }
 .subhead.chk { color: var(--rose-strong); }
 .subhead.buy { color: var(--fg); }
 :root[data-theme="dark"] #orderList .c-bot:not(.pre) > .qchk { background: var(--rose); color: var(--rose-ink); box-shadow: inset 0 0 0 1.5px var(--rose-ink); }
-:root[data-theme="dark"] #orderList .qchk-ok { background: var(--rose-ink); color: #1a0d0b; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) #orderList .c-bot:not(.pre) > .qchk { background: var(--rose); color: var(--rose-ink); box-shadow: inset 0 0 0 1.5px var(--rose-ink); }
-  :root:not([data-theme="light"]) #orderList .qchk-ok { background: var(--rose-ink); color: #1a0d0b; }
 }
 @media (max-width: 389.98px) {
   #orderList .c-bot:not(.pre):has(.qchk) > .c-meta { grid-row: 3; }

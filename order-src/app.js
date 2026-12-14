@@ -4276,7 +4276,9 @@
     const yv = (db["input." + addDays(TODAY, -1)] || {})[it.key], sameBtn = v.s === "" && counted(yv) ? `<button type="button" class="samebtn" data-s="${esc(yv.s)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>어제와 같음 <b>${esc(yv.s)}</b></button>` : "";
     // FOH 카드: 이름 아래 한 줄 "지난번 11.16(월) 2BOX · 4주 5번" (11/19 KM "FOH 지난번 줄정렬해서 ㅇㅋ(요일도)") — MIS 주문현황 기준
     /* 12/14 KM "발주완료 아래 수량 확인필요 빨간 카드": 이유 한 줄 + [맞아요](이 수량이 맞으면 다시 안 띄움) */
-    const qcHtml = () => { const c = qchkOf(it, v); if (!c) return ""; d.dataset.qchk = c.k; return `<div class="qchk" role="note" data-q="${esc(String(num(v.o)))}" title="${esc(c.k === "many" ? `지난 ${c.n}번 발주 중 최대의 1.5배 넘음` : c.k === "unit" ? "묶음 단위의 배수가 아님" : "앱 추천보다 많이 넣음")}"><b>수량 확인필요</b><span>${esc(c.why)}</span><button type="button" class="qchk-ok" aria-label="${esc(cardName(it))} 발주 ${esc(String(num(v.o)))}${esc(ou)} 맞아요">맞아요</button></div>`; };
+    /* 12/14 KM "작게 · 세로 길이 너무 길어": 두 줄(수량 확인필요 / 이유)만. 칸을 누르면 "맞나요?" → [확인]이면 그 수량은 다시 안 띄움, [취소]면 발주 칸으로 */
+    const qcWhy = (c) => (c.k === "many" ? `지난 ${c.n}번 발주 중 최대 ${c.why.replace(/^지난 최대 /, "")}의 1.5배 넘음` : c.k === "unit" ? `묶음 ${c.why}의 배수가 아님` : `앱 ${c.why} 넣음`);
+    const qcHtml = () => { const c = qchkOf(it, v); if (!c) return ""; d.dataset.qchk = c.k; return `<button type="button" class="qchk" data-q="${esc(String(num(v.o)))}" title="${esc(qcWhy(c))}" aria-label="${esc(cardName(it))} 발주 ${esc(String(num(v.o)))}${esc(ou)} 수량 확인필요: ${esc(qcWhy(c))}. 누르면 맞는지 확인"><b>수량 확인필요</b><span>${esc(c.why)}</span></button>`; };
     const lastLine = (() => { const h = fohLast(it); return h ? `<div class="c-last"><span>지난번</span><b>${mmdd(h.d)}(${DOW[dow(h.d)]})</b><b>${r1(h.q)}${esc(ou)}</b><span>4주 ${h.n4}번</span></div>` : ""; })();
     d.innerHTML = top + lastLine +
       `<div class="c-bot">` + /* 12/6 왼쪽 글(c-meta)은 DOM 맨 끝: 탭 순서 = 재고 → 발주 → 품절 기록·[맞아요] (390 아래 화면 순서와 같게), 자리는 CSS grid 로 */
@@ -4288,7 +4290,9 @@
     { /* 12/6 화면 읽기 이름 = 화면에 보이는 짧은 이름 + 칸 이름표('등심270g 재고 EA'). aria-label(전체 이름)은 시험·검색용으로 둠 */ const q = estSeq, nm = d.querySelector(".c-name .nmbtn, .c-name .nmt"), /* 12/6 이름 글자만(NEW·발주 요일 꼬리표는 칸 이름에 안 넣음) */ [l1, l2] = [si, ii].map((x) => x && x.parentElement.firstElementChild); if (nm && l1 && l2) { nm.id = "nm" + q; l1.id = "l1" + q; l2.id = "l2" + q; si.setAttribute("aria-labelledby", `nm${q} l1${q}`); ii.setAttribute("aria-labelledby", `nm${q} l2${q}`); } }
     d.addEventListener("click", (e) => { const nb = e.target.closest && e.target.closest(".need.buy[data-q]"); if (!nb || !d.contains(nb)) return; /* 12/7 KM "O": 발주필요 칸을 누르면 발주칸에 그 수량 → 저장(발주완료로 바뀜) */
       ii.value = nb.dataset.q; ii.dispatchEvent(new Event("input", { bubbles: true })); ii.dispatchEvent(new Event("change", { bubbles: true })); if (!e.detail) ii.focus(); });
-    d.querySelector(".qchk-ok")?.addEventListener("click", () => { /* 12/14: 이 수량이 맞음 → 그 수량은 다시 안 띄우고 발주완료 자리로 */
+    d.querySelector(".qchk")?.addEventListener("click", () => { /* 12/14: 맞으면 그 수량은 다시 안 띄우고 발주완료 자리로, 아니면 발주 칸으로 */
+      const c = qchkOf(it, v); if (!c) return;
+      if (!confirm(`${cardName(it)} 발주 ${num(v.o)}${ou}\n${qcWhy(c)}\n\n이 수량이 맞나요?\n맞으면 [확인], 고치려면 [취소]`)) { setTimeout(() => { ii.focus(); ii.select(); }, 0); return; }
       const all = { ...todayInput() }, q = num(v.o), rec = { ...(all[it.key] || {}), qok: q }; all[it.key] = rec; v.qok = q; inp[it.key] = rec;
       setKey("input." + TODAY, all); toast(`${cardName(it)} ${q}${ou} 확인함`); orderFocus = null; renderList();
     });
