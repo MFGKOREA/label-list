@@ -6540,9 +6540,22 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (recvOn(it, x)) (recvRowsOf(it.key, x) || []).forEach((m) => kept.push({ d: x, q: ordToStock(it, num(m.qty)), recv: true })); // 그날 실제로 받은 양
     return add.length ? [...kept, ...add] : kept;
   };
+  /* 12/14 KM "발주앱 입고예정수량 MIS랑 항상 맞춰줘": 그날 주문 마감(14:30) 뒤에 읽은 주문현황(또는 그날 GW 전송이 끝난 뒤 읽은 것)은 MIS 최종본으로 보고,
+     코드가 이어진 품목은 앱 발주 칸 대신 MIS 수량·MIS 입고일(deliv)을 씀. 앱 칸에만 있고 MIS에 없는 발주는 안 들어옴(0). 아직 최종본이 아닌 날(오늘 등)은 예전대로 앱 칸 → MIS.
+     12/14 사본: 앱 칸과 MIS가 다른 품목-날 60건(예: 12/12 자숙피바지락 앱 59 · MIS 10), MIS 입고일은 앱 규칙과 97.5% 같고 다른 50건은 한성 목 → 월 등 MIS가 맞음 */
+  const misFinal = (x) => {
+    const m = db["misOrder." + x]; if (!m || !Array.isArray(m.rows) || !misTrust().on || !(num(m.at) > 0)) return false;
+    if (num(m.at) >= Date.parse(x + "T14:30:00+09:00")) return true;
+    const p = db.misPush || {}; return p.date === x && p.status === "done" && num(p.doneAt) > 0 && num(m.at) > num(p.doneAt);
+  };
   const arrivalsOrd = (it, x) => {
     const r = (db["input." + x] || {})[it.key];
     const out = [];
+    if ((it.codes || []).length && misFinal(x)) {
+      (misRowsOf(it.key, x) || []).forEach((m) => { const dd = isoD(String(m.deliv || "").slice(0, 10)); out.push({ d: dd && dd > x ? dd : deliveryOf(it, x), q: ordToStock(it, num(m.qty)), mis: true, fin: true }); });
+      if (r && num(r.i) > 0) out.push({ d: addBiz(x, 1), q: num(r.i), legacy: true });
+      return out;
+    }
     if (r && num(r.o) > 0) out.push({ d: deliveryOf(it, x), q: ordToStock(it, num(r.o)) });
     else if (misOn(x)) (misRowsOf(it.key, x) || []).forEach((m) => { const dd = misTrust().deliv && isoD(m.deliv); out.push({ d: dd && dd > x ? dd : deliveryOf(it, x), q: ordToStock(it, num(m.qty)), mis: true }); });
     if (r && num(r.i) > 0) out.push({ d: addBiz(x, 1), q: num(r.i), legacy: true });
@@ -6814,7 +6827,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     // 12/2 검증에서 찾음: 입고현황(misRecv)은 다음 날 아침에 들어와서, 어제 들어왔을 발주(11/30 서영주류 → 12/1)가 오늘 예상에서 빠졌음
     //  → 입고 자료가 아직 없는 날(마지막 misRecv 뒤)은 MIS 주문현황 발주를 업체 입고일(deliveryOf)에 들어온 것으로 셈
     const lastRecv = (Object.keys(db).filter((k) => /^misRecv\.\d{4}-\d\d-\d\d$/.test(k)).sort().pop() || "").slice(8), expd = [];
-    days.forEach((x) => ((db["misOrder." + x] || {}).rows || []).forEach((m) => { if (!cs.includes(String(m.code))) return; const a = deliveryOf(it, x); if (a > lastRecv && rec[a] != null) { rec[a] += ordToStock(it, num(m.qty)); expd.push(`${mmdd(a)} ${pf1(num(m.qty))}`); } }));
+    days.forEach((x) => ((db["misOrder." + x] || {}).rows || []).forEach((m) => { if (!cs.includes(String(m.code))) return; const md = isoD(String(m.deliv || "").slice(0, 10)), a = md && md > x ? md : deliveryOf(it, x); /* 12/14: MIS 입고일 우선 */ if (a > lastRecv && rec[a] != null) { rec[a] += ordToStock(it, num(m.qty)); expd.push(`${mmdd(a)} ${pf1(num(m.qty))}`); } }));
     // 새로 들인 품목(첫 입고 전 달 수불부 사용 0·없음, 센 값 없음): 첫 입고 전엔 쓸 수 없으니 그 달 사용량을 첫 입고 뒤 날들에만 나눔 (11/24 처음 들어온 와인 6종)
     const r1st = days.find((x) => rec[x] > 0);
     if (r1st && !cnt.length && !Object.keys(db).some((k) => /^ledgerStock\./.test(k) && ((db[k] || {}).rows || []).some((r) => r && cs.includes(String(r.code))))) { const [y, mo] = r1st.slice(0, 7).split("-").map(Number), pm = new Date(Date.UTC(y, mo - 2, 1)).toISOString().slice(0, 7), pu = ledUse(it, pm);
