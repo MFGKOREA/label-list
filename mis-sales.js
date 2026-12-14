@@ -630,7 +630,10 @@
       const $ = R.jQuery, d = R.document;
       if (!$) return finish(false, "주문현황 화면에 jQuery가 없어요");
       step = "조회일";
-      const to = job.to, from = job.from || (() => { const t = new Date(to + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - 14); return t.toISOString().slice(0, 10); })();
+      /* 12/14 KM "2시35분쯤 한번 MIS 읽어서 앱에 대조 반영": kind "ordtoday" = 오늘 주문현황(마감 14:30 뒤). 오늘 하루만 저장하되,
+         조회가 제대로 됐는지 보려고 앞 6일까지 같이 조회함(다른 날에 줄이 있어야 '오늘 발주 없음'을 믿음). misOrderScan(아침 15일 읽기의 끝날)은 안 건드림 */
+      const tdy = job.kind === "ordtoday", kstDay = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+      const to = tdy ? (/^\d{4}-\d\d-\d\d$/.test(job.to || "") ? job.to : kstDay) : job.to, from = (!tdy && job.from) || (() => { const t = new Date(to + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - (tdy ? 6 : 14)); return t.toISOString().slice(0, 10); })();
       const fmt = (iso, like) => (/^\d{8}$/.test(like) ? iso.replace(/-/g, "") : /^\d{4}\.\d\d\.\d\d$/.test(like) ? iso.replace(/-/g, ".") : /^\d{4}\/\d\d\/\d\d$/.test(like) ? iso.replace(/-/g, "/") : iso);
       const dbs = [...d.querySelectorAll("input")].filter((i) => $(i).data("datebox"));
       if (dbs.length >= 2) { const like = $(dbs[0]).datebox("getValue") || ""; $(dbs[0]).datebox("setValue", fmt(from, like)); $(dbs[1]).datebox("setValue", fmt(to, like)); }
@@ -664,7 +667,7 @@
       // 열 이름만 남김. 원본 줄(rows)은 저장하지 않는다 — 주문자(NM_USER) 같은 직원 이름이 들어 있어서다(11/14 보안). misOrder엔 품목명만 저장
       const probe = L.grids().map((g) => { const o = $(g).datagrid("options"), cs = [].concat(...(o.frozenColumns || []), ...(o.columns || [])).filter((c) => c.field); return { id: g.id || "", cols: cs.map((c) => `${c.field}=${title(c)}`), n: (L.raw(g) || []).length, total: totalOf(g), paged: !!o.pagination }; });
       await set("orderProbe", { at: Date.now(), from, to, grids: probe });
-      if (!hit || !hit.rows.length) return finish(true, `주문현황 ${from.slice(5)}~${to.slice(5)} 조회 결과 없음`, { days: 0 });
+      if (!hit || !hit.rows.length) { if (tdy) await set("misOrderToday", { at: Date.now(), day: to, n: 0, none: 1 }); return finish(true, `주문현황 ${from.slice(5)}~${to.slice(5)} 조회 결과 없음`, { days: 0 }); }
       // 열 찾기: 품목코드 · 수량 · 주문일(없으면 입고예정일) · 품목명 · 단위 · 입고(납품)예정일
       const toIso = (v) => { const m = /^(\d{4})[-./]?(\d\d)[-./]?(\d\d)/.exec(String(v ?? "").trim()); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
       let use = null;
@@ -684,6 +687,12 @@
       use.rs.forEach((r) => { const dt = toIso(r[use.od.field]), q = num(r[use.qty.field]), c = String(r[use.code.field] ?? "").trim(); if (!dt || !c || !(q > 0) || dt < from || dt > to) return; if (!by.has(dt)) by.set(dt, []);
         by.get(dt).push({ code: c, name: use.name ? String(r[use.name.field] ?? "").trim().slice(0, 60) : "", qty: q, unit: use.unit ? String(r[use.unit.field] ?? "").trim().slice(0, 10) : "", deliv: use.dd && use.dd !== use.od ? toIso(r[use.dd.field]) : null, ...(use.cust && r[use.cust.field] ? { v: String(r[use.cust.field]).trim().slice(0, 30) } : {}) }); });
       step = "시트 저장";
+      if (tdy) { /* 오늘 것만: 줄이 있으면 그대로, 없으면 마감 뒤이고 다른 날 줄이 읽혔을 때만 '발주 없음' */
+        const rows = by.get(to) || [], cut = Date.now() >= Date.parse(to + "T14:30:00+09:00");
+        if (rows.length || (cut && use.all && use.od !== use.dd && by.size)) await set("misOrder." + to, { at: Date.now(), rows });
+        await set("misOrderToday", { at: Date.now(), day: to, n: rows.length, fin: cut ? 1 : 0 });
+        return finish(true, `오늘 주문현황 ${to.slice(5)} · 발주 ${rows.length}줄${cut ? " (마감 뒤 · 앱 입고예정에 MIS 값 씀)" : " (마감 전이라 아직 바뀔 수 있음)"}`, { days: rows.length ? 1 : 0 });
+      }
       let saved = 0; for (const [dt, rows] of [...by].sort()) { await set("misOrder." + dt, { at: Date.now(), rows }); saved++; }
       // 다 읽었고(쪽 나눔 없음) 주문일 칸이 있으면, 기간 안에서 발주가 없던 날도 "발주 없음"으로 남김 (앱이 그날 입고를 '모름' 대신 '없음'으로 앎). 오늘은 아직 더 시킬 수 있어 뺌
       let empty = 0;
@@ -1399,9 +1408,9 @@
   //  예전엔 두 버튼이 한 칸(salesPush)을 서로 덮어써서, 하나가 도는 중에 다른 걸 누르면 둘 다 꼬였음
   const base = job, k0 = base.kind || "gross", done = {};
   const closeRedo = []; // 1.18.0: 밤에 읽은 날의 확정 Gross가 달랐던 날 → 그날 메뉴·Set을 다시 읽음 (runGross가 채움)
-  const labelOf = { gross: "Gross", menu: "메뉴 판매", now: "지금 Gross", scout: "MIS 메뉴 살펴보기", hour: "시간대별 매출", orders: "주문현황", recv: "입고현황", sets: "Set판매현황", xfer: "매장간재고이동", linecheck: "LineCheck현황", ledger: "비교수불부", stockscout: "재고마감관리 살펴보기" };
+  const labelOf = { gross: "Gross", menu: "메뉴 판매", now: "지금 Gross", scout: "MIS 메뉴 살펴보기", hour: "시간대별 매출", orders: "주문현황", ordtoday: "오늘 주문현황(마감 뒤)", recv: "입고현황", sets: "Set판매현황", xfer: "매장간재고이동", linecheck: "LineCheck현황", ledger: "비교수불부", stockscout: "재고마감관리 살펴보기" };
   // 종류별 할 일 (11/13): 새 종류는 여기에 더하면 확장을 다시 깔지 않아도 됨. 모르는 종류는 하지 않고 그렇게 적음
-  const RUN = { gross: () => runGross(), now: () => runGross(), menu: () => runMenu(), scout: () => runScout(), hour: () => runHour(), orders: () => runOrders(), recv: () => runRecv(), sets: () => runSets(), xfer: () => runXfer(), linecheck: () => runLineCheck(), stockscout: () => runStockScout(), ledger: () => runLedger() };
+  const RUN = { gross: () => runGross(), now: () => runGross(), menu: () => runMenu(), scout: () => runScout(), hour: () => runHour(), orders: () => runOrders(), ordtoday: () => runOrders(), recv: () => runRecv(), sets: () => runSets(), xfer: () => runXfer(), linecheck: () => runLineCheck(), stockscout: () => runStockScout(), ledger: () => runLedger() };
   const needRange = (k) => /^(gross|menu)$/.test(k);
   //  1.17.0: today(오늘 중간값)도 종류마다 같이 넘겨야 함. 예전엔 also로 덧붙인 sets의 today:1이 job을 만들 때 빠져서
   //   오늘 중간값이 완결된 하루 기록(setDay.날짜)에 섞였음(매시간 :40 수집). 지금은 req.today → job.today로 그대로 전달
@@ -1413,6 +1422,15 @@
     const tm = /^\d\d:\d\d$/.test(c.time || "") ? c.time : "20:00", hm = String(t.getUTCHours()).padStart(2, "0") + ":" + String(t.getUTCMinutes()).padStart(2, "0");
     const lu = /^\d\d:\d\d$/.test(c.lunch || "") ? c.lunch : "";
     if (!(c.skipSun === 1 && t.getUTCDay() === 0) && (hm >= tm || (lu && hm >= lu))) queue.push(["linecheck", { to: t.toISOString().slice(0, 10) }]);
+  }
+  /* 12/14: 오늘 주문현황(마감 뒤)을 14:33~15:30 서버 요청(ordtoday)으로 못 읽었으면, 14:30 뒤 다른 일로 창이 열릴 때(16·20시 되풀이, 마감 수집 등) 덧붙여 읽음 */
+  if (k0 !== "ordtoday" && /^pc/.test(String(base.src || ""))) { /* PC가 스스로 연 창만(pc·pc-hour·pc-close) — 폰에서 누른 요청은 길게 만들지 않음 */
+    const t = new Date(Date.now() + 9 * 3600e3), day = t.toISOString().slice(0, 10), hm = t.getUTCHours() * 60 + t.getUTCMinutes();
+    if (hm >= 14 * 60 + 30 && hm <= 23 * 60 + 30) {
+      const g = await getK(["misOrderToday", "misOrder." + day]).catch(() => null);
+      const mt = (g && g.misOrderToday) || {}, mo = (g && g["misOrder." + day]) || {};
+      if (g && mt.day !== day && !(Number(mo.at) >= Date.parse(day + "T14:30:00+09:00"))) queue.push(["ordtoday", { from: day, to: day }]);
+    }
   }
   try {
     while (queue.length && !replaced) {
