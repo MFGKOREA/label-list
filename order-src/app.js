@@ -991,7 +991,7 @@
       /* 12/11 KM "계란 옆 노란 NEW처럼 변동 있는 거 표시": 구매팀 공지로 바뀐 품목 이름 옆 노란 '변경'(.nwtag.chgtag) — 임시 대체는 원복 주문일 전까지, from 변경은 그날부터 2주, ITEM_CHG(코드)는 until까지 */
       { const n = rowNotice(it), sd = it.swap && it.swap.at ? it.swap.at.slice(5).replace("-", "/") : "";
         it.chg = sd ? ((n ? noticeOn(n) : TODAY < it.swap.at) ? (TODAY < it.swap.at ? `임시 대체 · ${sd} 주문부터 원래 품목` : `${sd} 주문부터 원래 품목으로 돌아옴`) : "")
-          : num(it.mult) > 0 && it.from && TODAY >= it.from && noticeOn(n) ? `${it.from.slice(5).replace("-", "/")} 주문부터 ${num(it.mult)}${it.unit || ""} 단위${it.code ? ` · 코드 ${it.code}` : ""}` : ""; } /* 12/11 공지일+14일까지 */
+          : num(it.mult) > 0 && it.from && TODAY >= it.from && noticeOn(n) ? `${it.from.slice(5).replace("-", "/")} 주문부터 ${num(it.mult) > 1 ? `${num(it.mult)}${it.unit || ""} 단위` : "새 품목"}${it.code ? ` · 코드 ${it.code}` : ""}` : ""; } /* 12/11 공지일+14일까지 */
       if (!it.chg) { const x = ITEM_CHG.find((x) => (x.notice ? noticeOn(x.notice) : TODAY <= x.until) && [it.code, ...(it.codes || [])].map(String).includes(x.code)); if (x) it.chg = x.s; }
       it.outStep = (c && c.outStep) || 0; // 꺼내 쓰는 단위 (버터라이스: 박스째 라인 리치인으로 → 재고가 40개씩 줄어듦)
       it.thaw = (c && c.thaw) || 0; // 냉동 품목 해동 일수: 입고 다음 날부터 쓸 수 있음 (고기·폭립·부라타·스프 등 24시간)
@@ -2793,7 +2793,7 @@
       if (!r || r.off) return;
       const n = rowNotice(r); /* 12/11 공지일+14일까지 (공지일 모르는 임시 대체는 원복 주문일 전까지) */
       if (r.swap && r.swap.at && (n ? noticeOn(n) : TODAY < r.swap.at)) out.push(TODAY < r.swap.at ? { k: "chg", t: `${memoShort(r.nameNow || r.name)} 임시 대체 중 (반영완료)`, s: `${dd(r.swap.at)} 주문부터 원래 품목${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}` } : { k: "chg", t: `${memoShort(r.name)} 원래 품목으로 돌아옴 (반영완료)`, s: `${dd(r.swap.at)} 주문부터${num(r.swap.mult) > 0 ? ` · ${num(r.swap.mult)}${r.unit || ""} 단위` : ""}${r.swap.code ? ` · 코드 ${r.swap.code}` : ""}` });
-      else if (!r.swap && r.from && num(r.mult) > 0 && TODAY >= r.from && noticeOn(n)) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} ${num(r.mult)}${r.unit || ""} 단위로 바뀜 (반영완료)`, s: `${dd(r.from)} 주문부터${r.code ? ` · 코드 ${r.code}` : ""}` });
+      else if (!r.swap && r.from && num(r.mult) > 0 && TODAY >= r.from && noticeOn(n)) out.push({ k: "chg", t: `${memoShort(r.nameNow || r.name)} ${num(r.mult) > 1 ? `${num(r.mult)}${r.unit || ""} 단위로 바뀜` : "새 품목으로 바뀜"} (반영완료)`, s: `${dd(r.from)} 주문부터${r.code ? ` · 코드 ${r.code}` : ""}` });
     });
     return out;
   }
