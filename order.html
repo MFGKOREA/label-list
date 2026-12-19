@@ -4736,6 +4736,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     } catch (e) { it._rr = null; }
     return it._rr;
   }
+  /* ± 범위 전용 σ (12/19): 카드·리포트·쿠리에 보이는 '±' 만 따로 잡음. 사용량·여유분(ss)·발주량·86 위험은 예전 σ 그대로(값이 하나도 안 바뀜)
+     왜: 채점이 5번 안 된 품목은 σ 가 기본값 0.10 이라 범위가 너무 좁았음(앞 3~5일 사용량이 범위 안에 든 비율 65.5%, 1.65σ 의 이론값은 90%)
+     p0 = 범위 σ 바닥 · kb = 품목 잔차 몫(applyScores 의 poiB: 센 날 쌍마다 |예상 − 실제| ÷ √예상 의 80% 값 → 쓰는 양이 적은 품목일수록 범위가 넓어지는 포아송 꼴)
+     n0 = 쌍 수가 적으면 바닥 쪽으로(n ÷ (n + n0)) · noMeat = 고기·해동 품목은 바닥만(세는 흔들림이 커서 품목 값이 안 맞음) · keep = 지금 σ 보다 좁히지는 않음
+     손잡이는 센 날 ~12/5 에서 고르고 12/6~ 에서 확인(order-src/test/bt/acc.mjs '± 범위 안'). KB = {} 이면 예전과 값이 같음 */
+  const KB = { p0: 0.7, kb: 0.6, n0: 6, noMeat: 1, keep: 1 };
   function calc(it, win, s, inc) {
     if (it.hidden) return { none: true, hidden: true }; // 발주 품목 설정에서 숨긴 품목은 발주·예상 재고를 내지 않음
     if (plainNow(it)) return { none: true, plain: true }; // FOH 재고·발주만 (11/19)
@@ -4773,6 +4779,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const wkPlus = win.wkGross > 0 && win.gross > 0 ? weekendPlus() * useAvg * Math.min(1, win.wkGross / win.gross) : 0;
     const guard = OrderPipe.safetyStock(useAvg, sigma, nd, fcRel, ba ? ba.varS : 0, wkPlus);
     const relErr = guard.rel, relErrSS = guard.relSS, ss = (it.ssCap != null ? Math.min(guard.ss, it.ssCap * useAvg) : guard.ss) * (it.ssLv === 1 ? 0.5 : it.ssLv === 3 ? 1.5 : 1);
+    let sigB = null;
+    if (KB.p0 > 0 && isFinite(sigma)) {
+      sigB = Math.max(sigma, KB.p0);
+      const meatLike = it.thaw > 0 || /등심|부채살|안심|채끝|우대갈비|폭립|핑거립/.test(it.name);
+      if (KB.kb > 0 && it.poiB != null && useAvg > 0 && !(KB.noMeat && meatLike)) { const lam = it.poiN / (it.poiN + (KB.n0 || 6)); sigB = (1 - lam) * sigB + lam * Math.min(3, KB.kb * it.poiB * Math.sqrt(nd / useAvg)); }
+      if (KB.keep) sigB = Math.max(sigma, sigB); /* 지금 σ 보다 좁히지는 않음: 좁히면 그 줄(약 4%)은 범위 안이 90~94 → 84~89% 로 내려갔음 */
+    }
+    const relErrB = sigB != null ? Math.sqrt(sigB * sigB / nd + fcRel * fcRel) : relErr;
     let need = use + ss;
     if (it.shelf) need = Math.min(need, (useAvg / win.days) * it.shelf);
     // 한 번에 쓰는 품목(useStep): 교체 시점을 모르니 이 기간에 쓸 양이 조금이라도 있으면 한 번은 통째로 들어갈 수 있음 → 쓸 횟수(올림) × 한 번 양은 있어야 함
@@ -4803,12 +4817,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const orderQty = it.pk.sameUnit ? packs * mult : packs;
     // sd: 이번 기간 사용량의 예상 범위 (± 1 표준편차) = 계산 오차 + Forecast 오차 (하루하루 오차는 기간이 길수록 서로 상쇄)
     // ± 범위(카드·리포트·86 위험)는 평균 사용량 기준 예측 오차만. 프랩 배치가 이번 기간에 드는지 아닌지는 오차가 아니라 덩어리라 여유분(ss)에만 넣음
-    const sd = useAvg * relErr;
+    const sd = useAvg * relErr, sdB = useAvg * relErrB; /* sd = 여유분·86 위험 쪽(예전 값), sdB = 화면에 보이는 ± 범위 */
     const windowBal = OrderPipe.massBalance(s, inc, use, 0);
     const flags = [];
     if (blended.conflict) flags.push("불일치");
     if (!rounded.covered) flags.push("단위");
-    return { use, useAvg, useA, useB, wA, spread, ss, sd, need, short, packs, orderQty, batch: ba, wkPlus, fcRel, sigma, short0, usePre, usePost, ssPost, needPost, preShort, cut, flags, balance: windowBal, famAdd };
+    return { use, useAvg, useA, useB, wA, spread, ss, sd, sdB, need, short, packs, orderQty, batch: ba, wkPlus, fcRel, sigma: sigB ?? sigma, sigma0: sigma, short0, usePre, usePost, ssPost, needPost, preShort, cut, flags, balance: windowBal, famAdd };
   }
 
   // ---------- 프랩 배치 계획 ----------
@@ -4977,7 +4991,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     // 같은 날 여러 번 고치면 그날 마지막 값만 (중간에 잘못 친 값으로 채점하지 않게)
     const byKey = new Map();
     logs.forEach((l) => { if (!byKey.has(l.k)) byKey.set(l.k, []); const a = byKey.get(l.k); if (a.length && a[a.length - 1].t.slice(0, 10) === l.t.slice(0, 10)) a[a.length - 1] = l; else a.push(l); });
-    (part ? M.items.filter((it) => only.has(it.key)) : M.items).forEach((it) => { it.scoreA = []; it.scoreB = []; it.scoreF = []; it.scoreQ = []; it.rateG = null; });
+    (part ? M.items.filter((it) => only.has(it.key)) : M.items).forEach((it) => { it.scoreA = []; it.scoreB = []; it.scoreF = []; it.scoreQ = []; it.zP = []; it.rateG = null; });
     // 발주 탭 재고(input.날짜)도 채점에 씀: 입력 기록(onhand)에 안 남은 날(시트로 바로 넣은 날 등, 하루 입력의 약 35%)을 채움
     //  발주수량 칸이 생긴 10/20부터만 (그 전 날짜는 입고를 몰라 채점 못 함). 센 시각을 모르면 아침(10시)으로
     Object.keys(db).filter((k) => k.startsWith("input.") && k.slice(6) >= "2026-10-20" && k.slice(6) <= TODAY).forEach((k) => {
@@ -5078,6 +5092,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         const pA = it.rateA != null ? Math.max(0, it.fixedA * days + it.rateA * g + bdj) : null;
         const pB = it.rateB != null ? Math.max(0, it.rateB * g + bdj) : null;
         const pF = pA != null && pB != null ? (pA + pB) / 2 : pA ?? pB;
+        if (pF != null && actual != null) it.zP.push([actual, pF]); /* ± 범위용: 센 날 쌍마다 실제·예상 */
         if (pF > 0 && g > 0) { // 주말 배수 배우기: 이 구간 매출 중 주말 몫
           const gW = (weSum(s1, s2, true) - (isWE(s1) ? (1 - leftT(h1, s1)) * dayGross(s1, true).v : 0) + (isWE(s2) ? (1 - leftT(h2, s2)) * dayGross(s2, true).v : 0)) / 1e6;
           dayPairs.push({ we: gW / g, a: actual, p: pF });
@@ -5089,6 +5104,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         if (acc.pF != null && acc.pF >= thr && !(it.thaw && nx && nx.d1 === d2 && nx.actual != null && [5, 6, 0].includes(dow(d2)))) flushAcc();
       });
       if (gG > 0) it.rateG = uG / gG;
+      { /* ± 범위용 품목 잔차: |예상 − 실제| ÷ √예상 의 80% 값(사이는 직선으로), 쌍 5번부터 */
+        const zz = it.zP.filter((z) => z[1] > 0 && z[0] >= 0).map((z) => Math.abs(z[1] - z[0]) / Math.sqrt(z[1])).sort((x, y) => x - y), q = 0.8 * (zz.length - 1), i = Math.floor(q);
+        it.poiN = zz.length; it.poiB = zz.length >= 5 ? zz[i] + (q - i) * (zz[Math.min(zz.length - 1, i + 1)] - zz[i]) : null;
+      }
       // 주말 배수: 주말 구간 실제÷예상. 주말 구간이 적으면 1 쪽으로 당김(n÷(n+3)), 0.9~1.6. 주말 구간 2번 이상일 때만
       //  Forecast 보정과 같은 방식. 평일·주말이 섞인 구간(주말 몫 40~60%)은 안 씀
       //  (10/27: 예전엔 평일 비율로 나눴는데, 평일이 더 모자란 품목은 주말에도 모자란데 주말을 깎는 반대 보정이 됨 → 주말 값만)
@@ -5847,7 +5866,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
           const w = orderWindowFor(it, TODAY), m = calcOf && calcOf.get(it.key), r = m && m.r && !m.r.none ? m.r : (() => { const z = calc(it, w, 0, 0); return z.none ? null : z; })();
           if (r) {
             const ab = r.useA != null && r.useB != null && r.wA != null ? ` (A ${f1(r.useA)} · B ${f1(r.useB)} · A 비중 ${Math.round(r.wA * 100)}%)` : r.useA != null ? " (A 수불현황만)" : r.useB != null ? " (B 레시피만)" : " (센 값으로 배운 사용량)";
-            a.push(`- 계산: ${w.canOrder === false ? "오늘은 발주일 아님 · " : ""}이번 발주 ${dd(w.deliv)} 입고 · ${w.days}일치 예상 매출 ${won(w.gross)}원 → 사용 예상 ${f1(r.use)}${u}${ab} · 범위 ±${f1(r.sd)} · 안전재고 ${f1(r.ss)}${r.wkPlus > 0 ? `(주말 여유 ${f1(r.wkPlus)} 포함)` : ""} → 필요 ${f1(r.need)}${u}`
+            a.push(`- 계산: ${w.canOrder === false ? "오늘은 발주일 아님 · " : ""}이번 발주 ${dd(w.deliv)} 입고 · ${w.days}일치 예상 매출 ${won(w.gross)}원 → 사용 예상 ${f1(r.use)}${u}${ab} · 범위 ±${f1(r.sdB)} · 안전재고 ${f1(r.ss)}${r.wkPlus > 0 ? `(주말 여유 ${f1(r.wkPlus)} 포함)` : ""} → 필요 ${f1(r.need)}${u}`
               + (m && m.r && !m.r.none ? ` · 재고 ${f1(m.sv)}${m.est ? "(예상)" : "(셈)"} + 들어올 입고 ${f1(m.inc)} → 모자람 ${f1(Math.max(0, r.short))} → 묶음 올림 → 추천 ${f1(r.orderQty)}${ou}` : "")
               + (r.preShort > 0.05 ? ` · 입고 전에 ${f1(r.preShort)} 모자랄 수 있음(이번 발주로는 못 메움)` : "") + (r.batch && r.batch.notes && r.batch.notes.length ? " · 프랩 배치 반영" : "") + (r.flags && r.flags.length ? ` · 표시: ${r.flags.join(", ")}` : ""));
           }
@@ -7072,7 +7091,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     else if (it.isNew) tag = '<span class="chip new">신규 품목</span>';
     else if (c0.spread != null) tag = c0.spread < 0.1 ? '<span class="chip ok">일치</span>' : `<span class="chip diff" title="A·B를 분산의 역수로 한 값에 맞췄습니다">${c0.spread > 0.5 ? "불일치" : "보정"} ${Math.round(c0.spread * 100)}%</span>`;
     // 예상 범위: 그 품목 단위로 ±0.4PK, ±1.1EA처럼 소수 첫째 자리 (g·ml은 정수). 일치·보정반영 칩 오른쪽에 작게
-    const rng = !c0.none && c0.sd > 0 ? `<span class="rng">±${/^(g|ml|cc)$/i.test(unit) ? Math.max(1, Math.round(c0.sd)) : Math.max(0.1, Math.round(c0.sd * 10) / 10).toFixed(1)}${esc(unit)}</span>` : "";
+    const rng = !c0.none && c0.sdB > 0 ? `<span class="rng">±${/^(g|ml|cc)$/i.test(unit) ? Math.max(1, Math.round(c0.sdB)) : Math.max(0.1, Math.round(c0.sdB * 10) / 10).toFixed(1)}${esc(unit)}</span>` : "";
     // 품목 오차 칩: 이미 쌓인 재고 채점(scoreF)의 최근 평균. 새 입력 없음. 양수 오차 = 예상이 실제보다 많음(남음), 음수 = 적음(모자람)
     const errTag = (() => {
       const a = (it.scoreF || []).slice(-6); if (a.length < 3) return "";
@@ -9779,8 +9798,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   const repAcc = (list, f) => { const e = list.filter((s) => s[f] != null).map((s) => Math.min(1, Math.abs(s[f] - s.actual) / s.actual)); return e.length ? 100 - (e.reduce((a, b) => a + b, 0) / e.length) * 100 : null; };
   const repHit = (l) => { const z = l.filter((x) => x.pF != null && isFinite(x.actual) && isFinite(x.e)); if (!z.length) return null; const hit = z.filter((x) => Math.abs(x.pF - x.actual) <= Math.max(x.u || 1, 0.1 * Math.abs(x.e))).length, ae = z.reduce((t, x) => t + Math.abs(x.pF - x.actual), 0), se = z.reduce((t, x) => t + Math.abs(x.e), 0); return { n: z.length, hit: hit / z.length * 100, wape: se ? ae / se * 100 : null }; };
   const repSales = (w) => { let f = 0, act = 0; for (let d = w; d <= addDays(w, 6); d = addDays(d, 1)) { const z = (db.forecast || {})[d] || {}; if (isFinite(num(z.fc)) && isFinite(num(z.act))) { f += num(z.fc); act += num(z.act); } } return { f, act }; };
-  const repWide = (M) => M.items.filter((it) => !it.ledgerOnly).map((it) => { const c = calc(it, orderWindowFor(it, TODAY), 0, 0), u0 = c.useAvg ?? c.use; return c.none || !(u0 > 0) || !(c.sd > 0) ? null : { it, sd: c.sd, use: u0, rel: c.sd / u0, u: it.pk.stock || "" }; })
-    .filter(Boolean).sort((p, q) => q.rel - p.rel || q.sd - p.sd).slice(0, 10);
+  const repWide = (M) => M.items.filter((it) => !it.ledgerOnly).map((it) => { const c = calc(it, orderWindowFor(it, TODAY), 0, 0), u0 = c.useAvg ?? c.use; return c.none || !(u0 > 0) || !(c.sd > 0) ? null : { it, sd: c.sdB, use: u0, rel: c.sdB / u0, rk: c.sd / u0, sd0: c.sd, u: it.pk.stock || "" }; }) /* rk = 순서용(예전 σ): 새 범위로 줄 세우면 거의 안 쓰는 품목(예상 사용 0.4 미만)이 10개 중 7개를 차지했음 */
+    .filter(Boolean).sort((p, q) => q.rk - p.rk || q.sd0 - p.sd0).slice(0, 10);
   function renderReport() {
     setTimeout(catSync, 0); // 데이터 요청 칸이 비었는지 다시 봄
     const M = model();
