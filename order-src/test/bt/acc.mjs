@@ -2,7 +2,7 @@
 //  ① 예상 재고 — 그날 센 시각의 예상(estAt) ↔ 센 값
 //  ② 앞날 사용량 — 그날 앱의 calc 에 '실제 Gross 로 만든 구간 창'을 넣은 사용량 ↔ 실제 사용(센 값 + 입고 − 다음 센 값). 매출 예상 오차는 빼고 사용량 식만 봄
 //  ③ ± 범위 — 1.65 × σ × 사용량 ÷ √날수 안에 실제가 들어온 비율, σ 평균
-// 사용: node order-src/test/bt/acc.mjs <kv.json> <예전.html> [새.html=order.html] [--std] [--from 2026-10-21] [--split 2026-11-16] [--par 2] [--truth old]
+// 사용: node order-src/test/bt/acc.mjs <kv.json> <예전.html> [새.html=order.html] [--std] [--from 2026-10-21] [--split 2026-11-16] [--par 2] [--truth old] [--oldcache 파일] [--dump 파일]
 //  기본(그날 기준): 달 자료(수불·매출)는 올라온 날(month.*.ledger.at · sales.at)이 그날 뒤면 뺌 → est.mjs 의 '달 자료 누수'가 없음. --std 는 est.mjs 처럼 지금 자료 전부
 //  참값의 입고는 새 앱 규칙으로 계산(--truth old 면 예전 앱). kv.json 은 시트 사본(매장 자료라 저장소에 안 넣음), 결과 숫자도 저장소에 넣지 않음(요약만 AGENT.md)
 //  찍는 것: 전체·앞 절반·뒤 절반·최근 10일, 매출 구간별(낮은·중간·높은 날) 사용량, 고기·묶음·나머지
@@ -14,7 +14,7 @@ import { fileURLToPath } from "url";
 import { openApp } from "./asof.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2), pos = [], opt = { from: "2026-10-21", split: "2026-11-16", par: "2" };
-for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === "--std") opt.std = true; else if (/^--(from|split|par|truth)$/.test(a)) opt[a.slice(2)] = argv[++i]; else pos.push(a); }
+for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === "--std") opt.std = true; else if (/^--(from|split|par|truth|dump|oldcache)$/.test(a)) opt[a.slice(2)] = argv[++i]; else pos.push(a); }
 const [KV, OLD, NEW = path.resolve(HERE, "../../../order.html")] = pos;
 if (!KV || !OLD) { console.log("사용: node order-src/test/bt/acc.mjs <kv.json> <예전.html> [새.html] [--std] [--from 날짜] [--split 날짜] [--par 2] [--truth old]"); process.exit(1); }
 const raw = JSON.parse(fs.readFileSync(KV, "utf8")); const data = raw.data || raw;
@@ -132,7 +132,11 @@ function show(title, A, B) {
 
 const T = await truth(opt.truth === "old" ? OLD : NEW);
 console.log(`참값: 품목 ${Object.keys(T.items).length} · 센 날 쌍 ${T.rows.length} (입고는 ${opt.truth === "old" ? "예전" : "새"} 앱 규칙) · ${opt.std ? "지금 자료 전부(--std)" : "그날까지 올라온 달 자료만"}`);
-const [a, b] = await Promise.all([evalApp(OLD, "old", T), evalApp(NEW, "new", T)]);
+/* --oldcache 파일: 예전 앱 결과를 파일에 두고 다시 씀(같은 kv · 같은 예전 html · --truth old 일 때만 맞음 — 후보를 여럿 견줄 때 시간이 반). --dump 파일: 참값과 두 앱의 줄별 결과를 JSON 으로(매장 자료라 저장소 밖에) */
+const oldCached = opt.oldcache && fs.existsSync(opt.oldcache) ? JSON.parse(fs.readFileSync(opt.oldcache, "utf8")) : null;
+const [a, b] = await Promise.all([oldCached || evalApp(OLD, "old", T), evalApp(NEW, "new", T)]);
+if (opt.oldcache && !oldCached) fs.writeFileSync(opt.oldcache, JSON.stringify(a));
+if (opt.dump) fs.writeFileSync(opt.dump, JSON.stringify({ T, old: a.res, new: b.res, days: a.days }));
 console.log(`센 날 ${a.days.length}일 (${a.days[0]}~${a.days[a.days.length - 1]}) · 화면 오류 ${a.errN + b.errN}`);
 const recent = addD(a.days[a.days.length - 1], -9), pre = addD(opt.split, -1);
 [["전체", null, null], [`앞 절반(~${pre})`, null, pre], [`뒤 절반(${opt.split}~)`, opt.split, null], [`최근 10일(${recent}~)`, recent, null]].forEach(([nm, f, t]) => show(nm, score(a.res, T, f, t), score(b.res, T, f, t)));
