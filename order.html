@@ -6371,6 +6371,19 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     const byName = new Map([...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].map((r) => [r.name, r])); // 11/19: FOH 발주 품목도 같이 보냄
     return Object.entries(todayInput()).filter(([k, v]) => num((v || {}).o) > 0 && (byName.get(k) || {}).code).map(([k, v]) => ({ name: k, q: num(v.o), r: v.r === "" || v.r == null || !isFinite(num(v.r)) ? null : num(v.r), vendor: (byName.get(k) || {}).vendor || "", unit: (byName.get(k) || {}).unit || "" }));
   }
+  /* 12/21 전체 점검(11일 중 4일): GW 전송이 끝난 뒤 앱 발주 칸을 고치면 MIS에는 안 들어가는데 막대는 ✓ 그대로였음.
+     PC가 저장 뒤 다시 읽은 MIS 수량(misKnown.q, 품목코드별)과 지금 앱 발주 칸을 견줘 다른 품목을 돌려줌. MIS에서 못 찾은 코드(q 없음)는 mis.js 결과 글이 따로 알림 */
+  function misAfter() {
+    const mk = db.misKnown || {}, q = mk.q || {}, p = db.misPush || {};
+    if (mk.date !== TODAY || !(mk.at >= (p.at || 0))) return [];
+    const inp = todayInput(), out = [], seen = new Set();
+    [...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].forEach((r) => {
+      if (!r || !r.code || seen.has(r.code) || !(r.code in q)) return; seen.add(r.code);
+      const app = num((inp[r.name] || {}).o) || 0, mis = num(q[r.code]) || 0;
+      if (Math.abs(app - mis) > 1e-9) out.push({ name: r.name, app, mis });
+    });
+    return out;
+  }
   // 자동입력이 안 될 때 MIS에 직접 넣을 목록 (업체별, "품목 수량단위")
   const misListText = () => {
     const by = new Map(); misItems().forEach((w) => { const v = w.vendor || "기타"; if (!by.has(v)) by.set(v, []); by.get(v).push(w); });
@@ -6461,6 +6474,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if ((ms.st === "run" || ms.st === "wait") && p && p.status === "cancel") { st = "취소하는 중 · 넣던 그룹까지만"; cls = "run"; }
     else if (ms.st === "run" || ms.st === "wait") { st = ms.st === "run" ? "입력중" : "PC 켜면 자동 입력"; cls = "run"; }
     else if (ms.cancelled) { st = `⏹ ${hhmm(p.doneAt)} 전송 취소`; cls = ""; }
+    else if (ms.st === "ok" && misAfter().length) { st = `⚠ 전송 뒤 바꾼 수량 ${misAfter().length}개 · 다시 전송`; cls = "bad"; }
     else if (ms.st === "ok") { st = `✓ ${hhmm(p.doneAt)} 저장 완료 ${p.saved ?? ""}${p.total ? "/" + p.total : ""}개`; cls = "ok"; }
     else if (ms.st === "bad" && p.status === "error") { st = `⚠ ${hhmm(p.doneAt)} 확인 필요`; cls = "bad"; } // 눌러서 내용 보기 (밑줄)
     else if (ms.st === "bad") { st = "⚠ PC 응답 없음 · 다시 보내 주세요"; cls = "bad"; }
@@ -6481,13 +6495,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     //  잠금(버튼 비밀번호)은 단추 줄에서 윗줄 오른쪽(Forecast의 › 자리)으로 · 보내는 중엔 어차피 못 누르는 [GW 전송] 대신 [전송 취소] 하나만(폭 175px에 단추 셋이 넘쳐 잘렸음)
     const goOff = busy || lbSt === "run" || lbSt === "wait" || !list.length, stopOnly = canStop && goOff;
     const html = `<div class="mis-h"><span class="ic gw" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></span><span class="mis-t"><b>GW 자동입력</b></span>${pinBtn()}</div>` +
-      (st ? `<span class="mis-s ${cls}${p && p.status === "error" ? " tap" : ""}">${esc(st)}</span>` : "") +
+      (st ? `<span class="mis-s ${cls}${p && (p.status === "error" || (ms.st === "ok" && cls === "bad")) ? " tap" : ""}">${esc(st)}</span>` : "") +
       (copyCls != null && list.length ? `<button type="button" class="mis-copy${copyCls}" id="misCopy">MIS 목록 복사 · ${list.length}개</button>` : "") +
       `<span class="mis-act${canStop && !stopOnly ? " two" : ""}">${canStop ? `<button type="button" class="btn ghost" id="misStop">${stopOnly ? "전송 취소" : "취소"}</button>` : ""}<button type="button" class="btn" id="misGo"${goOff ? " disabled" : ""}${stopOnly ? " hidden" : ""}>${canStop && !stopOnly ? "다시 전송" : `GW 전송 ${list.length}`}</button></span>`; /* 응답 없음: [취소] [다시 전송] 두 개가 한 줄에 들어가게 짧게 */
     if (el.__html !== html) { // 그대로면 다시 안 그림 (로딩바가 매초 끊겨 보이지 않게, 누르던 버튼이 바뀌지 않게)
       el.__html = html; el.innerHTML = html;
       bindPin(el);
-      el.querySelector(".mis-s.tap")?.addEventListener("click", () => alert(p.text || ""));
+      el.querySelector(".mis-s.tap")?.addEventListener("click", () => { const d = ms.st === "ok" ? misAfter() : []; alert(d.length ? `GW 전송 뒤 앱에서 바꾼 수량 ${d.length}개 (MIS에는 안 들어감)\n[GW 전송]을 다시 누르면 맞춰져요\n\n` + d.map((x) => `${x.name}  앱 ${x.app} · MIS ${x.mis}`).join("\n") : p.text || ""); });
       el.querySelector("#misCopy")?.addEventListener("click", async () => {
         const t = misListText();
         try { await navigator.clipboard.writeText(t); toast("복사했어요 · MIS 주문등록에 이 목록대로 넣어 주세요"); }
