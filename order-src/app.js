@@ -6963,8 +6963,8 @@
   const repAcc = (list, f) => { const e = list.filter((s) => s[f] != null).map((s) => Math.min(1, Math.abs(s[f] - s.actual) / s.actual)); return e.length ? 100 - (e.reduce((a, b) => a + b, 0) / e.length) * 100 : null; };
   const repHit = (l) => { const z = l.filter((x) => x.pF != null && isFinite(x.actual) && isFinite(x.e)); if (!z.length) return null; const hit = z.filter((x) => Math.abs(x.pF - x.actual) <= Math.max(x.u || 1, 0.1 * Math.abs(x.e))).length, ae = z.reduce((t, x) => t + Math.abs(x.pF - x.actual), 0), se = z.reduce((t, x) => t + Math.abs(x.e), 0); return { n: z.length, hit: hit / z.length * 100, wape: se ? ae / se * 100 : null }; };
   const repSales = (w) => { let f = 0, act = 0; for (let d = w; d <= addDays(w, 6); d = addDays(d, 1)) { const z = (db.forecast || {})[d] || {}; if (isFinite(num(z.fc)) && isFinite(num(z.act))) { f += num(z.fc); act += num(z.act); } } return { f, act }; };
-  const repWide = (M) => M.items.filter((it) => !it.ledgerOnly).map((it) => { const c = calc(it, orderWindowFor(it, TODAY), 0, 0), u0 = c.useAvg ?? c.use; return c.none || !(u0 > 0) || !(c.sd > 0) ? null : { it, sd: c.sdB, use: u0, rel: c.sdB / u0, rk: c.sd / u0, sd0: c.sd, u: it.pk.stock || "" }; }) /* rk = 순서용(예전 σ): 새 범위로 줄 세우면 거의 안 쓰는 품목(예상 사용 0.4 미만)이 10개 중 7개를 차지했음 */
-    .filter(Boolean).sort((p, q) => q.rk - p.rk || q.sd0 - p.sd0).slice(0, 10);
+  const repWide = (M) => M.items.filter((it) => !it.ledgerOnly).map((it) => { const c = calc(it, orderWindowFor(it, TODAY), 0, 0), u0 = c.useAvg ?? c.use; return c.none || !(u0 > 0) || !(c.sd > 0) ? null : { it, sd: c.sdB, use: u0, rel: c.sdB / u0, rk: c.sd / u0, sd0: c.sd, u: it.pk.stock || "" }; }) /* 12/21: 보이는 ±(sdB)로 줄 세움(예전 σ로 세우면 보이는 %가 내림차순이 아니었음). 거의 안 쓰는 품목(예상 사용 1단위 미만)은 뺌 */
+    .filter((m) => m && m.use >= 1).sort((p, q) => q.rel - p.rel || q.sd - p.sd).slice(0, 10);
   function renderReport() {
     setTimeout(catSync, 0); // 데이터 요청 칸이 비었는지 다시 봄
     const M = model();

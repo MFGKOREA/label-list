@@ -271,7 +271,7 @@ const fill = async (auto) => {
   const warn = [...new Set(notes.filter((m) => !/최근 15일/.test(m) && /확인하세요|없습니다|아닙니다|실패|오류/.test(m)))];
   const text = (
     (stopped ? `⏹ 전송 취소함 · 폰에서 멈춤\n저장된 그룹은 그대로, 남은 품목은 안 넣음\n\n` : "") +
-    (stopped ? "" : bad.length ? "⚠ 확인 필요\n" + bad.join("\n") + "\n\n" : "✓ 모두 저장됐어요\n\n") +
+    (stopped ? "" : bad.length || left.size ? "⚠ 확인 필요\n" + [...bad, ...(left.size ? [`MIS 주문그룹에서 못 찾은 품목 ${left.size}개 (아래)`] : [])].join("\n") + "\n\n" : "✓ 모두 저장됐어요\n\n") +
     report.join("\n") +
     (follow.length ? `\n\nMIS 기준으로 맞춤 ${follow.length}개 (MIS에서 직접 넣은 값 · 앱 발주칸도 이 값으로):\n${follow.join("\n")}` : "") +
     (keep.length ? `\n\n앱에 없는 품목의 MIS 발주 ${keep.length}개는 그대로 둠:\n${keep.join("\n")}` : "") +
