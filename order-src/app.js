@@ -851,7 +851,7 @@
   function dataForecast(d) { const b = dataForecastRaw(d); return b == null ? null : b * dfWhy(d).k; }
   // 숫자 밑에 붙는 사유 한 줄. 점장 Forecast가 있는 날은 발주에 들어간 날씨(자른 폭)를 "발주 날씨"로 한 칸 더.
   const nearNote = (d) => {
-    const fc = num(((db.forecast || {})[d] || {}).fc); if (!(fc > 0)) return "";
+    const fc = num(((db.forecast || {})[d] || {}).fc); if (!(fc > 0) || FC_AS_IS.has(d)) return "";
     const ev = eventTagged(d), p = fc * fcBias(d).k, a = fcBlendB() > 0 ? dataBase(d, ev) : null, k = nearWx(d, p, a);
     return k < 0.999 ? `발주 날씨 ${Math.round((k - 1) * 100)}%` : "";
   };
@@ -900,8 +900,11 @@
   //  점장 숫자가 평소와 크게 다른 날일수록 실제는 그 사이에 떨어졌음. 되돌려 보기 9/28~11/10(44일): 하루 오차 24.1→20.3%, 3일 합 17.0→12.9%.
   //  단점: 큰 행사 날을 평소 매출 쪽으로 당기면 16~24% 낮아질 수 있음. 행사일은 그 날들을 뺀 기준이 아니라 원래 같은 요일 평균으로 섞음(아래로 더 당겨지지 않게). settings.fcBlend로 조절(0=끔, 최대 0.5, 기본 0.25).
   const fcBlendB = () => { const v = num((db.settings || {}).fcBlend); return isFinite(v) ? Math.min(0.5, Math.max(0, v)) : 0.25; };
+  /* 12/22 KM "ㄱ": 연말 큰 날은 점장 Forecast 그대로(보정·섞기·날씨 없음). 평범한 목요일로 보고 최근 목요일 실적을 섞어 20,000,000 → 15,380,000(−23%)이 되던 것 */
+  const FC_AS_IS = new Set(["2026-12-24", "2026-12-31"]);
   function fcAdj(d) {
     const fc = num(((db.forecast || {})[d] || {}).fc); if (!(fc > 0)) return fc; // 0(휴무)·빈칸은 그대로
+    if (FC_AS_IS.has(d)) return fc;
     const p = fc * fcBias(d).k, b = fcBlendB(), ev = eventTagged(d);
     const a = b > 0 ? dataBase(d, ev) : null; // 행사일은 행사 매출을 남긴 기준으로 섞음
     let out = a > 0 ? p * Math.pow(a / p, b) : p;
