@@ -1,9 +1,15 @@
 // 한글표시사항 리스트: 앱 화면을 휴대폰에 저장해 두고 바로 띄움 (열 때마다 뒤에서 새 버전 받아 둠)
 // 같은 저장소의 다른 페이지(order.html 등)와 구글 요청은 건드리지 않음
-const CACHE = "label-list-shell-v16"; // 화면(index.html)·스크립트를 고칠 때마다 이 이름을 올린다. 안 올리면 휴대폰이 예전 화면을 계속 연다(v15 → v16: 이력제 오늘 줄 [찍기] 44px·"오늘" 12px)
+const CACHE = "label-list-shell-v17"; // 화면(index.html)·스크립트를 고칠 때마다 이 이름을 올린다. 안 올리면 휴대폰이 예전 화면을 계속 연다(v16 → v17: 긴 메모·이름 넘침, 설치 때 화면 미리 받기, 320px 폰)
 const BASE = new URL("./", self.location).pathname; // /label-list/
 
-self.addEventListener("install", () => self.skipWaiting());
+// 설치할 때 화면과 스크립트를 미리 받아 둔다 (12/28: 처음 한 번만 연 폰은 인터넷이 끊기면 다시 못 열었음)
+const SHELL = ["trace-nos.js", "ocr-preprocess.js", "barcode-decoder.js", "photo-prep.js"];
+self.addEventListener("install", (e) => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then((cache) => Promise.all([[BASE, BASE + "index.html"], ...SHELL.map((f) => [BASE + f, BASE + f])]
+    .map(([key, url]) => fetch(url, { cache: "no-cache" }).then((res) => { if (res.ok) return cache.put(key, res); }).catch(() => {})))));
+});
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
   const keys = await caches.keys();
   await Promise.all(keys.filter((k) => k.startsWith("label-list-shell-") && k !== CACHE).map((k) => caches.delete(k)));

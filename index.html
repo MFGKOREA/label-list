@@ -615,7 +615,10 @@ li.expired .name { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { .go-in *, .fresh * { animation: none !important; } }
 /* ---- 12/06 점검(100점 채점) 고침 ---- */
 .meta > span, .meta .date { white-space: nowrap; }
-.meta > .basis { white-space: normal; } /* 제조일+기간 줄은 좁은 화면에서 줄바꿈 */
+.meta > .basis, .meta > .mm { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; min-width: 0; } /* 12/28 최악 자료 시험: 긴 메모가 화면 밖으로 나가던 것 */
+.sh-head > div { min-width: 0; } .sh-head b, .sh-meta span { overflow-wrap: anywhere; min-width: 0; }
+.todo-more { min-height: 44px; }
+@media (max-width: 350px) { .todo .go svg { display: none; } .todo .go { padding: 0 9px; } .todo .dday { width: 44px; font-size: 12.5px; } .online > span { display: none; } } /* 아주 좁은 폰(320px): 품목 이름 자리 확보 */ /* 제조일+기간 줄은 좁은 화면에서 줄바꿈 */
 .toast button { min-height: 44px; }
 .info .txt { min-width: 0; }
 .dock button { font-size: 12px; }
@@ -2064,7 +2067,7 @@ li.expired .name { text-decoration: none; }
     $("packSec").hidden = !packs.length;
     $("packTotal").textContent = packs.length ? `· ${packs.length}개` : "";
     $("packList").innerHTML = packs.map((it) => {
-      const memo = it.memo ? `<span><i class="sep" aria-hidden="true">·</i>${esc(it.memo)}</span>` : "";
+      const memo = it.memo ? `<span class="mm"><i class="sep" aria-hidden="true">·</i>${esc(it.memo)}</span>` : "";
       return `<li class="${openRow === it.id ? "open" : ""}" data-row="${it.id}"><div class="dday pack">포장</div>
         <div class="info">${thumbHtml(it.id)}<div class="txt"><div class="name">${esc(it.name)}</div>
           <div class="meta"><span>포장일자 <span class="date">${fmt(it.mfg)}</span></span> ${memo}</div></div></div>
@@ -2084,7 +2087,7 @@ li.expired .name { text-decoration: none; }
       lastTier = s;
       const gone = n < 0 ? `<span class="gone">${-n}일 지남</span>` : "";
       const basis = it.mode === "period" ? `<span class="basis">제조 ${fmt(it.mfg)} + ${it.num}${UNIT[it.unit]}</span>` : "";
-      const memo = it.memo ? `<span><i class="sep" aria-hidden="true">·</i>${esc(it.memo)}</span>` : "";
+      const memo = it.memo ? `<span class="mm"><i class="sep" aria-hidden="true">·</i>${esc(it.memo)}</span>` : "";
       return `${head}<li class="${n < 0 ? "expired" : ""}${openRow === it.id ? " open" : ""}" data-row="${it.id}">
         <div class="dday ${s}">${ddayText(n)}</div>
         <div class="info">${thumbHtml(it.id)}<div class="txt"><div class="name">${esc(it.name)}</div>
