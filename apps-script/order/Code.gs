@@ -517,9 +517,22 @@ function downOf(log, now) {
   if (next > last && next < Infinity && at < last - (codeOf(c).login ? 31 : 15) * 60e3) next = last; /* 발주(13시쯤) 앞에 한 번은 꼭 들어가 봄: 그새 풀렸으면 그날 자료도 채우고 12시 점검도 맞게 말함 */
   return { n: n, at: at, c: c, next: next };
 }
+function holdOf(D, now, cfg, dn) {
+  const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, mp = D.misPush || {}, sp = D.salesPush || {}, pcOn = Math.max(+D._pcSeen || 0, +((D.misAgent || {}).at) || 0), w = D.misWarm || {}, d = dn || downOf(D.gwRuns, now);
+  const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
+  if (!C.slots.some((s) => t.hm >= s[0] && t.hm <= s[1])) return "발주·마감·밤 시간이라 쉼";
+  if (/^(pending|running|cancel)$/.test(str(mp.status)) && now - (mp.at || 0) < 20 * 60e3) return "발주 전송 중";
+  if (w.day === T && now - (w.at || 0) < 10 * 60e3) return "발주를 입력하는 중";
+  if (sp.status === "running" && now - (sp.startAt || sp.at || 0) < 14 * 60e3) return "다른 자료를 읽는 중";
+  if (sp.status === "pending" && now - (sp.at || 0) < 20 * 60e3) return "다른 요청이 기다리는 중";
+  if (!pcOn || now - pcOn > 20 * 60e3) return "매장 PC 신호가 없음";
+  if (d.n && now < d.next) return d.next === Infinity ? `${codeOf(d.c).t} · 사람이 확인해야 함` : `${codeOf(d.c).t} · ${hhmm(d.next)}에 다시 들어가 봄`;
+  if (cnt(0) >= C.perDay || (t.hm >= 9 * 60 && cnt(9 * 60) >= C.perOpen)) return `오늘 ${cnt(0)}번 해서 그만함`;
+  return now - (sp.at || 0) < C.gapMin * 60e3 ? "조금 전에 읽음" : "";
+}
+const gapsOf = (D, k, from, to) => days(from, to).filter((d) => { const c = cellOf(D, k, d); return !c || (c.ng && !isFinal(k, d, c, D)); });
 function heal(D, now, cfg) {
   const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, Y = addDay(T, -1), rs = runStat(D.gwRuns, now), dn = downOf(D.gwRuns, now), tasks = [], stuck = [], wait = [];
-  const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
   const add = (k, x) => {
     const s = rs[k] || {}, n = s.own || 0, same = runList(D.gwRuns).filter((r) => r.k === k && r.ok && !r.bf && r.src === "srv-heal" && kst(r.t1).day === T).length; let c = "";
     if (same >= 2) { stuck.push({ k: k, c: "partial", n: same, s: "", t: kindT(k) }); return; } /* 두 번 읽었는데도 그 날짜가 안 채워짐 → 창을 자꾸 띄우지 않고 사람에게 */
@@ -528,28 +541,18 @@ function heal(D, now, cfg) {
   };
   if (dn.n && (HUMAN.test(dn.c) || (codeOf(dn.c).login && dn.n >= (dn.c === "gwlock" ? 1 : 2)) || dn.n >= 3)) stuck.push({ k: "login", c: dn.c, n: dn.n, s: "", t: "GW·MIS 연결" });
   ["recv", "orders", "xfer"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: addDay(s.to, -(KINDS[k].span - 1)), to: s.to, why: s.st === "zero" ? "지난번 조회가 빈 표였음" : `${mdw(s.to)} 자료가 아직 없음` }); });
-  if (t.hm >= FINAL_HM) ["gross", "menu", "sets"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: Y, to: Y, ...(k === "gross" ? {} : { redo: [Y] }), why: s.st === "night" ? "마감 직후 값이라 확정값으로 다시 읽음" : `${mdw(Y)} 자료가 아직 없음` }); });
+  if (t.hm >= FINAL_HM) ["gross", "menu", "sets"].forEach((k) => { const s = kindState(D, k, now); if (s.st === "final") return; const g = gapsOf(D, k, addDay(T, -C.backDays), addDay(Y, -1)).concat(Y), mon = addDay(Y, -((dow(Y) + 6) % 7)); /* 앞 며칠도 비었으면(PC가 꺼져 있던 날들) 한 창에서 같이 · 매출은 폰 버튼·확장처럼 그 주 월요일부터(뒤에 고쳐진 값도 따라감, 조회 한 번이라 시간은 같음) */ add(k, { from: k === "gross" && mon < g[0] ? mon : g[0], to: Y, ...(k === "gross" ? {} : { redo: g }), why: s.st === "night" ? "마감 직후 값이라 확정값으로 다시 읽음" : `${mdw(Y)} 자료가 아직 없음` }); });
   /* 빈 날 채우기: 어제 것이 다 있을 때만, 하루 한 번, 많아야 5일 */
   if (!tasks.length && !wait.length && !runList(D.gwRuns).some((r) => r.src === "srv-heal" && r.bf && kst(r.t1).day === T)) {
     for (const k of ["gross", "menu", "sets"]) {
-      const miss = days(addDay(T, -C.back), addDay(T, -2)).filter((d) => !cellOf(D, k, d) || (cellOf(D, k, d).ng && !isFinal(k, d, cellOf(D, k, d), D))); if (!miss.length) continue;
+      const miss = gapsOf(D, k, addDay(T, -C.back), addDay(T, -2)); if (!miss.length) continue;
       const got = miss.slice(-C.backDays); add(k, { from: got[0], to: got[got.length - 1], redo: got, why: `빈 날 ${miss.length}일 가운데 ${got.length}일 채움`, bf: 1 }); if (tasks.length) break;
     }
   }
   /* 1~2분 뒤면 풀리는 것은 이 창에 같이 태움 (실패한 때가 몇 초 달라 창이 둘로 나뉘지 않게) */
   if (tasks.length && !tasks[0].bf) wait.filter((e) => e.at - now <= 5 * 60e3).forEach((e) => { tasks.push(e._x); wait.splice(wait.indexOf(e), 1); });
   const ord = Object.keys(KINDS); tasks.sort((a, b) => ord.indexOf(a.k) - ord.indexOf(b.k)); wait.forEach((e) => { delete e._x; });
-  const mp = D.misPush || {}, sp = D.salesPush || {}, pcOn = Math.max(+D._pcSeen || 0, +((D.misAgent || {}).at) || 0), w = D.misWarm || {}; let hold = "";
-  if (!tasks.length) hold = wait.length ? `${minT(kst(wait.reduce((a, x) => Math.min(a, x.at), Infinity)).hm)}에 다시 읽음` : "할 일 없음";
-  else if (!C.slots.some((s) => t.hm >= s[0] && t.hm <= s[1])) hold = "발주·마감·밤 시간이라 쉼";
-  else if (/^(pending|running|cancel)$/.test(str(mp.status)) && now - (mp.at || 0) < 20 * 60e3) hold = "발주 전송 중";
-  else if (w.day === T && now - (w.at || 0) < 10 * 60e3) hold = "발주를 입력하는 중";
-  else if (sp.status === "running" && now - (sp.startAt || sp.at || 0) < 14 * 60e3) hold = "다른 자료를 읽는 중";
-  else if (sp.status === "pending" && now - (sp.at || 0) < 20 * 60e3) hold = "다른 요청이 기다리는 중";
-  else if (!pcOn || now - pcOn > 20 * 60e3) hold = "매장 PC 신호가 없음";
-  else if (dn.n && now < dn.next) hold = dn.next === Infinity ? `${codeOf(dn.c).t} · 사람이 확인해야 함` : `${codeOf(dn.c).t} · ${hhmm(dn.next)}에 다시 들어가 봄`;
-  else if (cnt(0) >= C.perDay || (t.hm >= 9 * 60 && cnt(9 * 60) >= C.perOpen)) hold = `오늘 ${cnt(0)}번 해서 그만함`;
-  else if (now - (sp.at || 0) < C.gapMin * 60e3) hold = "조금 전에 읽음";
+  const hold = tasks.length ? holdOf(D, now, C, dn) : wait.length ? `${minT(kst(wait.reduce((a, x) => Math.min(a, x.at), Infinity)).hm)}에 다시 읽음` : "할 일 없음";
   const pick = tasks.slice(0, C.max);
   return { tasks: tasks, stuck: stuck, wait: wait, hold: hold, pick: hold ? [] : pick, why: pick.map((x) => `${kindT(x.k)}: ${x.why}`).join(" · ") };
 }
@@ -699,7 +702,7 @@ function pinGate(tries, now) {
   const a = arr(tries).filter((t) => now - t < 40 * 60e3).sort((x, y) => x - y); for (let i = a.length - 1; i >= 4; i--) if (a[i] - a[i - 4] < 10 * 60e3) { const end = a[i] + 30 * 60e3; return now < end ? { ok: false, wait: end - now } : { ok: true, wait: 0 }; }
   return { ok: true, wait: 0 };
 }
-return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate };
+return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, holdOf, gapsOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate };
 })();
 /* </GW_CORE> */
 
@@ -1321,7 +1324,7 @@ function gwFold_(p) {
 function gwAlive_(p) { const t = [gwC_("pg1_misPush"), gwC_("pj1_misPush"), gwC_("gwLv1")].filter((x) => x && x.id === p.id).map((x) => x.sAt || x.progAt || x.at || 0); return t.length ? Math.max.apply(null, t) : Math.max(Number(p.startAt) || 0, Number(p.cancelAt) || 0) || Number(p.at) || 0; }
 
 // ---------- 지키기: misPush · salesPush 에 쓰려는 것 하나 → { v: 쓸 값, old?: 못 끝내고 바뀐 앞 요청, fold? } | { keep: 까닭 } | { bad: 까닭 } ----------
-const GW_PAST_ = ["text", "doneAt", "saved", "total", "adopt", "tm", "by", "startAt", "code", "sv", "res", "ext", "unsure", "fin", "chk", "prog", "progAt", "cancelAt"]; // 지난 전송의 결과 칸: 새 전송에 묻어 가면 안 됨
+const GW_PAST_ = ["text", "doneAt", "saved", "total", "adopt", "tm", "by", "startAt", "code", "sv", "res", "ext", "unsure", "fin", "chk", "prog", "progAt", "cancelAt", "oc"]; // 지난 전송의 결과 칸: 새 전송에 묻어 가면 안 됨
 function gwRule_(b, cur, now) {
   if (b.key === "misPush") return gwPushRule_(b, cur, now);
   if (b.key === "salesPush") return gwSalesRule_(b, cur, now);
@@ -1330,9 +1333,10 @@ function gwRule_(b, cur, now) {
 function gwPushRule_(b, cur, now) {
   const set = b.action === "set", raw = gwNoAt_(set ? b.value : b.patch || {}), c = isObj_(cur) && cur.id != null ? gwNoAt_(cur) : null, T = GWC.kst(now).day, cond = isObj_(b.if) ? b.if : {};
   if (!isObj_(raw)) return { keep: "모양이 이상함" };
+  if (cur == null) return { v: raw }; // 빈 시트: 지킬 전송이 없음
   if (c && set && raw.id == null) return { keep: "번호가 없음" };
   const newer = !c || (raw.id != null && raw.id !== c.id); let next;
-  if (!newer) { next = set ? Object.assign({}, c, raw) : merge_(c, raw); if (!("status" in raw)) return { v: next }; } // 단계 글처럼 상태를 안 바꾸는 것
+  if (!newer) { next = set ? Object.assign({}, c, raw) : merge_(c, raw); if (!("status" in raw)) return { v: next }; if (c.status === "pending" && next.status === "running") next.oc = 1; } // 단계 글처럼 상태를 안 바꾸는 것 · oc: claim 이 한 번 안 되어 옛 길(통째로 적기)로 맡은 전송 → 결과가 조건(if) 없이 옴
   else { // 새 전송: 지난 전송의 결과·목록·대조 표시가 묻어 오지 않게 (옛 폰은 바뀐 칸만 보내므로 지금 값 위에 얹음)
     const base = set || !c ? {} : Object.assign({}, c); ["req", "mode", "prev"].forEach((k) => { if (!(k in raw)) delete base[k]; });
     next = merge_(base, raw); if (next.status === "pending") GW_PAST_.forEach((k) => { delete next[k]; });
@@ -1348,7 +1352,7 @@ function gwPushRule_(b, cur, now) {
     fresh = (!isObj_(next.req) || (late >= -5e3 && late <= 2 * 60e3)) && !(p && Array.isArray(p.list) && p.list.some((x) => x.id === next.id));
   }
   // 맡은 창이 쓴 것: 조건(if)이나 값의 by 가 지금 맡은 이름. 아무도 안 맡은 취소는 누가 '안 넣었음'으로 끝내도 됨
-  const mine = !!c && !newer && ((c.by != null && !bare && by === c.by) || (c.status === "cancel" && c.by == null && next.status === "error")), r = GWC.guardPush(c, next, { now: now, alive: live, mine: mine, fresh: fresh });
+  const mine = !!c && !newer && ((c.by != null && !bare && by === c.by) || (c.oc && !set && by == null && b.if == null && ((raw.saved != null && raw.total != null) || (c.status === "cancel" && /폰에서 멈춤/.test(raw.text || "")))) || (c.status === "cancel" && c.by == null && next.status === "error")), r = GWC.guardPush(c, next, { now: now, alive: live, mine: mine, fresh: fresh });
   if (r.act === "keep") {
     if (bare && c && !newer && c.status === "running") gwCPut_("gwStop1", { id: c.id, at: now, text: gwTo_(raw.text, 300) }, 1800); /* 아직 소식이 오는 중: 끊기면 그때 적음 (gwDead_) */
     return { keep: r.why };
@@ -1458,7 +1462,7 @@ function gwDays_(v, now) {
   const P = isObj_(v.parts) ? v.parts : {}, from = Number(v.startAt) || Number(v.at) || 0, o = gwOld_("gwDays") || {}, D = Object.assign({}, isObj_(o.days) ? o.days : {}); let hit = 0;
   Object.keys(P).forEach((k) => {
     const p = P[k]; if (!isObj_(p) || !(p.doneAt >= from)) return;
-    const day = (d, f) => { if (!GWC.isDay(d)) return; const c = D[d] = Object.assign({}, D[d]); c[k] = f(c[k] || {}); hit++; }, L = (a) => (Array.isArray(a) ? a : []), odd = isObj_(p.odd) ? p.odd : {}, base = { src: gwTo_(v.src, 14) || undefined, run: v.id };
+    const day = (d, f) => { if (!GWC.isDay(d)) return; const c = D[d] = Object.assign({}, D[d]); c[k] = f(c[k] || {}); hit++; }, L = (a) => (Array.isArray(a) ? a : []), odd = isObj_(p.odd) ? p.odd : {}, base = { src: gwTo_(v.src, 14) || undefined, run: v.id, v: gwTo_(p.sv, 16) || undefined };
     L(p.days2).forEach((d) => day(d, () => Object.assign({ at: p.doneAt }, L(p.days2).length === 1 && p.n != null ? { n: p.n } : {}, L(p.ng).indexOf(d) >= 0 ? { ng: 1 } : {}, base)));
     L(p.none).forEach((d) => day(d, () => Object.assign({ at: p.doneAt, none: 1 }, base)));
     Object.keys(isObj_(p.hold) ? p.hold : {}).forEach((d) => day(d, (c) => Object.assign({}, c, { hold: gwTo_(p.hold[d], 40) }))); /* 값은 앞의 것 그대로, 다음에 같은 값이면 받아들임 */

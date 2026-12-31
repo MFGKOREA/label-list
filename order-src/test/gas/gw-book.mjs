@@ -24,6 +24,7 @@ const push = (w, o = {}) => { const id = w.now; o.old ? w.pressOld() : w.press(o
   eq("본래 쓰기 세 칸은 그대로, 차례도 그대로", base, ["input." + T, "misPush", "misKnown"]); ok("더해진 쓰기 3번 이하", mine.length <= 3 && mine.length === new Set(mine).size, a.k);
   w.tick(MIN); const id2 = w.now; w.press(items); w.claim(id2, "aa"); w.tick(9 * SEC); const b = cost(w, () => w.end(id2, "aa", { ...DONE, res: { dlg: ["최근 7일 확인하세요"] } }, also(w))); eq("두 번째부터는 장부와 그날 기록 두 칸", b.k.filter((k) => /^gw/.test(k)), ["gwRuns", "gwPush." + T]);
   ok("장부 때문에 시트를 여는 횟수 (쓰기마다 한 번씩만, 읽기는 거울에서)", b.io <= 8, b.io);
+  { const z = world(), i = z.now; z.press(items); z.claim(i, "aa"); z.tick(9 * SEC); const e = { ...DONE, doneAt: z.now }; z.end(i, "aa", e); z.tick(3 * SEC); const g = cost(z, () => z.end(i, "aa", e)); eq("답을 못 받아 같은 결과를 다시 적으면 장부에는 안 더함", [g.r.ok, g.k.filter((k) => /^gw/.test(k)), z.runs().length], [true, [], 1]); }
   const s = world(); s.ask({ kind: "recv", from: Y, to: Y, also: { orders: { from: Y, to: Y, at: s.now } } }); s.run("s1"); s.tick(30 * SEC); s.part("recv", { days2: [Y], n: 5 }); s.tick(20 * SEC); s.part("orders", { days2: [Y], n: 9 }); const c = cost(s, () => s.fin());
   ok("수집 끝에 더해진 쓰기 3번 이하 · 도중 결과에는 0번", c.k.filter((k) => /^gw/.test(k)).length <= 3 && c.k[0] === "salesPush", c.k); const st = cost(s, () => s.post({ action: "merge", key: "salesPush", patch: { prog: "x" } })); eq("상태를 안 바꾸는 쓰기에는 아무것도 안 더함", st.k, ["salesPush"]);
 }
@@ -58,7 +59,7 @@ const push = (w, o = {}) => { const id = w.now; o.old ? w.pressOld() : w.press(o
 // ---- 5. 날짜별 기록과 배운 것 (수집 스크립트가 실어 보냄) · 옛 스크립트는 장부만 ----
 {
   const w = world(), go = (kind, p, st) => { w.ask({ kind, from: Y, to: Y }); w.tick(2 * SEC); w.run("s"); w.tick(40 * SEC); w.part(kind, p); w.fin(st || (p.status === "error" ? "error" : "done")); w.tick(20 * MIN); };
-  go("menu", { days2: [Y], ng: [Y], n: 80 }); let d = w.peek("gwDays").days[Y].menu; ok("읽은 때 · 줄 수 · 확정 전 표시", d.at > 0 && d.n === 80 && d.ng === 1 && d.run > 0, d); const first = d.at;
+  go("menu", { days2: [Y], ng: [Y], n: 80, sv: "2.0.0" }); let d = w.peek("gwDays").days[Y].menu; ok("읽은 때 · 줄 수 · 확정 전 표시", d.at > 0 && d.n === 80 && d.ng === 1 && d.run > 0 && d.v === "2.0.0", d); const first = d.at;
   go("menu", { days2: [], hold: { [Y]: "줄 80 → 12" } }); d = w.peek("gwDays").days[Y].menu; ok("한 번 더 볼 것: 앞의 값은 그대로", d.at === first && d.n === 80 && /12/.test(d.hold), d);
   go("menu", { days2: [Y], n: 81, odd: { [Y]: ["평소보다 적음"] } }); d = w.peek("gwDays").days[Y].menu; ok("받아들이면 표시가 없어지고 '평소와 다름'이 붙음", !d.hold && !d.ng && d.n === 81 && d.odd[0] === "평소보다 적음", d);
   go("recv", { none: [Y], days2: [] }); ok("자료 없음 확인", w.peek("gwDays").days[Y].recv.none === 1); w.wrote.length = 0; go("orders", {}); ok("옛 스크립트(날짜를 안 실음)는 날짜 기록을 안 건드리고 장부만", !w.wrote.includes("gwDays") && w.runs().slice(-1)[0].k === "orders", w.wrote);

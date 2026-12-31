@@ -93,8 +93,8 @@ put("closeDay", { day: D, at: 1, gross: D_GROSS - 1, ok: 0 }); put("menuDay." + 
 d = await run({ from: "2026-11-27", to: D, src: "auto", also: { menu: { from: "2026-11-27", to: "2026-11-27", at: Date.now() } } });
 ok(d.closeDay.diff === 1 && !!d["menuDay.2026-11-27"] && d["menuDay." + D].rows[0].m !== "예전 값" && menuQ === 2, `덧붙은 메뉴(11/27)와 다시 읽을 날(${D.slice(5)})을 한 범위로: 조회 ${menuQ}번`);
 
-// F) 바깥으로 나간 요청 없음 · 쓰인 칸은 정해진 것뿐
-const keys = Object.keys(d).filter((k) => d[k] != null).sort(), allow = /^(salesPush|salesDiag|forecast|closeDay|closeChk|menuDay\.\d{4}-\d\d-\d\d|menuDayPart|setDay\.\d{4}-\d\d-\d\d|setProbe|misSetScan|grossProbe)$/;
+// F) 바깥으로 나간 요청 없음 · 쓰인 칸은 정해진 것뿐 (12/31 서버 장부 gwRuns·gwDays·gwLearn 은 스크립트가 아니라 새 서버가 끝날 때마다 적음)
+const keys = Object.keys(d).filter((k) => d[k] != null).sort(), allow = /^(gwRuns|gwDays|gwLearn|salesPush|salesDiag|nowSales|menuNow|setNow|forecast|closeDay|closeChk|menuDay\.\d{4}-\d\d-\d\d|menuDayPart|setDay\.\d{4}-\d\d-\d\d|setProbe|misSetScan|grossProbe)$/;
 ok(stray.length === 0, `가짜 서버 밖으로 나가려던 요청 ${stray.length}개` + (stray.length ? " · " + [...new Set(stray)].slice(0, 3).join(" , ") : ""));
 ok(keys.every((k) => allow.test(k)), "시트(가짜)에 쓰인 칸: " + keys.join(", "));
 await b.close();

@@ -110,7 +110,7 @@ ok(d.salesPush.status === "done" && d.salesPush.parts.scout.status === "done", "
 ok(sc.menus.length === 16 && sc.n === 16, `메뉴 이름 ${sc.menus.length}개 (접힌 3겹까지 16개)`);
 ok(at("주문정보관리")[0].d === 0 && at("주문정보관리")[0].f === 1 && at("입고내역조회")[0].d === 2 && !at("입고내역조회")[0].f && at("공지사항")[0].d === 0 && at("주문등록").length === 2, "깊이·폴더 표시가 맞음 (같은 이름 폴더와 화면도 따로)");
 ok(Array.isArray(opened) && opened.length === 0, "화면은 하나도 열지 않음");
-ok(Object.keys(d).filter((k) => !/^(salesPush|gwScout|forecast|menuDay\.|salesDiag)/.test(k)).length === 0, "쓴 칸은 gwScout뿐");
+ok(Object.keys(d).filter((k) => !/^(salesPush|gwScout|forecast|menuDay\.|salesDiag|gwRuns|gwDays|gwLearn)/.test(k)).length === 0, "쓴 칸은 gwScout뿐"); // gwRuns·gwDays·gwLearn 은 12/31부터 서버가 끝날 때마다 적는 장부
 // 3-2) 예전 모양 메뉴(펼침 단추 없음)는 보이는 대로 읽음
 d = await run({ kind: "scout" }, "sales-main.html");
 ok(d.salesPush.status === "done" && d.gwScout.menus.length === 4 && d.gwScout.menus.map((m) => m.d).join("") === "0122", "펼침 단추가 없는 메뉴도 이름·깊이를 읽음");
@@ -119,7 +119,10 @@ gas.post({ action: "set", key: "gwScout", value: null });
 d = await run({ from: "2026-10-20", to: "2026-10-24", also: { scout: { at: 1 } } });
 ok(d.salesPush.status === "done" && d.salesPush.parts.gross.status === "done" && d.salesPush.parts.scout.status === "done" && d.gwScout.menus.length === 4, "매출 뒤에 살펴보기를 이어서 함");
 // 3-4) 모르는 종류는 하지 않고 그렇게 적음
-d = await run({ kind: "zzz" });
+//  12/31 기대가 바뀜: 이제 서버가 먼저 거절해 요청 칸에 안 들어감. 그래도 들어와 있으면(시트에 바로 심음) 스크립트가 안 함
+const zzz = { id: Date.now(), at: Date.now(), status: "pending", kind: "zzz" }, no = gas.post({ action: "set", key: "salesPush", value: zzz });
+ok(no.ok === false && /모르는 종류/.test(no.error) && gas.get({ api: "1" }).data.salesPush.kind !== "zzz", "모르는 종류는 서버가 받지 않음");
+{ const post = gas.post; gas.post = (b) => { gas.post = post; gas.plant(b.key, b.value); return { ok: true }; }; d = await run({ kind: "zzz" }); }
 ok(d.salesPush.status === "error" && /모르는 종류/.test(d.salesPush.text), "모르는 종류는 하지 않음");
 // 4) 시간대별 매출 살펴보기 (11/13): 화면 열고 조회해서 열 이름·앞 줄을 hourProbe에 (이 매장)
 gas.post({ action: "set", key: "hourProbe", value: null });
