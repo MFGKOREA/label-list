@@ -1,5 +1,6 @@
 // 계획 파일(gw-plan.json) 시험: 매장 PC에 깔린 확장(1.19.2)의 진짜 판단 함수로 아침을 되돌려 봄 · 정해 둔 값(cfg) 칸 · 두 안 견주기
 //  사용: node order-src/test/gw/plan.test.mjs   네트워크 없음 · 자료는 지어낸 것
+import fs from "fs";
 import { G, load, ok, eq, done, at } from "./core/_gwc.mjs";
 import { run, sum, PLAN, EXT, extOf } from "./core/_world.mjs";
 const { planCfg } = load("00", "10", "76"), T = "2026-11-20", Y = G.addDay(T, -1), B = G.addDay(T, -2), kinds = (q) => [q.kind || "gross", ...Object.keys(q.also || {})];
@@ -23,6 +24,10 @@ const cf = PLAN.filter((j) => j.kind === "cfg"), D0 = planCfg(null); eq("칸은 
 eq("파일의 값 = 코드에 든 기본값 (못 받아도 같게)", planCfg(PLAN), D0); eq("기본값", D0, { deadline: "14:30", dlgBlock: 0, unitBlock: 0, printBlock: 0, warnBlock: 0, close2: "", limits: {} }); eq("모르는 칸을 적지 않음", Object.keys(cf[0].cfg).filter((k) => !(k in D0)), []);
 const C = (c) => planCfg([{ kind: "cfg", cfg: c }]); eq("켠 값", C({ deadline: "15:00", dlgBlock: 1, close2: "22:20", limits: { 100200: 30 } }), { ...D0, deadline: "15:00", dlgBlock: 1, close2: "22:20", limits: { 100200: 30 } });
 eq("이상한 값은 그 칸만 기본값", C({ deadline: "24:99", dlgBlock: "1", unitBlock: true, close2: "21:20", limits: { "양상추": 3, 100200: -1, 100300: "x" }, warnBlock: 1 }), { ...D0, warnBlock: 1 }); eq("꺼 두거나 깨진 칸", [planCfg([{ kind: "cfg", off: 1, cfg: { dlgBlock: 1 } }]), planCfg([null, { kind: "cfg", cfg: "x" }]), planCfg({ a: 1 }), planCfg("x")], Array(4).fill(D0)); planCfg(PLAN).limits.x = 1; eq("기본값이 물들지 않음", planCfg(null).limits, {});
+// ---------- 안내(AGENT.md 2-1)가 낡지 않게: 원인 묶음은 원인 표와, 적어 둔 파일은 저장소와 같아야 함 (※ = 아직 안 합친 것) ----------
+const ROOT = new URL("../../../", import.meta.url), AG = fs.readFileSync(new URL("order-src/AGENT.md", ROOT), "utf8"), SEC = AG.slice(AG.indexOf("\n## 2-1. "), AG.indexOf("\n## 3. ")), WHO = [...SEC.matchAll(/^ {3}- `(auto|pc|phone|dev)`\(([^)]*)\)/gm)];
+eq("안내의 원인 묶음 = 원인 표(who)", [WHO.map((m) => m[1]).join(), WHO.flatMap((m) => m[2].match(/[a-z]+/g).filter((k) => (G.CODES[k] || {}).who !== m[1]))], ["auto,pc,phone,dev", []]);
+eq("안내에 적은 파일이 있음", [...SEC.matchAll(/((?:order-src|tools|docs|gw-agent|apps-script)\/[\w./-]+\.\w+)(`? ※)?/g)].filter((m) => !m[2] && !fs.existsSync(new URL(m[1], ROOT))).map((m) => m[1]), []);
 // ---------- 두 안 견주기 (서버·클라우드·스크립트가 모두 옛 판일 때 60일 × 6번. 새 서버는 스스로 채워 계획 숫자에 덜 매임) ----------
 const SEEDS = [1, 2, 3, 4, 5, 6], av = (plan, o) => { const a = SEEDS.map((seed) => sum(run({ seed, days: 60, plan, server: "old", cloud: "old", script: "old", ...o }))), f = (k) => Math.round((10 * a.reduce((s, x) => s + x[k], 0)) / a.length) / 10; return { f945: f("f945"), f1215: f("f1215"), win: Math.round((100 * a.reduce((s, x) => s + x.win, 0)) / a.length) / 100 }; };
 const R = { "지금까지 2·1": av(OLDP), "1.85·0.85": av(P(1.85, 0.85)), "파일의 값": av(PLAN) }; Object.keys(R).forEach((k) => console.log(`  ${k}: 09:45 앞 다 참 ${R[k].f945}% · 12:15 앞 ${R[k].f1215}% · 창 하루 ${R[k].win}개`)); const [a, b, c] = Object.values(R);
