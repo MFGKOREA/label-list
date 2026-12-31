@@ -36,7 +36,7 @@ export async function world(opts = {}) {
     const json = (o) => { rs.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }); rs.end(JSON.stringify(o)); };
     try {
       if (/script\.google/.test(host)) return json(await gas.handle(rq.method, u, body));
-      if (/github\.io/.test(host)) { const f = u.pathname.split("/").pop(); if (["gw-plan.json", "mis-sales.js", "mis-agent.js", "mis.js", "gw-ver.json"].includes(f) && fs.existsSync(pages[f] || REPO + "/" + f)) { if (opts.pagesMs) await sleep(opts.pagesMs); rs.writeHead(200, { "Content-Type": f.endsWith(".json") ? "application/json" : "text/javascript", "Access-Control-Allow-Origin": "*" }); return rs.end(fs.readFileSync(pages[f] || REPO + "/" + f)); } rs.writeHead(404); return rs.end(); }
+      if (/github\.io/.test(host)) { const f = u.pathname.split("/").pop(); if (["gw-plan.json", "mis-sales.js", "mis-agent.js", "mis.js", "gw-ver.json", "gw-rel.json"].includes(f) && (f !== "gw-rel.json" || pages[f] || !Object.keys(pages).length) && fs.existsSync(pages[f] || REPO + "/" + f)) { if (opts.pagesMs) await sleep(opts.pagesMs); rs.writeHead(200, { "Content-Type": f.endsWith(".json") ? "application/json" : "text/javascript", "Access-Control-Allow-Origin": "*" }); return rs.end(fs.readFileSync(pages[f] || REPO + "/" + f)); } rs.writeHead(404, { "Access-Control-Allow-Origin": "*" }); return rs.end(); /* 진짜 Pages 처럼 404 에도 이 머리가 붙어야 확장이 '파일 없음'으로 앎 (없으면 '못 받음'으로 보고 확장에 든 옛 스크립트를 넣음) · 판 목록은 시험이 다른 스크립트를 줄 때(pages) 빼고 내보냄 */ }
       if (/^gw\./.test(host)) { // 가짜 GW: 로그인 → 첫 화면(왼쪽 메뉴에 경영정보) → 누르면 MIS 새 창
         if (pageMs) await sleep(pageMs);
         if (u.pathname === "/main_frame.aspx" && /gwS=1/.test(ck)) return html(rs, `<!doctype html><meta charset="utf-8"><body><iframe src="/menu.aspx" style="width:200px;height:300px"></iframe><div>HOME</div></body>`);
@@ -46,12 +46,13 @@ export async function world(opts = {}) {
       }
       if (/^mis\./.test(host)) { // 가짜 MIS: GW에서 넘어오면(sso) 로그인된 채로, 주문등록 화면은 mock/ 파일
         const f = u.pathname.split("/").pop();
+        if (f === "saved") { const s = JSON.parse(body); state.saved = s.saved; if (s.log && s.log.length) state.gridLog = s.log; state.calls = s.calls; return json({ ok: 1 }); }
         if (f === "delay") { await sleep(Math.min(8000, Number(u.searchParams.get("ms")) || 0)); return json({ ok: 1 }); }
         if (pageMs && /\.(html|do)$/i.test(f)) await sleep(pageMs);
         if (f === "Main.do") {
           if (u.searchParams.get("sso") === "1") { rs.writeHead(302, { location: "https://mis.madforgarlic.com:8443/MainFrame/Main.do", "set-cookie": "misS=1; Path=/" }); return rs.end(); }
           if (!/misS=1/.test(ck)) return html(rs, `<!doctype html><meta charset="utf-8"><body><input type="text" id="uid" value=""><input type="password" id="upw"><a href="#" id="go">LOGIN</a></body>`);
-          return html(rs, `<!doctype html><meta charset="utf-8"><title>MIS</title><body style="margin:0"><iframe src="${opts.menu || "menu.html"}" style="width:200px;height:400px"></iframe><div id="tabs"></div><script>window.__master=${JSON.stringify(master)};window.__saved=${JSON.stringify(state.saved)};window.__ajax=${JSON.stringify(ajax)};window.__gridLog=[];function openTab(s){var f=document.createElement("iframe");f.src=${JSON.stringify(grid)};f.style.cssText="width:600px;height:400px";document.getElementById("tabs").appendChild(f);}</script></body>`);
+          return html(rs, `<!doctype html><meta charset="utf-8"><title>MIS</title><body style="margin:0"><iframe src="${opts.menu || "menu.html"}" style="width:200px;height:400px"></iframe><div id="tabs"></div><script>window.__master=${JSON.stringify(master)};window.__saved=${JSON.stringify(state.saved)};window.__ajax=${JSON.stringify(ajax)};window.__gridLog=[];setInterval(function(){var s=JSON.stringify({saved:window.__saved,log:window.__gridLog,calls:window.__saveCalls||0});if(s!==window.__sent){if(window.__sent!==undefined)fetch("saved",{method:"POST",body:s});window.__sent=s;}},50);function openTab(s){var f=document.createElement("iframe");f.src=${JSON.stringify(grid)};f.style.cssText="width:600px;height:400px";document.getElementById("tabs").appendChild(f);}</script></body>`);
         }
         const file = path.join(HERE, "mock", path.basename(f));
         if (fs.existsSync(file)) { rs.writeHead(200, { "Content-Type": f.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8" }); return rs.end(fs.readFileSync(file)); }
@@ -59,7 +60,7 @@ export async function world(opts = {}) {
       rs.writeHead(404); rs.end();
     } catch (e) { try { rs.writeHead(500); rs.end(String(e)); } catch (e2) {} }
   });
-  // MIS에 저장돼 있는 것 (MIS 창이 다시 열려도 이어지게 서버가 들고 있다가 화면에 심음 · 창이 닫히기 전에 읽어 와 갱신)
+  // MIS에 저장돼 있는 것 (MIS 창이 다시 열려도 이어지게 서버가 들고 있다가 화면에 심음 · 화면이 바뀔 때마다 스스로 알려 옴 — 확장 2.0.0은 끝나면 창을 바로 닫아 밖에서 읽어 오기 전에 사라짐)
   const state = { saved: opts.saved || { "46492": { "900011": 4 }, "49212": { "900015": 2 } }, gridLog: [] };
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   const port = srv.address().port;
