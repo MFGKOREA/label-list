@@ -5130,7 +5130,7 @@
       (phErr ? `<p class="ph-err" role="alert">${esc(phErr)}</p>` : "") +
       (todo.length ? `<div class="inv-h"><span>체크 필요</span><small>${todo.length}</small></div>${todo.map(card).join("")}` : "") +
       (done.length ? `<div class="inv-h"><span>환산한 것</span><small>${done.length}</small></div>${done.map(line).join("")}` : "") +
-      `<div class="ph-foot"><button type="button" class="inv-xadd" data-phnew>+ 손으로 한 줄 추가</button><button type="button" class="ph-man" data-phman aria-expanded="${phMan}">프랩 목록에 직접 적기 ${phMan ? "닫기" : "열기"}</button></div>`;
+      `<div class="ph-foot"><button type="button" class="inv-xadd" data-phnew>수기입력</button><button type="button" class="ph-man" data-phman aria-expanded="${phMan}">프랩 목록에 직접 적기 ${phMan ? "닫기" : "열기"}</button></div>`;
   }
   function phWire(M) { const o = phOptions(M); $("invBody").querySelectorAll(".ph-to").forEach((s) => { s.innerHTML = o; s.value = s.dataset.v; if (s.selectedIndex < 0) s.value = ""; }); }
   // 12/31 KM "MIS 입력용 복사 말고 MIS 전송하면 GW 에이전트를 통해 … 재고수량에 입력 후 저장 / 0이거나 입력 없는 품목 체크"
