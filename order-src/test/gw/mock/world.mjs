@@ -1,6 +1,6 @@
 // 수집 시험이 함께 쓰는 가짜 세상 — 가짜 MIS 화면(mock/*.html) + 가짜 시트 서버(test/gas/sim.mjs). 진짜 시트·GW·MIS·라벨 서버에는 닿지 않음:
 //  ① 브라우저의 주소 찾기(DNS)를 끊음 ② 정해 둔 주소 밖은 모두 끊고 셈(stray) ③ 시트 주소는 이 파일 안 가짜 서버가 대답
-// 쓰는 법: const W = await open(); const w = await W.world({ "orderreport.html": AJAX_FAIL }, { srv: "new" }); w.put("칸", 값); const r = await w.run({ kind: "orders", … }, "today-main.html"); … await W.done("이름")
+// 쓰는 법: const W = await open(); W.test("S1", async () => { const w = await W.world({ "orderreport.html": AJAX_FAIL }, { srv: "new" }); w.put("칸", 값); const r = await w.run({ kind: "orders", … }, "today-main.html"); … }); await W.done("이름")
 // 고치기 전 코드에서 ✗ 인지 보기: GW_SALES_JS=<옛 mis-sales.js 파일> node order-src/test/gw/collect-….mjs   (다른 서버 코드로: GW_CODE_GS=<Code.gs 파일>)
 import fs from "fs";
 import os from "os";
@@ -105,6 +105,9 @@ export async function open() {
     };
     return { gas, ctx, kv, put, run, page, go, posts, pushed, opened, now, stray, close: () => ctx.close() };
   };
-  const done = async (title) => { await b.close(); ok(!stray.length, `가짜 세상 밖으로 나가려던 요청 ${stray.length}개`, [...new Set(stray)].slice(0, 3)); console.log(`${title} 합계: 통과 ${oks} · 실패 ${fails} · ${Math.round((Date.now() - t0) / 1000)}초`); process.exitCode = fails ? 1 : 0; };
-  return { b, world, ok, done, stray };
+  // 시험은 적어 두었다가(test) done() 이 한 크롬에서 세 개씩 같이 돌림: 거의 다 기다리는 시간이라 세 배 빠르고, 하나가 멈춰도 나머지는 돎. 하나만 보기: node …/collect-fail.mjs S3 (한 개씩: GW_PAR=1)
+  const only = process.argv.slice(2), list = [], test = (id, f) => { if (!only.length || only.includes(id)) list.push([id, f]); };
+  const all = () => Promise.all(Array.from({ length: +process.env.GW_PAR || 3 }, async () => { while (list.length) { const [id, f] = list.shift(); try { await f(); } catch (e) { ok(false, `${id} 시험이 도중에 멈춤`, String((e && e.stack) || e)); } } }));
+  const done = async (title) => { await all(); await b.close(); ok(!stray.length, `가짜 세상 밖으로 나가려던 요청 ${stray.length}개`, [...new Set(stray)].slice(0, 3)); console.log(`${title} 합계: 통과 ${oks} · 실패 ${fails} · ${Math.round((Date.now() - t0) / 1000)}초`); process.exitCode = fails ? 1 : 0; };
+  return { b, world, ok, test, done, stray };
 }

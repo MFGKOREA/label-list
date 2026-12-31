@@ -129,3 +129,16 @@ function histOf(ds, fc, menu, sets) {
 }
 const ODD_K = { gc: "sets", qc: "menu", gq: "menu", menuN: "menu" }; /* 어느 자료 쪽 문제로 적을까 (나머지는 Gross) */
 const oddKind = (o) => ODD_K[o.k] || (o.k === "same" && /메뉴/.test(o.say) ? "menu" : "gross");
+// 입고 ↔ 주문 (UP-03): 그날 오기로 한 주문(주문 줄의 deliv)과 그날 들어온 품목을 견줌. 실제 사본 60일에서 서로 98% 넘게 같았음 → 세 품목, 열에 하나 넘게 다르면 한쪽이 덜 읽힌 것일 수 있음
+//  ords·recv = { 날: 줄 } (읽은 적 있는 날만) → { 날: [글] }. 앞 나흘 주문을 다 안 읽은 날은 '주문에 없는 입고'를 안 따짐
+function recvOdd(ds, ords, recv) {
+  const need = {}, out = {}, O = ords || {}, codes = (rows) => { const s = {}; arr(rows).forEach((r) => { if (isObj(r) && r.qty > 0) s[str(r.code)] = 1; }); return s; }, big = (n, all) => n >= 3 && n > all * 0.1;
+  Object.keys(O).forEach((o) => arr(O[o]).forEach((r) => { if (isObj(r) && isDay(r.deliv) && r.qty > 0) (need[r.deliv] = need[r.deliv] || {})[str(r.code)] = 1; }));
+  arr(ds).forEach((d) => {
+    const n = need[d] || {}, g = codes((recv || {})[d]), nk = Object.keys(n), gk = Object.keys(g), a = nk.filter((c) => !g[c]).length, b = gk.filter((c) => !n[c]).length, say = [];
+    if (big(a, nk.length)) say.push(`오기로 한 ${nk.length}품목 가운데 ${a}품목이 입고에 안 보임 (덜 읽혔거나 안 온 것)`);
+    if (big(b, gk.length) && [1, 2, 3, 4].every((i) => O[addDay(d, -i)])) say.push(`들어온 ${gk.length}품목 가운데 ${b}품목이 주문현황에 없음 (주문이 덜 읽혔을 수 있음)`);
+    if (say.length) out[d] = say;
+  });
+  return out;
+}

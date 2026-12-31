@@ -375,7 +375,18 @@ function histOf(ds, fc, menu, sets) {
 }
 const ODD_K = { gc: "sets", qc: "menu", gq: "menu", menuN: "menu" }; /* 어느 자료 쪽 문제로 적을까 (나머지는 Gross) */
 const oddKind = (o) => ODD_K[o.k] || (o.k === "same" && /메뉴/.test(o.say) ? "menu" : "gross");
-return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, MONEY_NOT, SCOLS, colT, colPick, pickCols, shot, grandRow, sumCheck, storeRows, sameRows, noticeOf, loginHtml, finAt, nightDays, dayPlan, histOf, ODD_K, oddKind };
+function recvOdd(ds, ords, recv) {
+  const need = {}, out = {}, O = ords || {}, codes = (rows) => { const s = {}; arr(rows).forEach((r) => { if (isObj(r) && r.qty > 0) s[str(r.code)] = 1; }); return s; }, big = (n, all) => n >= 3 && n > all * 0.1;
+  Object.keys(O).forEach((o) => arr(O[o]).forEach((r) => { if (isObj(r) && isDay(r.deliv) && r.qty > 0) (need[r.deliv] = need[r.deliv] || {})[str(r.code)] = 1; }));
+  arr(ds).forEach((d) => {
+    const n = need[d] || {}, g = codes((recv || {})[d]), nk = Object.keys(n), gk = Object.keys(g), a = nk.filter((c) => !g[c]).length, b = gk.filter((c) => !n[c]).length, say = [];
+    if (big(a, nk.length)) say.push(`오기로 한 ${nk.length}품목 가운데 ${a}품목이 입고에 안 보임 (덜 읽혔거나 안 온 것)`);
+    if (big(b, gk.length) && [1, 2, 3, 4].every((i) => O[addDay(d, -i)])) say.push(`들어온 ${gk.length}품목 가운데 ${b}품목이 주문현황에 없음 (주문이 덜 읽혔을 수 있음)`);
+    if (say.length) out[d] = say;
+  });
+  return out;
+}
+return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, MONEY_NOT, SCOLS, colT, colPick, pickCols, shot, grandRow, sumCheck, storeRows, sameRows, noticeOf, loginHtml, finAt, nightDays, dayPlan, histOf, ODD_K, oddKind, recvOdd };
 })();
 /* </GW_CORE> */
   const { arr, str, isObj, isDay, addDay, days: dayList, kst, atK, verdict } = GWC;
@@ -1591,6 +1602,12 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     days.forEach((d) => { if (h[d]) GWC.odd(d, h[d], GWC.learnRel(h, d), Object.fromEntries(Object.keys(h).filter((x) => x < d && x >= addDay(d, -7)).map((x) => [x, h[x]]))).forEach((o) => { const w = GWC.oddKind(o), k = ks.includes(w) ? w : ks[0], a = (out[k] = out[k] || {}); (a[d] = a[d] || []).push(o.say); }); });
     const parts = Object.fromEntries(Object.keys(out).map((k) => [k, { odd: out[k] }])); parts[ks[0]] = { ...parts[ks[0]], learn: { rel: GWC.learnRel(h, addDay(days[days.length - 1], 1)) } }; return parts;
   };
+  // 입고 ↔ 주문: 이번에 읽은 입고 날들(없음 확인한 날도)을 그날 오기로 한 주문과 견줌 → parts.recv.odd
+  const oddRecv = async () => {
+    const p = SAID.recv || {}, days = arr(p.days2).concat(arr(p.none)).filter((d) => d < today0()).sort(); if (!days.length) return null;
+    const a = days[0], z = days[days.length - 1], kv = await getK(dayKeys("misOrder.", addDay(a, -7), addDay(z, -1)).concat(dayKeys("misRecv.", a, z)), 1), of = (pre) => Object.fromEntries(Object.keys(kv).filter((k) => k.startsWith(pre) && isObj(kv[k])).map((k) => [k.slice(pre.length), arr(kv[k].rows)]));
+    const odd = GWC.recvOdd(days, of("misOrder."), of("misRecv.")); return Object.keys(odd).length ? { recv: { odd } } : null;
+  };
 
   // ---------- 몰이 (11/12): 맡은 요청을 하고, 그새 폰에서 다른 버튼을 눌러 덧붙인 요청(also)도 같은 창에서 이어서 ----------
   //  salesPush = { id, at, status, kind, from, to, also: { menu|gross: { from, to } }, parts: { gross|menu|now: { status, text, doneAt, … } }, cur, prog }
@@ -1665,7 +1682,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     }
     if (yielded) lost = queue.splice(0).concat(late.splice(0));
     if (!replaced && !halted) {
-      const oddP = SELF && !yielded && !OUT && !base.close && k0 !== "now" ? await Promise.race([oddCheck().catch(() => null), sleep(T.odd).then(() => null)]) : null; // 스스로 연 창만 (폰에서 누른 사람을 기다리게 하지 않음)
+      const lim = (f) => Promise.race([f().catch(() => null), sleep(T.odd).then(() => null)]), oddP = SELF && !yielded && !OUT && !base.close && k0 !== "now" ? Object.assign({}, ...(await Promise.all([oddCheck, oddRecv].map(lim)))) : null; // 스스로 연 창만 (폰에서 누른 사람을 기다리게 하지 않음)
       const parts = { ...unsaid }; Object.keys(oddP || {}).forEach((x) => { const u = unsaid[x]; parts[x] = u ? { ...u, ...oddP[x], ...(u.learn || oddP[x].learn ? { learn: { ...u.learn, ...oddP[x].learn } } : {}) } : oddP[x]; }); // 그때 못 적은 종류별 결과(unsaid)도 마지막에 같이
       const ids = Object.keys(done), bad = ids.filter((x) => !done[x].ok), names = [...new Set(lost.map((x) => idOf(x.k, x.q)))].filter((x) => !bad.includes(x)), later = [...new Set(names.concat(bad.filter((x) => done[x].code === "short"), yielded ? ids.filter((x) => arr(SAID[x].left).length) : []))], first = done[idOf(k0, base)] || { text: "", extra: {} };
       // 했는데 결과 칸(parts) 이름으로는 '했음'이 안 보이는 것 — 오늘 중간값(menuToday)·도는 중에 바뀐 일(own) — 은 덧붙은 칸에서 지움. 안 지우면 서버가 '못 보고 끝난 일'로 보고 다시 시킴. 그새 폰이 또 바꿨으면 그대로 둠

@@ -97,4 +97,16 @@ eq("한두 줄 빠지거나 수량이 바뀐 것은 정상(취소·고침) → �
 { const h = G.histOf(["2026-11-01", "2026-11-02", "2026-11-03"], { "2026-11-01": { act: "5,000,000", total: "4100000", net: "3700000", fc: "4800000" } }, { "2026-11-01": { rows: [{ c: "a", m: "x", q: 3 }, { c: "a", m: "y", q: 4 }] } }, { "2026-11-01": { cust: 120 }, "2026-11-03": { cust: null, rows: [] } });
   eq("날마다의 재료", [Object.keys(h), h["2026-11-01"].gross, h["2026-11-01"].menuQ, h["2026-11-01"].menuN, h["2026-11-01"].cust, !!h["2026-11-01"].msig], [["2026-11-01"], 5000000, 7, 2, 120, true]); }
 eq("어느 자료 쪽 문제인가", ["gc", "qc", "gq", "menuN", "tg", "gross", "over"].map((k) => G.oddKind({ k, say: "" })).concat(G.oddKind({ k: "same", say: "메뉴 판매가 12/1과 똑같음" }), G.oddKind({ k: "same", say: "Gross가 12/1과 똑같음" })), ["sets", "menu", "menu", "menu", "gross", "gross", "gross", "menu", "gross"]);
+
+// ---------- 입고 ↔ 주문 (UP-03) ----------
+{ let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), days = G.days("2026-09-01", "2026-10-30"), O = {}, R = {}, row = (code, qty, deliv) => ({ code: "34" + code, name: "지어낸 품목", qty, ...(deliv ? { deliv } : {}) });
+  days.forEach((d) => { O[d] = O[d] || []; R[d] = R[d] || []; }); // 지어낸 60일: 날마다 20~60품목을 1~4일 뒤로 주문, 열흘에 한 번쯤 한 품목이 안 옴, 이레에 하루는 주문 없음
+  days.forEach((d, i) => { if (i % 7 === 6) return; const n = 20 + Math.floor(rnd() * 40), to = G.addDay(d, 1 + Math.floor(rnd() * 4)); for (let k = 0; k < n; k++) { const c = 100 + Math.floor(rnd() * 300); O[d].push(row(c, 1 + k % 5, to)); if (R[to] && !(k === 0 && i % 10 === 3)) R[to].push(row(c, 1 + k % 5)); } });
+  const ds = days.slice(5), full = ds.filter((d) => R[d].length), clone = (o) => ({ ...o }), hitR = (d, rows) => !!G.recvOdd([d], O, { ...R, [d]: rows })[d];
+  eq("지어낸 60일의 멀쩡한 날은 표시 없음", G.recvOdd(ds, O, R), {});
+  const cut = [["절반만 옴", (r) => r.slice(0, r.length >> 1)], ["0줄", () => []], ["앞 날 줄이 들어옴", (r, d) => R[G.addDay(d, -1)]], ["뒤쪽 셋이 잘림", (r) => r.slice(0, Math.floor(r.length * 0.7))]], all = cut.flatMap(([t, f]) => full.map((d) => [t, d, hitR(d, f(R[d], d))])), miss = all.filter((x) => !x[2]);
+  ok(`입고가 덜 읽힌 날을 잡음 (${all.length - miss.length}/${all.length})`, miss.length / all.length < 0.05, miss.slice(0, 5));
+  const od = full.filter((d) => { const P = clone(O); Object.keys(P).forEach((o) => { if (P[o].some((r) => r.deliv === d)) P[o] = P[o].slice(0, P[o].length >> 1); }); return !!G.recvOdd([d], P, R)[d]; }); ok(`주문이 덜 읽혀도 잡음 (${od.length}/${full.length})`, od.length / full.length > 0.95);
+  const lost = clone(O); delete lost[G.addDay(full[9], -1)]; ok("앞 나흘 주문을 다 안 읽었으면 '주문에 없는 입고'는 안 따짐", !((G.recvOdd([full[9]], { ...lost, [G.addDay(full[9], -2)]: [], [G.addDay(full[9], -3)]: [], [G.addDay(full[9], -4)]: [] }, R)[full[9]] || []).some((t) => /주문현황에 없음/.test(t))));
+  ok("한두 품목이 안 온 날(품절)과 반품만 있는 날은 표시 없음", !hitR(full[3], R[full[3]].slice(2)) && !G.recvOdd(["2026-10-05"], { "2026-10-01": [], "2026-10-02": [], "2026-10-03": [], "2026-10-04": [] }, { "2026-10-05": [1, 2, 3, 4].map((c) => row(c, -1)) })["2026-10-05"]); }
 done("수집 판단 규칙(73)");
