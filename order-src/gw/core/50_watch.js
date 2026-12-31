@@ -77,7 +77,7 @@ function alerts(D, now, sent, o) {
     if (isObj(mp.fin) && mp.fin.n > 0 && (arr(mp.fin.diff).length || arr(mp.fin.miss).length)) add(`fin:${T}`, 2, "MIS 최종 주문이 앱과 달라요", matchSay(mp.fin, { max: 4 }));
   }
   if (t.hm >= 12 * 60 + 5 && t.hm <= 14 * 60 && t.dow !== 0 && mp.date !== T) { const p = precheck(D, now, x); if (!p.ok) add(`pre:${T}`, p.s === "bad" ? 2 : 1, "발주 전송 준비가 안 됐어요", `${p.text}${p.why ? ` (${p.why})` : ""}. ${p.do}`); }
-  if (t.hm >= 9 * 60 + 30) heal(D, now).stuck.forEach((s) => add(`data:${T}:${s.k}`, 1, `${EUN(kindT(s.k))} 오늘 못 읽었어요`, `${codeOf(s.c).t}. ${advice(s.c, { n: s.n + 1 })}`));
+  if (t.hm >= 9 * 60 + 30) heal(D, now).stuck.forEach((s) => add(`data:${T}:${s.k}`, 1, s.k === "login" ? "매장 PC가 GW·MIS에 못 들어가고 있어요" : `${EUN(kindT(s.k))} 오늘 못 읽었어요`, `${codeOf(s.c).t}. ${advice(s.c, { n: s.n + 1 })}`));
   if (t.hm >= 22 * 60 + 30 && !cellOf(D, "gross", T)) add(`close:${T}`, 1, "오늘 마감 매출을 못 읽었어요", "매장 PC가 켜져 있으면 스스로 다시 읽어요. 내일 아침에도 다시 봐요");
   return out.slice(0, Math.max(0, (x.max || 6) - Object.keys(S).filter((k) => k.indexOf(T) >= 0).length));
 }

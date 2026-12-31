@@ -35,7 +35,7 @@ const n0 = (v) => { const r = num(v); return r.ok && r.v != null ? r.v : 0; };
 // 날짜: "YYYY-MM-DD"
 const utc = (d) => Date.parse(d + "T00:00:00Z");
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(str(d)) && !isNaN(utc(d)) && new Date(utc(d)).toISOString().slice(0, 10) === d;
-const addDay = (d, n) => new Date(utc(d) + n * DAY).toISOString().slice(0, 10);
+const addDay = (d, n) => dayNo(Math.floor(utc(d) / DAY) + n);
 const diffDay = (a, b) => Math.round((utc(b) - utc(a)) / DAY); /* b − a */
 const dow = (d) => new Date(utc(d)).getUTCDay(); /* 0 일 … 6 토 */
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
@@ -57,7 +57,9 @@ function day(v, from, to) {
   return (inside.length ? inside : cand).sort((a, b) => Math.abs(diffDay(a, ref)) - Math.abs(diffDay(b, ref)))[0] || "";
 }
 // 한국 시각
-const kst = (ms) => { const d = new Date((ms == null ? Date.now() : ms) + KST), t = d.toISOString(); return { day: t.slice(0, 10), hm: d.getUTCHours() * 60 + d.getUTCMinutes(), t: t.slice(11, 16), dow: d.getUTCDay() }; };
+const DAY_S = {}; /* 날 번호 → "YYYY-MM-DD". 기록 300줄을 볼 때마다 같은 날을 수천 번 물어 상태 답이 느려짐 → 한 번만 만듦 */
+const dayNo = (n) => DAY_S[n] || (DAY_S[n] = new Date(n * DAY).toISOString().slice(0, 10));
+const kst = (ms) => { const x = (ms == null ? Date.now() : +ms) + KST, n = Math.floor(x / DAY), hm = Math.floor((x - n * DAY) / 60e3); return { day: dayNo(n), hm: hm, t: minT(hm), dow: (((n + 4) % 7) + 7) % 7 }; };
 const hhmm = (ms) => kst(ms).t;
 const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(str(t)); return m ? +m[1] * 60 + +m[2] : null; };
 const minT = (n) => `${pad2(Math.floor(n / 60) % 24)}:${pad2(Math.round(n) % 60)}`;

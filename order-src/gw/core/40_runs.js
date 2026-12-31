@@ -59,7 +59,9 @@ function cellOf(D, k, d) {
   const v = D[KINDS[k].pre + d]; if (v) return { at: +v.at || 0, n: arr(v.rows || v).length };
   return D._has && D._has[KINDS[k].pre + d] ? { at: 0 } : null;
 }
-const isFinal = (k, d, c) => !!c && (c.none ? 1 : c.at === 0 || (!c.ng && c.at >= atK(addDay(d, 1), /^(gross|menu|sets)$/.test(k) ? FINAL_HM : 0)) || (k === "orders" && c.at >= atK(d, DEADLINE + 3)));
+// 밤에 읽은 Gross 가 아침 확정값과 같았으면 그 창에서 이어 읽은 메뉴·Set 도 그대로 확정 (mis-sales.js 가 다시 읽을지 정하는 규칙과 같음. 12/31 감사: 24밤 가운데 11밤이 같았음 → 그런 날 창을 하나 더 띄우지 않게)
+const sameNight = (D, d, c) => { const cd = D.closeDay || {}, e = cd.day === d ? (cd.ok ? cd : null) : arr(D.closeChk).filter((x) => x && x.day === d)[0]; return !!e && e.diff === 0 && c.at >= (cd.day === d ? cd.at : e.nAt) - 5 * 60e3; };
+const isFinal = (k, d, c, D) => !!c && !!(c.none ? 1 : c.at === 0 || (!c.ng && c.at >= atK(addDay(d, 1), /^(gross|menu|sets)$/.test(k) ? FINAL_HM : 0)) || (k === "orders" && c.at >= atK(d, DEADLINE + 3)) || (D && c.at && /^(menu|sets)$/.test(k) && sameNight(D, d, c)));
 // 한 종류가 지금 어떤가 → { k, to 있어야 할 끝날, have 있는 끝날, st: final|night|none|zero, at }
 function kindState(D, k, now) {
   const K = KINDS[k], T = kst(now).day, to = addDay(T, -K.lag);
@@ -68,28 +70,29 @@ function kindState(D, k, now) {
     const have = zero ? "" : str(s.to); return { k: k, to: to, have: have, st: have >= to ? "final" : zero ? "zero" : have ? "old" : "none", at: +s.at || 0 };
   }
   const c = cellOf(D, k, to); let have = ""; for (let i = 0; i < 14; i++) { const d = addDay(to, -i); if (cellOf(D, k, d)) { have = d; break; } }
-  return { k: k, to: to, have: have, st: !c ? "none" : isFinal(k, to, c) ? "final" : "night", at: c ? c.at : 0 };
+  return { k: k, to: to, have: have, st: !c ? "none" : isFinal(k, to, c, D) ? "final" : "night", at: c ? c.at : 0 };
 }
 
 // ---------- 스스로 다시 읽을 것 고르기 ----------
 //  때: 06:00~12:15 · 14:50~20:45 (발주 시간대·마감 수집·밤에는 안 함) · 발주 입력 중이거나 전송 중이면 쉼 · 한 창에 많아야 3종 · 15분 간격 · 하루 10번(문 여는 9시 뒤에는 5번)
 //  다시 할지는 원인마다 다름. ① 그 자료만의 문제(빈 표·화면 바뀜 …): retryIn 차례대로, 다 쓰면 그 종류는 오늘 그만하고 사람에게(stuck)
 //   ② GW·MIS 에 들어가는 길의 문제(VPN·로그인 …): 종류를 바꿔 가며 두드리지 않고 모두 같이 쉼(5·15·45·60분 …, 로그인 문제는 31분씩), 한 번이라도 들어가면 처음부터
-const HEAL = { slots: [[6 * 60, 12 * 60 + 15], [14 * 60 + 50, 20 * 60 + 45]], perDay: 10, perOpen: 5, gapMin: 15, max: 3, back: 35, backDays: 5 };
+const HEAL = { slots: [[6 * 60, 12 * 60 + 15], [14 * 60 + 50, 20 * 60 + 45]], perDay: 10, perOpen: 5, gapMin: 15, max: 3, back: 28, backDays: 5 }; /* back: closeChk 가 30줄이라 그보다 앞은 '밤 값이 확정과 같았는지'를 모름 */
 // 오늘 GW·MIS 에 들어가지 못한 요청이 이어진 횟수 → { n, at 마지막, c } (한 번이라도 들어가면 0)
 function downOf(log, now) {
-  const T = kst(now).day, by = {}, ids = []; let n = 0, at = 0, c = "";
+  const T = kst(now).day, by = {}, ids = []; let n = 0, at = 0, c = "", pc = 0, own = 0; /* pc: 확장이 스스로 낸 요청 수(하루 네 번까지) · own: 마지막 실패가 그것인가 */
   runList(log).filter((r) => kst(r.t1).day === T && r.k !== "hr").forEach((r) => { if (!by[r.id]) { by[r.id] = []; ids.push(r.id); } by[r.id].push(r); });
-  ids.forEach((id) => { const rs = by[id], d = rs.filter((r) => !r.ok && DOWN.test(r.c || "")); if (rs.some((r) => r.ok || !(DOWN.test(r.c || "") || /^(cancel|newreq|yield|busy)$/.test(r.c || "")))) { n = 0; c = ""; } else if (d.length) { n++; at = d[d.length - 1].t1; c = d[d.length - 1].c; } });
-  const wait = !n ? 0 : HUMAN.test(c) ? Infinity : codeOf(c).login ? 31 * n : [5, 15, 45, 60][Math.min(3, n - 1)];
-  return { n: n, at: at, c: c, next: n ? at + wait * 60e3 : 0 };
+  ids.forEach((id) => { const rs = by[id], d = rs.filter((r) => !r.ok && DOWN.test(r.c || "")); own = rs[0].src === "pc" ? 1 : 0; pc += own; if (rs.some((r) => r.ok || !(DOWN.test(r.c || "") || /^(cancel|newreq|yield|busy)$/.test(r.c || "")))) { n = 0; c = ""; } else if (d.length) { n++; at = d[d.length - 1].t1; c = d[d.length - 1].c; } });
+  const wait = !n ? 0 : HUMAN.test(c) ? Infinity : codeOf(c).login ? 31 * n : Math.max([5, 15, 45, 60][Math.min(3, n - 1)], own && pc < 4 ? 35 : 0), last = atK(T, 11 * 60 + 30); let next = n ? at + wait * 60e3 : 0; /* 확장이 30분 뒤 스스로 또 들어가 보므로 그 사이에 창을 하나 더 띄우지 않음 */
+  if (next > last && next < Infinity && at < last - (codeOf(c).login ? 31 : 15) * 60e3) next = last; /* 발주(13시쯤) 앞에 한 번은 꼭 들어가 봄: 그새 풀렸으면 그날 자료도 채우고 12시 점검도 맞게 말함 */
+  return { n: n, at: at, c: c, next: next };
 }
 function heal(D, now, cfg) {
   const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, Y = addDay(T, -1), rs = runStat(D.gwRuns, now), dn = downOf(D.gwRuns, now), tasks = [], stuck = [], wait = [];
   const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
   const add = (k, x) => {
     const s = rs[k] || {}, n = s.own || 0; let c = "";
-    if (n > 0) { c = s.c; const w = retryIn(c, n); if (w == null) { stuck.push({ k: k, c: c, n: n, s: s.s, t: kindT(k) }); return; } if (now < s.lastBad + w) { wait.push({ k: k, c: c, at: s.lastBad + w }); return; } }
+    if (n > 0) { c = s.c; const w = retryIn(c, n); if (w == null) { stuck.push({ k: k, c: c, n: n, s: s.s, t: kindT(k) }); return; } if (now < s.lastBad + w) { wait.push({ k: k, c: c, at: s.lastBad + w, _x: { k: k, ...x, c: c, n: n } }); return; } }
     tasks.push({ k: k, ...x, ...(c ? { c: c, n: n } : {}) });
   };
   if (dn.n && (HUMAN.test(dn.c) || dn.n >= 3)) stuck.push({ k: "login", c: dn.c, n: dn.n, s: "", t: "GW·MIS 연결" });
@@ -98,23 +101,31 @@ function heal(D, now, cfg) {
   /* 빈 날 채우기: 어제 것이 다 있을 때만, 하루 한 번, 많아야 5일 */
   if (!tasks.length && !wait.length && !runList(D.gwRuns).some((r) => r.src === "srv-heal" && r.bf && kst(r.t1).day === T)) {
     for (const k of ["gross", "menu", "sets"]) {
-      const miss = days(addDay(T, -C.back), addDay(T, -2)).filter((d) => !cellOf(D, k, d) || (cellOf(D, k, d).ng && !isFinal(k, d, cellOf(D, k, d)))); if (!miss.length) continue;
+      const miss = days(addDay(T, -C.back), addDay(T, -2)).filter((d) => !cellOf(D, k, d) || (cellOf(D, k, d).ng && !isFinal(k, d, cellOf(D, k, d), D))); if (!miss.length) continue;
       const got = miss.slice(-C.backDays); add(k, { from: got[0], to: got[got.length - 1], redo: got, why: `빈 날 ${miss.length}일 가운데 ${got.length}일 채움`, bf: 1 }); if (tasks.length) break;
     }
   }
-  const mp = D.misPush || {}, sp = D.salesPush || {}, ag = D.misAgent || {}, w = D.misWarm || {}; let hold = "";
+  /* 1~2분 뒤면 풀리는 것은 이 창에 같이 태움 (실패한 때가 몇 초 달라 창이 둘로 나뉘지 않게) */
+  if (tasks.length && !tasks[0].bf) wait.filter((e) => e.at - now <= 5 * 60e3).forEach((e) => { tasks.push(e._x); wait.splice(wait.indexOf(e), 1); });
+  const ord = Object.keys(KINDS); tasks.sort((a, b) => ord.indexOf(a.k) - ord.indexOf(b.k)); wait.forEach((e) => { delete e._x; });
+  const mp = D.misPush || {}, sp = D.salesPush || {}, pcOn = Math.max(+D._pcSeen || 0, +((D.misAgent || {}).at) || 0), w = D.misWarm || {}; let hold = "";
   if (!tasks.length) hold = wait.length ? `${minT(kst(wait.reduce((a, x) => Math.min(a, x.at), Infinity)).hm)}에 다시 읽음` : "할 일 없음";
   else if (!C.slots.some((s) => t.hm >= s[0] && t.hm <= s[1])) hold = "발주·마감·밤 시간이라 쉼";
   else if (/^(pending|running|cancel)$/.test(str(mp.status)) && now - (mp.at || 0) < 20 * 60e3) hold = "발주 전송 중";
   else if (w.day === T && now - (w.at || 0) < 10 * 60e3) hold = "발주를 입력하는 중";
   else if (sp.status === "running" && now - (sp.startAt || sp.at || 0) < 14 * 60e3) hold = "다른 자료를 읽는 중";
   else if (sp.status === "pending" && now - (sp.at || 0) < 20 * 60e3) hold = "다른 요청이 기다리는 중";
-  else if (!(ag.at > 0) || now - ag.at > 20 * 60e3) hold = "매장 PC 신호가 없음";
+  else if (!pcOn || now - pcOn > 20 * 60e3) hold = "매장 PC 신호가 없음";
   else if (dn.n && now < dn.next) hold = dn.next === Infinity ? `${codeOf(dn.c).t} · 사람이 확인해야 함` : `${codeOf(dn.c).t} · ${hhmm(dn.next)}에 다시 들어가 봄`;
   else if (cnt(0) >= C.perDay || (t.hm >= 9 * 60 && cnt(9 * 60) >= C.perOpen)) hold = `오늘 ${cnt(0)}번 해서 그만함`;
   else if (now - (sp.at || 0) < C.gapMin * 60e3) hold = "조금 전에 읽음";
   const pick = tasks.slice(0, C.max);
   return { tasks: tasks, stuck: stuck, wait: wait, hold: hold, pick: hold ? [] : pick, why: pick.map((x) => `${kindT(x.k)}: ${x.why}`).join(" · ") };
+}
+// 스스로 낸 요청을 매장 PC가 안 가져갔으면 거둘지. 확장(1.19.2)은 여섯 시간 안의 기다리는 요청을 켜지자마자 열어서, 낮에 PC를 다시 켜면 발주 시간에 창이 뜸 → 상태를 답하기 **전에** 보고 거둠
+function healDrop(sp, now, cfg) {
+  const C = Object.assign({}, HEAL, cfg || {}), hm = kst(now).hm; if (!isObj(sp) || sp.status !== "pending" || !/^srv-(heal|close2)$/.test(str(sp.src))) return false;
+  return now - (sp.at || 0) > 8 * 60e3 || (sp.src === "srv-heal" && !C.slots.some((s) => hm >= s[0] && hm <= s[1] + 5));
 }
 // 고른 일 → salesPush 요청 한 칸 (폰 버튼과 같은 모양). 오늘 받은 기록(parts)은 남겨 확장의 상시 수집이 같은 것을 또 요청하지 않게
 function healReq(pick, sp, now, src) {
