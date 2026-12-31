@@ -10,8 +10,11 @@ const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" 
 const { chromium } = await req("playwright");
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// 앱은 08~22시에만 신호를 적음. 밤에 돌려도 건너뛰지 않게 화면의 시계만 같은 날 낮으로 옮김 (낮에는 그대로 · TEST_SHIFT=3 처럼 주면 그만큼)
-const kHour = new Date(Date.now() + 9 * 3600e3).getUTCHours(), SH = (process.env.TEST_SHIFT ? +process.env.TEST_SHIFT : kHour < 8 ? 8 : kHour >= 21 ? -8 : 0) * 3600e3, NOW = () => Date.now() + SH;
+// 앱은 08~22시에만 신호를 적음. 밤에 돌려도 건너뛰지 않게 시계를 같은 날 낮으로 옮김 (낮에는 그대로 · TEST_SHIFT=3 처럼 주면 그만큼)
+//  화면과 서버 흉내(Code.gs)의 시계를 같이 옮김: 화면만 옮기면 새 서버에게는 8시간 전에 시작한 전송으로 보여 '멈춘 전송'으로 정리됨
+const kHour = new Date(Date.now() + 9 * 3600e3).getUTCHours(), SH = (process.env.TEST_SHIFT ? +process.env.TEST_SHIFT : kHour < 8 ? 8 : kHour >= 21 ? -8 : 0) * 3600e3, NOW = () => Date.now();
+const moved = (s) => { const D = Date; class F extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + s); } static now() { return D.now() + s; } } globalThis.Date = F; };
+if (SH) moved(SH);
 const TODAY = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? "통과 " : "실패 ") + m); if (!c) fails++; };
@@ -25,7 +28,7 @@ async function world(pre) {
   post("input." + TODAY, { "부채살": { s: 2, o: 3 }, "양상추": { s: 1, o: 2 } });
   if (pre) pre(post);
   const ctx = await b.newContext({ timezoneId: "Asia/Seoul" });
-  if (SH) await ctx.addInitScript((sh) => { const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + sh); } static now() { return R.now() + sh; } }; }, SH);
+  if (SH) await ctx.addInitScript(moved, SH);
   await ctx.route("https://script.google.com/**", async (r) => {
     const q = r.request(), u = new URL(q.url());
     if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(await gas.getAsync(Object.fromEntries(u.searchParams))) });

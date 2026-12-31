@@ -136,7 +136,7 @@ const r2 = await until(async () => { const j = await jobOf(); return j && j.warm
 ok(!!r2 && planN > p0 && r2.warm.ttl === 30000, `계획을 새로 받아 짧은 시간(30초)으로 미리 엶 (계획 ${planN - p0}번 받음)`, JSON.stringify(r2).slice(0, 200));
 const closed = await until(async () => !(await jobOf()), 120000, 1000);
 const closeSec = Math.round((Date.now() - t2) / 1000);
-const L2 = await logs();
+const L2 = (await until(async () => { const l = await logs(); return l.some((x) => /동안 전송이 없어 닫음/.test(x)) ? l : null; }, 5000)) || (await logs()); /* 창을 닫은 뒤에 기록을 적음 → 조금 기다려 봄 */
 ok(closed && L2.some((l) => /동안 전송이 없어 닫음/.test(l)), `전송이 없으니 닫음 (${closeSec}초 뒤)`, L2.slice(-6).join(" | "));
 ok(store.misPush.id === t1 && store.misPush.status === "done", "닫을 때 지난 전송 기록은 그대로");
 await until(() => !misPages().length, 10000);

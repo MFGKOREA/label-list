@@ -1,6 +1,6 @@
 // GW 전송 시험 (북마크 자동 대기 — 확장 없이 사람이 MIS 탭에서 북마크로 켜 둔 길): 폰 앱(order.html) → 서버(Code.gs) → 북마크 탭의 mis-agent.js·mis.js → 가짜 MIS → 폰 결과까지
 //  A) 탭 하나: 보내기 전에는 아무것도 안 넣음 · 보낸 그대로 업체마다 한 번 저장 · 폰에 '저장 완료'
-//  B) 같은 북마크를 두 탭에서 켬: 한 탭만 넣음 (두 번 저장 안 함)
+//  B) 같은 북마크를 두 탭에서 켬: 두 탭이 같은 순간에 '기다리는 전송'을 봐도 한 탭만 넣음 (두 번 저장 안 함)
 // 사용: node order-src/test/gw/e2e-bookmark.mjs    자료는 지어낸 것, 진짜 시트·MIS 에는 안 닿음 (12/31 전에는 시트 사본이 있어야 돌고 글만 찍었음)
 import fs from "fs";
 import path from "path";
@@ -28,11 +28,15 @@ async function day(tabs) {
   set("master.order", { rows: ITEMS.map(([name, code, vendor]) => ({ name, code, vendor, unit: "PK" })) });
   set("input." + TODAY, Object.fromEntries(ITEMS.filter((x) => x[3]).map(([name, , , o]) => [name, { s: 1, o }])));
   const ctx = await b.newContext({ timezoneId: "Asia/Seoul", viewport: { width: 390, height: 844 } }); await ctx.addInitScript(moved, SHIFT);
-  await ctx.route("https://script.google.com/**", async (r) => { const q = r.request(), json = (v) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(v) }).catch(() => {}); if (q.method() === "GET") return json(await gas.getAsync(Object.fromEntries(new URL(q.url()).searchParams))); return json(gas.post(JSON.parse(q.postData() || "{}"))); });
+  const pcs = [], race = new Set(); /* '기다리는 전송'을 읽은 탭. 탭이 둘이면 둘 다 읽을 때까지 답을 붙잡아 같은 순간에 맡으러 가게 함 */
+  await ctx.route("https://script.google.com/**", async (r) => { const q = r.request(), json = (v) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(v) }).catch(() => {});
+    if (q.method() !== "GET") return json(gas.post(JSON.parse(q.postData() || "{}")));
+    const a = await gas.getAsync(Object.fromEntries(new URL(q.url()).searchParams)), i = pcs.indexOf(q.frame().page());
+    if (i >= 0 && (((a.status || a.data || {}).misPush) || {}).status === "pending") { race.add(i); await until(() => race.size === tabs, 8000, 20); } return json(a); });
   await ctx.route("https://mfgkorea.github.io/label-list/**", (r) => { const f = path.join(REPO, path.basename(new URL(r.request().url()).pathname)); return fs.existsSync(f) ? r.fulfill({ body: fs.readFileSync(f), contentType: f.endsWith(".js") ? "text/javascript" : "application/json" }) : r.fulfill({ status: 404, body: "" }); });
   await ctx.route("https://mis.test/**", (r) => r.fulfill({ path: path.join(HERE, "mock", path.basename(new URL(r.request().url()).pathname)) }));
   await ctx.route("https://app.test/**", (r) => (/order\.html/.test(r.request().url()) ? r.fulfill({ path: REPO + "/order.html", contentType: "text/html" }) : r.fulfill({ status: 404, body: "" })));
-  const at = (k) => (gas.get({ api: "1" }).data || {})[k] || {}, pcs = [];
+  const at = (k) => (gas.get({ api: "1" }).data || {})[k] || {};
   for (let i = 0; i < tabs; i++) { // MIS 주문등록 탭에서 북마크를 누름
     const p = await ctx.newPage(); pcs.push(p); p.on("pageerror", (e) => errs.push(`탭${i + 1} ${e.message}`)); p.on("dialog", (d) => d.accept().catch(() => {}));
     await p.goto("https://mis.test/main.html"); await p.evaluate((m) => { window.__master = m; window.__saved = {}; }, ITEMS.map(([, code, v]) => ({ code, grp: GRP[v] }))); await sleep(400);
@@ -45,8 +49,9 @@ async function day(tabs) {
   const bar = () => ph.evaluate(() => (document.getElementById("misBar") || {}).textContent || "").catch(() => "");
   await ph.waitForFunction(() => { const g = document.getElementById("misGo"); return g && !g.disabled; }, null, { timeout: 60e3 });
   await ph.evaluate(() => document.getElementById("misGo").click()); await ph.waitForFunction(() => { const d = document.getElementById("misDlg"); return d && d.open; }, null, { timeout: 20e3 }); await ph.evaluate(() => document.querySelector("#misDlg .md-ok").click());
+  if (tabs > 1) { await until(() => at("misPush").status === "pending", 15e3, 20); await Promise.all(pcs.map((p) => p.evaluate(() => window.__misKick()))); }
   await until(() => /done|error/.test(at("misPush").status), 90e3); const mp = at("misPush"), seen = await until(async () => (/저장 완료/.test(await bar()) ? bar() : null), 40e3);
-  await sleep(1500); const after = await saved(), out = { alive, before, after, mp: { status: mp.status, saved: mp.saved, total: mp.total, text: mp.text }, bar: (seen || (await bar())).replace(/\s+/g, " ").trim().slice(0, 200), seen: !!seen, errs };
+  await sleep(1500); const after = await saved(), out = { alive, before, after, mp: { status: mp.status, saved: mp.saved, total: mp.total, text: mp.text }, bar: (seen || (await bar())).replace(/\s+/g, " ").trim().slice(0, 200), seen: !!seen, race: race.size, errs };
   await ctx.close(); return out;
 }
 
@@ -55,5 +60,6 @@ async function day(tabs) {
   ok("A 보낸 품목이 보낸 수량 그대로 (안 시킨 품목은 안 넣음)", flat(r.after[0].saved) === flat(WANT), r.after); ok("A 업체마다 한 번만 저장", r.after[0].calls === 2, r.after[0].calls);
   ok("A 시트 결과 = 끝 · 4/4개", r.mp.status === "done" && r.mp.saved === 4 && r.mp.total === 4, r.mp); ok("A 폰에 '저장 완료'", r.seen, r.bar); ok("A 화면 오류 없음", !r.errs.length, r.errs); }
 { const r = await day(2), work = r.after.filter((x) => x.calls);
-  ok("B 두 탭이 켜져 있어도 한 탭만 넣음 (저장은 업체마다 한 번)", work.length === 1 && work[0].calls === 2 && flat(work[0].saved) === flat(WANT), r.after); ok("B 시트 결과 = 끝 · 4/4개, 폰에 '저장 완료'", r.mp.status === "done" && r.mp.saved === 4 && r.seen, [r.mp, r.bar]); ok("B 화면 오류 없음", !r.errs.length, r.errs); }
+  ok("B 두 탭이 같은 순간에 기다리는 전송을 봄 (시험이 정말 겹치게 했는가)", r.race === 2, r.race);
+  ok("B 그래도 한 탭만 넣음 (저장은 업체마다 한 번)", work.length === 1 && work[0].calls === 2 && flat(work[0].saved) === flat(WANT), r.after); ok("B 시트 결과 = 끝 · 4/4개, 폰에 '저장 완료'", r.mp.status === "done" && r.mp.saved === 4 && r.seen, [r.mp, r.bar]); ok("B 화면 오류 없음", !r.errs.length, r.errs); }
 await b.close(); console.log(`${n - bad}/${n} 통과`); process.exit(bad ? 1 : 0);
