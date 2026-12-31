@@ -327,26 +327,30 @@ function reqOf(p) {
 const itemCode = (m, day_) => (m && m.swap && m.swap.code && m.swap.at && day_ >= m.swap.at ? str(m.swap.code) : str(m && m.code));
 const itemAlts = (m, day_) => [...new Set([str(m.code)].concat(arr(m.old).map(str), m.swap && m.swap.code ? [str(m.swap.code)] : []))].filter((c) => c && c !== itemCode(m, day_));
 function pushList(o) {
-  const inp = isObj(o.inp) ? o.inp : {}, at = isObj(inp._at) ? inp._at : {}, rq = o.req || null, D = o.day, one = {}, by = {}, row = {}, cur = {}, who = {}, raw = {}, nocode = [], late = [], lateBy = {}, K = isObj(o.known) && o.known.date === D ? o.known : {}; let n = 0;
+  const inp = isObj(o.inp) ? o.inp : {}, at = isObj(inp._at) ? inp._at : {}, rq = o.req || null, D = o.day, one = {}, by = {}, row = {}, cur = {}, who = {}, raw = {}, nocode = [], late = [], lateBy = {}, led = {}, hand = {}, K0 = isObj(o.known) && o.known.date === D ? o.known : {}; let n = 0;
   arr(o.master).forEach((m) => { if (isObj(m) && m.name) one[m.name] = m; }); /* 같은 이름이면 뒤의 것 (앱과 같음) */
   Object.keys(one).forEach((k) => itemAlts(one[k], D).forEach((c) => { row[c] = one[k]; })); Object.keys(one).forEach((k) => { const c = itemCode(one[k], D); if (c) by[c] = row[c] = one[k]; });
   Object.keys(inp).forEach((k) => {
-    if (k === "_at" || !isObj(inp[k])) return; const t = str(inp[k].o).trim(), q = num(t), c = one[k] ? itemCode(one[k], D) : ""; if (!t || (q.ok && !q.v)) return;
+    if (k === "_at" || !isObj(inp[k])) return; const t = str(inp[k].o).trim(), q = num(t), c = one[k] ? itemCode(one[k], D) : "", a = inp[k]._at;
+    if (c && inp[k].mis && isObj(a) && a.mis != null && a.mis === a.o) led[c] = (led[c] || 0) + n0(t); else if (c && t) hand[c] = 1;
+    if (!t || (q.ok && !q.v)) return;
     if (!c) { nocode.push(`${k} ${t}`); return; }
     n++; who[c] = arr(who[c]).concat(k); cur[c] = (cur[c] || 0) + n0(t); const w = num(raw[c]); raw[c] = !(c in raw) ? t : w.ok && q.ok ? w.v + q.v : q.ok ? raw[c] : t; /* 같은 코드의 품목이 둘이면 더함 (앱과 같음) */
   });
-  const nm = (c) => str(rq && isObj(rq.names) && rq.names[c]) || str(row[c] && row[c].name) || c, item = (c) => (row[c] ? "=" + row[c].name : c);
+  Object.keys(hand).forEach((c) => { delete led[c]; }); const own = (x) => { const r = {}; Object.keys(x || {}).forEach((c) => { if (!(c in led)) r[c] = x[c]; }); return r; };
+  const K = { ...K0, date: D, q: { ...K0.q, ...led }, p: own(K0.p), u: own(K0.u) };
+  const nm = (c) => str(rq && isObj(rq.names) ? rq.names[c] : "") || str(row[c] && row[c].name) || c, item = (c) => (row[c] ? "=" + row[c].name : c);
   const line = (c, q, z) => { const m = row[c]; return { code: c, name: nm(c), q: q, v: str(m && m.vendor), alt: m ? itemAlts(m, D).concat(itemCode(m, D)).filter((x) => x && x !== c) : [], ...(z ? { z: 1 } : {}) }; };
   if (rq) {
     const a = {}, b = {}; Object.keys(rq.items).forEach((c) => { a[item(c)] = (a[item(c)] || 0) + n0(rq.items[c]); }); Object.keys(cur).forEach((c) => { b[item(c)] = (b[item(c)] || 0) + cur[c]; }); /* 품목으로 견줌: 폰과 여기의 코드가 달라도(임시 대체) 같은 품목이면 같은 것 */
-    if (isObj(o.inp)) [...new Set(Object.keys(rq.items).concat(Object.keys(cur)))].forEach((c) => { const i = item(c), x = a[i] || 0, y = b[i] || 0; if (x === y) return; lateBy[c] = 1; const t = `${nm(c)} ${x}→${y}`; if (late.indexOf(t) < 0) late.push(t); });
+    if (isObj(o.inp)) [...new Set(Object.keys(rq.items).concat(Object.keys(cur)))].forEach((c) => { const i = item(c), x = a[i] || 0, y = b[i] || 0; if (x === y) return; lateBy[c] = 1; const t = `${nm(c)} ${x}→${y}`; if (!(c in led) && late.indexOf(t) < 0) late.push(t); });
     Object.keys(raw).forEach((c) => { delete raw[c]; }); Object.keys(rq.items).forEach((c) => { raw[c] = rq.items[c]; });
   }
   const tried = { ...(K.p || {}) }; Object.keys(K.u || {}).forEach((c) => { if (!(c in tried)) tried[c] = 1; });
   const zero = rq ? arr(rq.zero).map(str) : zeroOf({ date: K.date, q: K.q, p: tried }, D, cur, (c) => { const m = row[c]; return !!m && !cur[itemCode(m, D)] && (isObj(inp[m.name]) || at[m.name] != null); });
   const lines = Object.keys(raw).map((c) => line(c, n0(raw[c]))).concat(zero.filter((c) => c && !(c in raw)).map((c) => line(c, 0, 1))), has = {}; lines.forEach((l) => { has[l.code] = 1; l.alt.forEach((c) => { has[c] = 1; }); });
   const look = [...new Set(Object.keys(K.q || {}).filter((c) => K.q[c] > 0 && row[c] && !has[c]).map((c) => str(row[c].vendor)).filter(Boolean))];
-  return { raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
+  return { K: K, led: led, raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
 }
 function pushKnown(sheet, local, day_) {
   const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null;
@@ -358,7 +362,7 @@ function misSum(rows) {
   const o = {}; arr(rows).forEach((r, i) => { const c = misCode(r), q = misQ(r && r.QT_ORDER); if (!c) return; const x = o[c] || (o[c] = { i: i, q: 0, all: [], r: r }); if (q > 0 && !x.q) { x.i = i; x.r = r; } x.q += q; x.all.push([i, q]); }); return o;
 }
 function pushGroup(o) {
-  const S = o.S, K = o.K || {}, kq = K.q || {}, kp = K.p || {}, ku = K.u || {}, wait = o.wait || {}, seen = o.seen || {}, sum = misSum(o.rows), hit = {}, free = (c) => !!sum[c] && !hit[c] && !seen[c];
+  const S = o.S, K = S.K || {}, kq = K.q || {}, kp = K.p || {}, ku = K.u || {}, wait = o.wait || {}, seen = o.seen || {}, sum = misSum(o.rows), hit = {}, free = (c) => !!sum[c] && !hit[c] && !seen[c];
   const out = { sum: sum, here: [], put: [], todo: [], follow: [], clash: [], keep: [], left: [], twin: [], mine: [], mark: [] };
   Object.keys(wait).forEach((k) => {
     const l = wait[k], c = free(k) ? k : l.alt.filter((x) => free(x) && !wait[x])[0]; if (!c) return;
@@ -371,8 +375,9 @@ function pushGroup(o) {
     if (!e && S.lines.some((l) => l.code !== c && l.alt.indexOf(c) >= 0)) { if (x.q > 0) out.twin.push({ ...d, t: `다른 품목코드로도 ${x.q}개` }); return; }
     if (!e && !m) { if (x.q > 0) out.keep.push(d); return; }
     if (e || x.q > 0) out.mark.push(c);
-    const v = cell({ app: 1, q: e && !e.z ? e.q : null, z: e && e.z ? 1 : 0, m: x.q, k: kq[c], p: kp[c], u: ku[c] }), line_ = e ? e.code : "";
-    if (v.act === "follow" && (S.lateBy[c] || S.lateBy[line_])) { out.clash.push({ ...d, q: e ? e.q : null, line: line_ }); return; }
+    const v = cell({ app: 1, q: e && !e.z ? e.q : null, z: e && e.z ? 1 : 0, m: x.q, k: kq[c], p: kp[c], u: ku[c] }), line_ = e ? e.code : "", late = S.lateBy[c] || S.lateBy[line_], led = c in S.led || line_ in S.led;
+    if (late && led && v.act !== "same") v.act = "follow"; /* 목록을 만든 뒤에 앱 칸이 MIS를 따라감 → 목록의 옛 수량은 안 넣음 */
+    if (v.act === "follow" && late && !led) { out.clash.push({ ...d, q: e ? e.q : null, line: line_ }); return; }
     out.mine.push(c);
     if (v.act === "set") out.todo.push({ ...d, q: v.q, i: x.i, set: x.all.filter((a) => a[0] === x.i || a[1]).map((a) => [a[0], a[0] === x.i ? v.q : 0]), z: v.q ? 0 : 1, line: line_ });
     else if (v.act === "follow") out.follow.push({ ...d, q: e ? e.q : null, line: line_ });
@@ -387,7 +392,7 @@ function pushWhy(texts) {
 function adoptPatch(adopt, inp) {
   const out = {}; Object.keys(adopt || {}).forEach((k) => {
     const c = isObj(inp) && isObj(inp[k]) ? inp[k] : null, s = c && isObj(c._at) ? n0(c._at.o) : 0, gone = !c && isObj(inp) && isObj(inp._at) ? n0(inp._at[k]) : 0, q = n0(adopt[k]);
-    out[k] = { o: q > 0 ? str(q) : "", mis: 1, ...(s ? { _at: { o: s + 1, mis: s + 1 } } : {}) }; if (gone) { out._at = out._at || {}; out._at[k] = gone + 1; }
+    out[k] = { o: q > 0 ? str(q) : "", mis: 1, _at: { o: s + 1, mis: s + 1 } }; if (gone) { out._at = out._at || {}; out._at[k] = gone + 1; }
   }); return out;
 }
 function pushStore(vals, code_, name_) {
@@ -488,13 +493,15 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   const stopped = (code, text) => ({ status: "error", doneAt: Date.now(), code, text, sv: GWV, saved: null, total: null, adopt: null, tm: null, res: null, chk: null, unsure: null, ext: null, fin: null });
   const CANCEL0 = "⏹ 전송 취소함 · 폰에서 멈춤\nMIS에 아무것도 안 넣었어요";
   const CANCEL1 = "⏹ 전송 취소함 · 폰에서 멈춤 (이미 다 넣은 뒤라 아래 결과 그대로)\n\n";
+  // 아무도 넣기 시작하지 않은 채 취소된 전송인가 → 결과를 적어 폰이 '취소하는 중'에 머물지 않게 함. 옛 폰은 지난 전송의 by·doneAt 을 남긴 채 보내므로, 맡은 때(startAt)가 지난 결과(doneAt)보다 뒤일 때만 '다른 탭이 맡음'으로 봄
+  const idleCancel = (p) => p.status === "cancel" && (LS.get("gwFilled") || {}).id !== p.id && !(p.by && (p.startAt || 0) > (p.doneAt || 0));
 
   // 맡기. 새 서버: 한 요청(claim)으로 — 기다리는 전송이면 서버가 잠금 안에서 running·내 이름으로 바꾸고 won을 줌 (p가 없으면 오늘 기다리는 전송)
   //  옛 서버("알 수 없는 요청"): 예전처럼 맡았다고 적고 1.2초 뒤 다시 읽어 내 이름이 남아 있을 때만. 통째로 적으므로 보낸 목록까지 든 전체를 받아서 적음
   const claim = async (p, preQ) => {
     const t0 = Date.now();
     if (srvNew !== false) {
-      const j = await post({ action: "claim", key: "misPush", ...(p && p.id != null ? { id: p.id } : {}), date: today(), by: ME, startAt: t0 }, 20e3), a = GWC.sheetAns(j);
+      const j = await post({ action: "claim", key: "misPush", ...(p && p.id != null ? { id: p.id } : {}), date: today(), by: ME, startAt: t0, sv: GWV }, 20e3), a = GWC.sheetAns(j);
       if (!a && "won" in j) { srvIs(true); return { won: !!j.won, mp: (j.data || {}).misPush || {}, full: 1 }; }
       if (a && a !== "old") need(j); /* 시트가 잠깐 답을 못 했거나 등록 안 된 PC → 옛 서버로 보고 통째로 쓰지 않음 */
       srvIs(false);
@@ -527,7 +534,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   // ---------- 전송 하나 ----------
   // job = 지금 하는 전송 { st: ask 맡는 중 · hold 맡음(아직 안 넣음) · fill 넣는 중 · put 결과 적는 중, … } → 창이 닫힐 때(bye) 봄
   // 맡기 응답이 끊겼거나(서버엔 내 이름으로 running) 결과 쓰기가 계속 실패했을 때: 다음 확인에서 이어 함 — filled = 넣기를 시작한 전송(두 번 넣지 않게), held = 못 적은 결과
-  let job = null, filled = null, held = null;
+  let job = null, filled = null, held = null, gone = false; /* gone = 이 화면이 닫힌다고 이미 적음. 그 뒤에 화면이 되살아나도(뒤로 가기) 하던 전송은 더 넣지 않음 */
   // 결과를 적은 뒤: 지난 대조값(misKnown)을 이 PC에도 맞춤. MIS를 따라온 앱 칸을 시트가 못 썼으면 그 품목은 '맞춰진 값'에서 뺌 (안 빼면 다음 전송이 사람이 MIS에서 고친 값을 앱 값으로 덮음)
   //  새 요청이 먼저 들어와 결과가 안 적혔으면: 넣은 것은 사실이므로 대조값만 남김 (그 새 전송이 벌써 끝났으면 그쪽이 더 새것)
   const after = (j, h) => {
@@ -549,7 +556,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   //   ④ 단계 글은 캐시에만(시트 쓰기 줄을 안 탐) ⑤ 결과·MIS를 따라온 발주칸·지난 대조값을 한 요청으로(조건: 아직 내 전송일 때만 → 마지막 다시 읽기 2초가 없어짐)
   const runJob = async (p0, mine) => {
     const t0 = Date.now(), day = today(), dayKey = "input." + day, r1 = (ms) => Math.round(ms / 100) / 10;
-    window.__misDb = null;
+    window.__misDb = null; gone = false;
     const preQ = load(), filling = fillNow().catch(() => {}); // 고친 mis.js를 매번 새로 받아서 씀 (북마크 다시 안 눌러도 됨)
     if (QUIET) filling.then(() => { try { if (typeof window.__misPreopen === "function") window.__misPreopen(); } catch (e) {} }); /* 확장이 연 전용 창에서만 미리 엶 — 사람이 쓰는 MIS 탭(북마크)은 맡은 뒤에만 건드림 */
     job = { st: "ask", id: p0 ? p0.id : taken ? taken.id : null }; /* 맡기가 실패하면 그대로 둠: 답만 끊겼고 서버엔 맡은 것으로 적혔을 수 있음 → 창이 닫히면 놓아 줌 */
@@ -557,8 +564,8 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     const p = c.mp || {}, NEW = !!srvNew, own = { id: p.id, by: ME }; /* 이 전송은 끝까지 한 길로 (중간에 서버가 바뀌어도) */
     if (!c.won) {
       job = null;
-      // 폰이 PC가 맡기 전에 취소해 둔 전송(cancel): 결과를 적어 폰이 '취소하는 중'에 머물지 않게 (새 서버만 · 조건: 아직 그 취소 상태일 때). by가 있으면 다른 탭이 넣는 중 → 그 탭이 결과를 적음
-      if (NEW && p.id != null && p.date === day && p.status === "cancel" && !p.doneAt && !p.by) { await post({ action: "merge", key: "misPush", patch: stopped("cancel", CANCEL0), if: { id: p.id, status: "cancel" } }).catch(() => {}); state = "전송 취소됨"; badge(); }
+      // 폰이 PC가 맡기 전에 취소해 둔 전송(cancel): 결과를 적음 (새 서버만 · 조건: 아직 그 취소 상태일 때). 다른 탭이 맡은 것이면 그 탭이 적음
+      if (NEW && p.id != null && p.date === day && idleCancel(p)) { await post({ action: "merge", key: "misPush", patch: stopped("cancel", CANCEL0), if: { id: p.id, status: "cancel" } }).catch(() => {}); state = "전송 취소됨"; badge(); }
       return;
     }
     if (filled === p.id) { job = null; await sendHeld(); return; } /* 이 탭이 이미 넣은 전송 → 다시 넣지 않고 못 적은 결과만 */
@@ -566,8 +573,8 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     if (p.status === "error") { state = "전송 취소됨"; badge(); job = null; return; } /* (옛 서버) 폰이 맡기 전에 취소 — 글은 폰이 적음 */
     if (p.status === "cancel") { await post({ action: "merge", key: "misPush", patch: stopped("cancel", CANCEL0), if: own }); state = "전송 취소됨"; badge(); job = null; return; } /* 맡는 사이 취소가 옴 */
     const f0 = LS.get("gwFilled") || {}, k0 = LS.get("gwKnown");
-    if (f0.id === p.id && f0.by === ME) { /* 넣기를 시작했는데 화면이 새로 떠서 이 스크립트가 다시 켜짐 → 어디까지 넣었는지 모르므로 다시 넣지 않고 알림 (확장이 미리 맡은 이름은 화면이 새로 떠도 같음) */
-      filled = p.id; await post({ action: "merge", key: "misPush", patch: { ...stopped("closed", "⚠ 확인 필요\n넣는 중에 MIS 화면이 새로 떠서 멈춤 · 어디까지 들어갔는지 몰라요\n다시 보내면 MIS 값을 읽고 모자란 것만 넣어요"), unsure: 1 }, if: own, ...(k0 && k0.date === day ? { also: [{ action: "set", key: "misKnown", value: k0, after: 1 }] } : {}) }, 25e3, 1);
+    if (p.id != null && f0.id === p.id) { /* 넣기를 시작했는데 화면이 새로 떠서 이 스크립트가 다시 켜짐 → 어디까지 넣었는지 모르므로 다시 넣지 않고 알림 (사람이 다시 보내면 번호가 새것) */
+      filled = p.id; await post({ action: "merge", key: "misPush", patch: { ...stopped("closed", "⚠ 확인 필요\n넣는 중에 MIS 창이 닫힘 (화면이 새로 뜸) · 어디까지 들어갔는지 몰라요\n다시 보내면 MIS 값을 읽고 모자란 것만 넣어요"), unsure: 1 }, if: own, ...(k0 && k0.date === day ? { also: [{ action: "set", key: "misKnown", value: k0, after: 1 }] } : {}) }, 25e3, 1);
       state = `${hm(Date.now())} 확인 필요`; job = null; return;
     }
     const tm = { pick: r1(t0 - (p.at || t0)), v: 7, srv: NEW ? 1 : 0, ...(mine ? { again: 1 } : {}), ...(c.pre ? { pre: 1 } : {}) }, sec = () => r1(Date.now() - (p.at || t0));
@@ -578,8 +585,8 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     let cancelled = false, replaced = false, watching = true;
     if (NEW) {
       (async () => { while (watching) { const at = Date.now(); try { const q = ((await stat(8)).status || {}).misPush || {}; if (off(q)) J.cancel = cancelled = true; if (q.id != null && q.id !== p.id && q.status === "pending") replaced = true; } catch (e) { await sleep(1500); } if (Date.now() - at < 400) await sleep(400); } })();
-      window.__misCancelNow = () => cancelled || replaced;
-      window.__misCancel = async () => cancelled || replaced;
+      window.__misCancelNow = () => cancelled || replaced || gone;
+      window.__misCancel = async () => window.__misCancelNow();
     } else window.__misCancel = async () => off((await get()).misPush || {});
     state = "MIS 입력 중"; badge();
     // 11/17 KM "로딩바 위에 어떤 상황인지": 단계 글(화면 띄움 → 넣는 중 → 저장 → 확인). 같은 글은 안 쓰고, 쓰는 중이면 마지막 것만. 새 서버는 캐시에만(action prog), 옛 서버는 misPush.prog에
@@ -596,27 +603,29 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     prog("MIS 주문등록 화면 띄움 · 입력 준비");
     // 보낸 목록(req)까지 든 전송 전체: 맡기 답에는 다 들어 있고, 상태 답에서 온 것(이어 하기)은 번호·상태뿐이라 다시 읽은 것을 씀. 요청보다 먼저 읽은 자료면 한 번 더 받음
     await filling; let pre = await preQ; const fit = () => (pushIn(pre) || {}).id === p.id; if (!fit() && (pre || !c.full)) pre = await load();
-    const d = pushIn(pre), full = c.full ? p : fit() ? d : null, CHECK = !!full && full.mode === "check"; window.__misDb = fit() ? pre : null; // 아니면 mis.js가 새로 받음
+    const d = pushIn(pre), full = c.full ? p : fit() ? d : null, R = GWC.reqOf(full), CHECK = R.mode === "check"; /* 옛 폰이 남긴 지난 '대조만' 표시에 속지 않게 mis.js 와 같은 규칙으로 봄 */ window.__misDb = fit() ? pre : null; // 아니면 mis.js가 새로 받음
     if (d && d.id !== p.id && (+d.at || 0) > (+p.at || 0)) { watching = false; window.__misCancel = window.__misCancelNow = null; job = null; kicked = true; state = "대기 중"; return; } /* 넣기 전에 새 전송으로 바뀜 → 그 전송을 바로 함 */
     tm.data = sec(); let r;
-    window.__misReq = full ? { p: full, cfg } : null; J.st = "fill"; J.check = CHECK; J.n = (full || p).n; J.names = (full && full.req && full.req.names) || {};
-    filled = p.id; LS.set("gwFilled", { ...own, at: Date.now() }); window.__misProg = prog;
+    window.__misReq = full ? { p: full, cfg } : null; J.st = "fill"; J.check = CHECK; J.n = (full || p).n; J.names = (R.req && R.req.names) || {};
+    filled = p.id; if (!CHECK) LS.set("gwFilled", { ...own, at: Date.now() }); window.__misProg = prog;
+    window.__misAdopt = (patch) => post({ action: "merge", key: dayKey, patch }, 15e3, 1).then((j) => (j.ok && j.data) ? j.data[dayKey] : null, () => null); /* MIS를 따라갈 칸을 적고, 적힌 뒤의 앱 칸을 돌려줌 */
     try {
       r = !full ? { ok: false, code: "sheet", text: "발주앱 데이터를 못 불러왔어요. 인터넷 연결을 확인해 주세요." }
         : typeof window.__misFill !== "function" ? { ok: false, code: "script", text: "자동입력 스크립트를 못 불러왔어요 (PC 인터넷 확인) → MIS에 직접 넣어 주세요" }
-        : full.mode && !window.__misFill.v ? { ok: false, code: "script", text: "견주기만 하는 새 프로그램을 아직 못 받았어요 · MIS에 아무것도 안 넣었어요 → 잠시 뒤 다시 눌러 주세요" } /* 옛 mis.js 는 '대조만'을 몰라 넣어 버림 */
+        : R.mode && !window.__misFill.v ? { ok: false, code: "script", text: "견주기만 하는 새 프로그램을 아직 못 받았어요 · MIS에 아무것도 안 넣었어요 → 잠시 뒤 다시 눌러 주세요" } /* 옛 mis.js 는 '대조만'을 몰라 넣어 버림 */
         : await window.__misFill(true);
     } catch (e) { r = { ok: false, text: "중간에 멈춤: " + (e && e.message ? e.message : e) }; }
     if (!r) r = { ok: false, text: "실행 안 됨" };
+    if (gone && r.cancelled) r = { ...r, cancelled: false, code: "closed", text: String(r.text).replace(/^.*/, "⚠ 확인 필요\nMIS 화면이 닫히려다 되살아나 거기서 멈췄어요 → 다시 보내면 모자란 것만 넣어요") }; /* 폰이 취소한 것이 아님 */
     tm.fill = sec(); if (r.tm) tm.mis = r.tm; tm.scr = scr; /* mis.js 안쪽: 주문그룹 열기·저장에 걸린 시간 · scr = mis.js 를 어디서 받았나 */
-    watching = false; window.__misProg = null; window.__misReq = null; window.__misCancel = null; window.__misCancelNow = null; progNext = null; // 12/5: 남은 단계 글은 버림 (결과가 바로 뒤에 감)
+    watching = false; window.__misProg = window.__misAdopt = window.__misReq = null; window.__misCancel = null; window.__misCancelNow = null; progNext = null; // 12/5: 남은 단계 글은 버림 (결과가 바로 뒤에 감)
     if (/이미 입력 중/.test(r.text || "")) { // 다른 입력이 끝나면 다음 확인 때 다시
       filled = null; LS.set("gwFilled", null); J.st = "hold";
       await post({ action: "merge", key: "misPush", patch: { status: "pending", by: null, startAt: null }, if: own }).catch(() => {}); /* 옛 서버는 조건(if)을 모르고 그냥 합침 */
       job = null; state = "대기 중"; return;
     }
     // 11/28 KM "앱이 MIS를 따라가야지": 이번에 맞춰진 MIS 값(misKnown) · MIS에서 직접 넣은 값을 앱 오늘 발주칸에(adopt, 바뀐 칸만)
-    const adoptN = r.adopt ? Object.keys(r.adopt).length : 0, cells = r.cells || GWC.adoptPatch(r.adopt, pre && pre.j.data[dayKey]), some = (o) => !!o && Object.keys(o).length > 0;
+    const adoptN = r.adopt ? Object.keys(r.adopt).length : 0, cells = r.cells || GWC.adoptPatch(r.adopt, pre && pre.j.data[dayKey]), some = (o) => !!o && Object.keys(o).length > 0; /* cells = 아직 시트에 못 적은 칸 */
     let kn = CHECK ? null : r.kn || null, kn0 = (kn && r.kn0) || kn; if (kn && !some(kn.q) && !some(kn.p) && !some(kn.u)) kn = kn0 = null;
     if (!r.kn && !CHECK && (some(r.known) || some(r.unsure))) { kn = kn0 = GWC.knownNext(pre && pre.j.data.misKnown, day, r.known, {}, Date.now()); if (some(r.unsure)) kn.u = { ...kn.u, ...r.unsure }; } /* 옛 mis.js 의 결과 */
     const val = (v) => (v === undefined ? null : v);
@@ -626,9 +635,9 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     const late = () => { r = { ...r, ok: false, cancelled: true, code: "cancel", text: CANCEL1 + (r.text || "") }; }; /* 다 넣고 결과를 적기 직전에 취소가 옴 */
     if (NEW) {
       // 한 요청으로: 조건(아직 내 전송) → MIS를 따라온 발주칸 → 결과 → 지난 대조값. 그새 새 요청이 들어왔으면 서버가 모두 안 씀(skipped) — 덮어써서 새 요청이 사라지지 않게 (11/16 #16)
-      if (!r.cancelled && cancelled) late();
+      if (!r.cancelled && cancelled && !gone) late();
       tm.done = sec();
-      const also = [...(adoptN ? [{ action: "merge", key: dayKey, patch: cells }] : []), ...(kn ? [{ action: "set", key: "misKnown", value: kn, after: 1 }] : [])];
+      const also = [...(some(cells) ? [{ action: "merge", key: dayKey, patch: cells }] : []), ...(kn ? [{ action: "set", key: "misKnown", value: kn, after: 1 }] : [])];
       const h = { id: p.id, kn, kn0, state: doneState(), body: { action: "merge", key: "misPush", patch: result(), if: own, also } };
       J.st = "put"; J.body = h.body; let j = null;
       const small = JSON.stringify(h.body).length < 19e3; /* 창이 닫혀도 혼자 끝까지 갈 크기(keepalive) → 닫힐 때 또 보내지 않음 */
@@ -641,7 +650,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
       if (q2.id !== p.id || q2.by !== ME) { state = "새 요청이 들어와 이 결과는 넘김"; badge(); return; }
       if (!r.cancelled && off(q2)) late();
       // 12/5: MIS 값을 앱에 옮기는 것(adopt)은 결과보다 먼저 (폰이 결과를 보고 다시 읽을 때 들어 있게) · 지난 대조값(misKnown)은 결과 바로 뒤에
-      if (adoptN && !(await post({ action: "merge", key: dayKey, patch: cells }).then((j) => j.ok, () => false))) kn = kn0;
+      if (some(cells) && !(await post({ action: "merge", key: dayKey, patch: cells }).then((j) => j.ok, () => false))) kn = kn0;
       tm.done = sec();
       await post({ action: "merge", key: "misPush", patch: result() }); if (kn) { LS.set("gwKnown", kn); await post({ action: "set", key: "misKnown", value: kn }).catch(() => {}); }
       await progQ.catch(() => {}); state = doneState();
@@ -652,8 +661,8 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   //  넣는 중 → 어디까지 확인했는지 적고, 지난 대조값(누르기만 한 것까지)도 남김 → 다시 보내면 모자란 것만 넣음 · 결과를 적던 중 → 그 결과를 한 번 더
   //  맡기만 하고 아직 안 넣음 → 새 확장이 연 창이면 놓아 주고(확장이 한 번 다시 엶), 아니면 '아무것도 안 넣음'으로 끝냄(1.19.2는 같은 전송을 다시 안 엶)
   const bye = () => {
-    const J = job, out = (b) => { post(b, 25e3, 1).catch(() => {}); }; if (!(srvNew || (srvNew === null && LS.get("gwSrv") === 1))) return; /* 조건(if)을 모르는 옛 서버에는 새 요청을 덮을 수 있어 안 보냄 */
-    if (held) out(held.body); if (!J) return;
+    const J = job, out = (b) => { post(b, 25e3, 1).catch(() => {}); }; if (srvNew === false || (srvNew === null && LS.get("gwSrv") === 0)) return; /* 조건(if)을 모르는 옛 서버에는 새 요청을 덮을 수 있어 안 보냄 */
+    if (held) out(held.body); if (!J) return; gone = true;
     if (J.st === "put") { if (!J.air) out(J.body); return; }
     const own = { ...(J.id != null ? { id: J.id } : {}), by: ME }, SHUT = "MIS 창이 닫힘 · MIS에 아무것도 안 넣었어요", stop = (code, text, more) => out({ action: "merge", key: "misPush", patch: { ...stopped(code, text), ...more }, if: own });
     if (J.cancel && !J.any) return stop("cancel", CANCEL0);
@@ -707,7 +716,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     if (now && p.status === "pending") await runJob(p);
     else if (held && p && p.id === held.id) await sendHeld(); /* 결과를 못 적었던 전송 → 다시 적음 */
     else if (now && p.by === ME && /^(running|cancel)$/.test(p.status) && filled !== p.id) await runJob(p, true); /* 내가 맡은 것으로 남아 있는데 이 탭은 쉬는 중: 맡기 응답이 끊겨 시작도 못 한 전송 → 지금 넣음 (넣기를 시작했던 전송은 다시 넣지 않음) */
-    else { job = held = null; if (srvNew && now && p.status === "cancel" && !p.by && !p.doneAt) await post({ action: "merge", key: "misPush", patch: stopped("cancel", CANCEL0), if: { id: p.id, status: "cancel" } }); }
+    else { job = held = null; if (srvNew && now && idleCancel(p)) await post({ action: "merge", key: "misPush", patch: stopped("cancel", CANCEL0), if: { id: p.id, status: "cancel" } }); }
     // MIS 로그인 유지: 10분마다 지금 화면 주소를 다시 요청 (화면은 안 바뀜)
     if (W && Date.now() - aliveAt > 600000) { aliveAt = Date.now(); fetch(W.location.href, { credentials: "include" }).catch(() => {}); }
   });

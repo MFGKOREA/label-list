@@ -24,29 +24,34 @@ const itemCode = (m, day_) => (m && m.swap && m.swap.code && m.swap.at && day_ >
 const itemAlts = (m, day_) => [...new Set([str(m.code)].concat(arr(m.old).map(str), m.swap && m.swap.code ? [str(m.swap.code)] : []))].filter((c) => c && c !== itemCode(m, day_));
 
 // 넣을 목록. o = { req(없으면 옛 폰·북마크), inp: 시트의 오늘 칸, master: 품목표 줄, day, known: 지난 대조값 }
-//  → { raw: 넣기 전에 확인할 줄(적힌 그대로), lines: 넣을 줄 [{ code, name, q, v 업체, alt, z }], nocode, late, lateBy, by: 오늘 코드 → 품목, row: 어느 코드든 → 품목, who: 코드 → 앱 칸 이름들, look: 더 열어 볼 업체, n: 옛 폰이 세는 품목 수 }
+//  → { K: 지난 대조값(아래 led 까지), led, raw: 넣기 전에 확인할 줄(적힌 그대로), lines: 넣을 줄 [{ code, name, q, v 업체, alt, z }], nocode, late, lateBy, by: 오늘 코드 → 품목, row: 어느 코드든 → 품목, who: 코드 → 앱 칸 이름들, look: 더 열어 볼 업체, n: 옛 폰이 세는 품목 수 }
 //  지우기(z)는 폰이 보낸 zero 만. 옛 폰은 앱에 '지운 흔적'이 있을 때만 — 칸이 비었거나, 칸째 지운 도장(_at)이 남은 것. 흔적도 없이 사라진 칸은 MIS를 그대로 두고 알림 (UP-29)
+//  led { 코드: 수량 } = MIS를 따라간 뒤 사람이 앱에서 안 건드린 칸(수량과 따라간 표시 mis 의 도장이 같음) → 그 값이 앱과 MIS가 마지막으로 맞았던 값. 따라간 뒤 창이 죽어 대조값을 못 남겼어도 알고, 따라가기 전에 만든 목록(req)의 옛 수량으로 사람이 MIS에서 고친 값을 덮지 않음
 function pushList(o) {
-  const inp = isObj(o.inp) ? o.inp : {}, at = isObj(inp._at) ? inp._at : {}, rq = o.req || null, D = o.day, one = {}, by = {}, row = {}, cur = {}, who = {}, raw = {}, nocode = [], late = [], lateBy = {}, K = isObj(o.known) && o.known.date === D ? o.known : {}; let n = 0;
+  const inp = isObj(o.inp) ? o.inp : {}, at = isObj(inp._at) ? inp._at : {}, rq = o.req || null, D = o.day, one = {}, by = {}, row = {}, cur = {}, who = {}, raw = {}, nocode = [], late = [], lateBy = {}, led = {}, hand = {}, K0 = isObj(o.known) && o.known.date === D ? o.known : {}; let n = 0;
   arr(o.master).forEach((m) => { if (isObj(m) && m.name) one[m.name] = m; }); /* 같은 이름이면 뒤의 것 (앱과 같음) */
   Object.keys(one).forEach((k) => itemAlts(one[k], D).forEach((c) => { row[c] = one[k]; })); Object.keys(one).forEach((k) => { const c = itemCode(one[k], D); if (c) by[c] = row[c] = one[k]; });
   Object.keys(inp).forEach((k) => {
-    if (k === "_at" || !isObj(inp[k])) return; const t = str(inp[k].o).trim(), q = num(t), c = one[k] ? itemCode(one[k], D) : ""; if (!t || (q.ok && !q.v)) return;
+    if (k === "_at" || !isObj(inp[k])) return; const t = str(inp[k].o).trim(), q = num(t), c = one[k] ? itemCode(one[k], D) : "", a = inp[k]._at;
+    if (c && inp[k].mis && isObj(a) && a.mis != null && a.mis === a.o) led[c] = (led[c] || 0) + n0(t); else if (c && t) hand[c] = 1;
+    if (!t || (q.ok && !q.v)) return;
     if (!c) { nocode.push(`${k} ${t}`); return; }
     n++; who[c] = arr(who[c]).concat(k); cur[c] = (cur[c] || 0) + n0(t); const w = num(raw[c]); raw[c] = !(c in raw) ? t : w.ok && q.ok ? w.v + q.v : q.ok ? raw[c] : t; /* 같은 코드의 품목이 둘이면 더함 (앱과 같음) */
   });
-  const nm = (c) => str(rq && isObj(rq.names) && rq.names[c]) || str(row[c] && row[c].name) || c, item = (c) => (row[c] ? "=" + row[c].name : c);
+  Object.keys(hand).forEach((c) => { delete led[c]; }); const own = (x) => { const r = {}; Object.keys(x || {}).forEach((c) => { if (!(c in led)) r[c] = x[c]; }); return r; };
+  const K = { ...K0, date: D, q: { ...K0.q, ...led }, p: own(K0.p), u: own(K0.u) };
+  const nm = (c) => str(rq && isObj(rq.names) ? rq.names[c] : "") || str(row[c] && row[c].name) || c, item = (c) => (row[c] ? "=" + row[c].name : c);
   const line = (c, q, z) => { const m = row[c]; return { code: c, name: nm(c), q: q, v: str(m && m.vendor), alt: m ? itemAlts(m, D).concat(itemCode(m, D)).filter((x) => x && x !== c) : [], ...(z ? { z: 1 } : {}) }; };
   if (rq) {
     const a = {}, b = {}; Object.keys(rq.items).forEach((c) => { a[item(c)] = (a[item(c)] || 0) + n0(rq.items[c]); }); Object.keys(cur).forEach((c) => { b[item(c)] = (b[item(c)] || 0) + cur[c]; }); /* 품목으로 견줌: 폰과 여기의 코드가 달라도(임시 대체) 같은 품목이면 같은 것 */
-    if (isObj(o.inp)) [...new Set(Object.keys(rq.items).concat(Object.keys(cur)))].forEach((c) => { const i = item(c), x = a[i] || 0, y = b[i] || 0; if (x === y) return; lateBy[c] = 1; const t = `${nm(c)} ${x}→${y}`; if (late.indexOf(t) < 0) late.push(t); });
+    if (isObj(o.inp)) [...new Set(Object.keys(rq.items).concat(Object.keys(cur)))].forEach((c) => { const i = item(c), x = a[i] || 0, y = b[i] || 0; if (x === y) return; lateBy[c] = 1; const t = `${nm(c)} ${x}→${y}`; if (!(c in led) && late.indexOf(t) < 0) late.push(t); });
     Object.keys(raw).forEach((c) => { delete raw[c]; }); Object.keys(rq.items).forEach((c) => { raw[c] = rq.items[c]; });
   }
   const tried = { ...(K.p || {}) }; Object.keys(K.u || {}).forEach((c) => { if (!(c in tried)) tried[c] = 1; });
   const zero = rq ? arr(rq.zero).map(str) : zeroOf({ date: K.date, q: K.q, p: tried }, D, cur, (c) => { const m = row[c]; return !!m && !cur[itemCode(m, D)] && (isObj(inp[m.name]) || at[m.name] != null); });
   const lines = Object.keys(raw).map((c) => line(c, n0(raw[c]))).concat(zero.filter((c) => c && !(c in raw)).map((c) => line(c, 0, 1))), has = {}; lines.forEach((l) => { has[l.code] = 1; l.alt.forEach((c) => { has[c] = 1; }); });
   const look = [...new Set(Object.keys(K.q || {}).filter((c) => K.q[c] > 0 && row[c] && !has[c]).map((c) => str(row[c].vendor)).filter(Boolean))];
-  return { raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
+  return { K: K, led: led, raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
 }
 
 // 지난 대조값: 시트 것과 이 PC에 남긴 것 중 나중 것 (결과를 시트에 못 적고 끝난 전송을 잊지 않게 · N2). 오늘 것이 아니면 버림
@@ -62,11 +67,11 @@ function misSum(rows) {
   const o = {}; arr(rows).forEach((r, i) => { const c = misCode(r), q = misQ(r && r.QT_ORDER); if (!c) return; const x = o[c] || (o[c] = { i: i, q: 0, all: [], r: r }); if (q > 0 && !x.q) { x.i = i; x.r = r; } x.q += q; x.all.push([i, q]); }); return o;
 }
 
-// 주문그룹 하나에서 할 일. o = { rows: MIS 줄, g: 그룹 이름, S: pushList 결과, K: 지난 대조값, wait: { 코드: 아직 못 찾은 줄 }, seen: { 코드: 이미 다룬 그룹 }, later: 줄 → 그 업체의 그룹을 곧 열면 참 }
+// 주문그룹 하나에서 할 일. o = { rows: MIS 줄, g: 그룹 이름, S: pushList 결과, wait: { 코드: 아직 못 찾은 줄 }, seen: { 코드: 이미 다룬 그룹 }, later: 줄 → 그 업체의 그룹을 곧 열면 참 }
 //  → { sum, here: 여기서 찾은 줄(at = 실제로 넣을 코드), put: 제 업체 그룹에서 넣으려고 미룬 줄, todo: 넣을 칸 [{ code, name, q, m, set: [[줄 번호, 넣을 수]], z }], follow, clash: 앱도 MIS도 그새 바뀐 칸, keep, left, twin: 두 번째로 보이는 같은 품목, mine: 앱과 견준 코드, mark: 다른 그룹에서 또 보여도 안 건드릴 코드 }
 //  칸마다 정하는 것은 GWC.cell 하나. 코드 하나는 한 번만 다룸: 같은 코드가 두 그룹에 있거나 같은 품목의 옛 코드에 수량이 남아 있으면 안 건드리고 알림 (예전엔 두 곳에 다 넣어 두 번 주문됨)
 function pushGroup(o) {
-  const S = o.S, K = o.K || {}, kq = K.q || {}, kp = K.p || {}, ku = K.u || {}, wait = o.wait || {}, seen = o.seen || {}, sum = misSum(o.rows), hit = {}, free = (c) => !!sum[c] && !hit[c] && !seen[c];
+  const S = o.S, K = S.K || {}, kq = K.q || {}, kp = K.p || {}, ku = K.u || {}, wait = o.wait || {}, seen = o.seen || {}, sum = misSum(o.rows), hit = {}, free = (c) => !!sum[c] && !hit[c] && !seen[c];
   const out = { sum: sum, here: [], put: [], todo: [], follow: [], clash: [], keep: [], left: [], twin: [], mine: [], mark: [] };
   Object.keys(wait).forEach((k) => {
     const l = wait[k], c = free(k) ? k : l.alt.filter((x) => free(x) && !wait[x])[0]; if (!c) return;
@@ -79,8 +84,9 @@ function pushGroup(o) {
     if (!e && S.lines.some((l) => l.code !== c && l.alt.indexOf(c) >= 0)) { if (x.q > 0) out.twin.push({ ...d, t: `다른 품목코드로도 ${x.q}개` }); return; }
     if (!e && !m) { if (x.q > 0) out.keep.push(d); return; }
     if (e || x.q > 0) out.mark.push(c);
-    const v = cell({ app: 1, q: e && !e.z ? e.q : null, z: e && e.z ? 1 : 0, m: x.q, k: kq[c], p: kp[c], u: ku[c] }), line_ = e ? e.code : "";
-    if (v.act === "follow" && (S.lateBy[c] || S.lateBy[line_])) { out.clash.push({ ...d, q: e ? e.q : null, line: line_ }); return; }
+    const v = cell({ app: 1, q: e && !e.z ? e.q : null, z: e && e.z ? 1 : 0, m: x.q, k: kq[c], p: kp[c], u: ku[c] }), line_ = e ? e.code : "", late = S.lateBy[c] || S.lateBy[line_], led = c in S.led || line_ in S.led;
+    if (late && led && v.act !== "same") v.act = "follow"; /* 목록을 만든 뒤에 앱 칸이 MIS를 따라감 → 목록의 옛 수량은 안 넣음 */
+    if (v.act === "follow" && late && !led) { out.clash.push({ ...d, q: e ? e.q : null, line: line_ }); return; }
     out.mine.push(c);
     if (v.act === "set") out.todo.push({ ...d, q: v.q, i: x.i, set: x.all.filter((a) => a[0] === x.i || a[1]).map((a) => [a[0], a[0] === x.i ? v.q : 0]), z: v.q ? 0 : 1, line: line_ });
     else if (v.act === "follow") out.follow.push({ ...d, q: e ? e.q : null, line: line_ });
@@ -95,11 +101,11 @@ function pushWhy(texts) {
   return a ? `MIS 로그인이 풀린 것 같아요 (${tidy(a, 60)})` : b ? `MIS가 주문 마감이라고 알려 줌 (${tidy(b, 60)})` : "";
 }
 
-// MIS를 따라온 앱 칸 { 품목: 수량 } → 시트에 합칠 값. 도장은 '우리가 읽은 칸'보다 하나만 뒤 → 그 뒤에 사람이 앱에서 고친 칸은 안 덮음
+// MIS를 따라온 앱 칸 { 품목: 수량 } → 시트에 합칠 값. 도장은 '우리가 읽은 칸'보다 하나만 뒤 → 그 뒤에 사람이 앱에서 고친 칸은 안 덮음 (빈칸·도장 없는 옛 칸은 1: 그새 사람이 처음 적은 것도 안 덮게)
 function adoptPatch(adopt, inp) {
   const out = {}; Object.keys(adopt || {}).forEach((k) => {
     const c = isObj(inp) && isObj(inp[k]) ? inp[k] : null, s = c && isObj(c._at) ? n0(c._at.o) : 0, gone = !c && isObj(inp) && isObj(inp._at) ? n0(inp._at[k]) : 0, q = n0(adopt[k]);
-    out[k] = { o: q > 0 ? str(q) : "", mis: 1, ...(s ? { _at: { o: s + 1, mis: s + 1 } } : {}) }; if (gone) { out._at = out._at || {}; out._at[k] = gone + 1; }
+    out[k] = { o: q > 0 ? str(q) : "", mis: 1, _at: { o: s + 1, mis: s + 1 } }; if (gone) { out._at = out._at || {}; out._at[k] = gone + 1; }
   }); return out;
 }
 

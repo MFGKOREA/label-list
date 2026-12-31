@@ -419,26 +419,30 @@ function reqOf(p) {
 const itemCode = (m, day_) => (m && m.swap && m.swap.code && m.swap.at && day_ >= m.swap.at ? str(m.swap.code) : str(m && m.code));
 const itemAlts = (m, day_) => [...new Set([str(m.code)].concat(arr(m.old).map(str), m.swap && m.swap.code ? [str(m.swap.code)] : []))].filter((c) => c && c !== itemCode(m, day_));
 function pushList(o) {
-  const inp = isObj(o.inp) ? o.inp : {}, at = isObj(inp._at) ? inp._at : {}, rq = o.req || null, D = o.day, one = {}, by = {}, row = {}, cur = {}, who = {}, raw = {}, nocode = [], late = [], lateBy = {}, K = isObj(o.known) && o.known.date === D ? o.known : {}; let n = 0;
+  const inp = isObj(o.inp) ? o.inp : {}, at = isObj(inp._at) ? inp._at : {}, rq = o.req || null, D = o.day, one = {}, by = {}, row = {}, cur = {}, who = {}, raw = {}, nocode = [], late = [], lateBy = {}, led = {}, hand = {}, K0 = isObj(o.known) && o.known.date === D ? o.known : {}; let n = 0;
   arr(o.master).forEach((m) => { if (isObj(m) && m.name) one[m.name] = m; }); /* 같은 이름이면 뒤의 것 (앱과 같음) */
   Object.keys(one).forEach((k) => itemAlts(one[k], D).forEach((c) => { row[c] = one[k]; })); Object.keys(one).forEach((k) => { const c = itemCode(one[k], D); if (c) by[c] = row[c] = one[k]; });
   Object.keys(inp).forEach((k) => {
-    if (k === "_at" || !isObj(inp[k])) return; const t = str(inp[k].o).trim(), q = num(t), c = one[k] ? itemCode(one[k], D) : ""; if (!t || (q.ok && !q.v)) return;
+    if (k === "_at" || !isObj(inp[k])) return; const t = str(inp[k].o).trim(), q = num(t), c = one[k] ? itemCode(one[k], D) : "", a = inp[k]._at;
+    if (c && inp[k].mis && isObj(a) && a.mis != null && a.mis === a.o) led[c] = (led[c] || 0) + n0(t); else if (c && t) hand[c] = 1;
+    if (!t || (q.ok && !q.v)) return;
     if (!c) { nocode.push(`${k} ${t}`); return; }
     n++; who[c] = arr(who[c]).concat(k); cur[c] = (cur[c] || 0) + n0(t); const w = num(raw[c]); raw[c] = !(c in raw) ? t : w.ok && q.ok ? w.v + q.v : q.ok ? raw[c] : t; /* 같은 코드의 품목이 둘이면 더함 (앱과 같음) */
   });
-  const nm = (c) => str(rq && isObj(rq.names) && rq.names[c]) || str(row[c] && row[c].name) || c, item = (c) => (row[c] ? "=" + row[c].name : c);
+  Object.keys(hand).forEach((c) => { delete led[c]; }); const own = (x) => { const r = {}; Object.keys(x || {}).forEach((c) => { if (!(c in led)) r[c] = x[c]; }); return r; };
+  const K = { ...K0, date: D, q: { ...K0.q, ...led }, p: own(K0.p), u: own(K0.u) };
+  const nm = (c) => str(rq && isObj(rq.names) ? rq.names[c] : "") || str(row[c] && row[c].name) || c, item = (c) => (row[c] ? "=" + row[c].name : c);
   const line = (c, q, z) => { const m = row[c]; return { code: c, name: nm(c), q: q, v: str(m && m.vendor), alt: m ? itemAlts(m, D).concat(itemCode(m, D)).filter((x) => x && x !== c) : [], ...(z ? { z: 1 } : {}) }; };
   if (rq) {
     const a = {}, b = {}; Object.keys(rq.items).forEach((c) => { a[item(c)] = (a[item(c)] || 0) + n0(rq.items[c]); }); Object.keys(cur).forEach((c) => { b[item(c)] = (b[item(c)] || 0) + cur[c]; }); /* 품목으로 견줌: 폰과 여기의 코드가 달라도(임시 대체) 같은 품목이면 같은 것 */
-    if (isObj(o.inp)) [...new Set(Object.keys(rq.items).concat(Object.keys(cur)))].forEach((c) => { const i = item(c), x = a[i] || 0, y = b[i] || 0; if (x === y) return; lateBy[c] = 1; const t = `${nm(c)} ${x}→${y}`; if (late.indexOf(t) < 0) late.push(t); });
+    if (isObj(o.inp)) [...new Set(Object.keys(rq.items).concat(Object.keys(cur)))].forEach((c) => { const i = item(c), x = a[i] || 0, y = b[i] || 0; if (x === y) return; lateBy[c] = 1; const t = `${nm(c)} ${x}→${y}`; if (!(c in led) && late.indexOf(t) < 0) late.push(t); });
     Object.keys(raw).forEach((c) => { delete raw[c]; }); Object.keys(rq.items).forEach((c) => { raw[c] = rq.items[c]; });
   }
   const tried = { ...(K.p || {}) }; Object.keys(K.u || {}).forEach((c) => { if (!(c in tried)) tried[c] = 1; });
   const zero = rq ? arr(rq.zero).map(str) : zeroOf({ date: K.date, q: K.q, p: tried }, D, cur, (c) => { const m = row[c]; return !!m && !cur[itemCode(m, D)] && (isObj(inp[m.name]) || at[m.name] != null); });
   const lines = Object.keys(raw).map((c) => line(c, n0(raw[c]))).concat(zero.filter((c) => c && !(c in raw)).map((c) => line(c, 0, 1))), has = {}; lines.forEach((l) => { has[l.code] = 1; l.alt.forEach((c) => { has[c] = 1; }); });
   const look = [...new Set(Object.keys(K.q || {}).filter((c) => K.q[c] > 0 && row[c] && !has[c]).map((c) => str(row[c].vendor)).filter(Boolean))];
-  return { raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
+  return { K: K, led: led, raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
 }
 function pushKnown(sheet, local, day_) {
   const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null;
@@ -450,7 +454,7 @@ function misSum(rows) {
   const o = {}; arr(rows).forEach((r, i) => { const c = misCode(r), q = misQ(r && r.QT_ORDER); if (!c) return; const x = o[c] || (o[c] = { i: i, q: 0, all: [], r: r }); if (q > 0 && !x.q) { x.i = i; x.r = r; } x.q += q; x.all.push([i, q]); }); return o;
 }
 function pushGroup(o) {
-  const S = o.S, K = o.K || {}, kq = K.q || {}, kp = K.p || {}, ku = K.u || {}, wait = o.wait || {}, seen = o.seen || {}, sum = misSum(o.rows), hit = {}, free = (c) => !!sum[c] && !hit[c] && !seen[c];
+  const S = o.S, K = S.K || {}, kq = K.q || {}, kp = K.p || {}, ku = K.u || {}, wait = o.wait || {}, seen = o.seen || {}, sum = misSum(o.rows), hit = {}, free = (c) => !!sum[c] && !hit[c] && !seen[c];
   const out = { sum: sum, here: [], put: [], todo: [], follow: [], clash: [], keep: [], left: [], twin: [], mine: [], mark: [] };
   Object.keys(wait).forEach((k) => {
     const l = wait[k], c = free(k) ? k : l.alt.filter((x) => free(x) && !wait[x])[0]; if (!c) return;
@@ -463,8 +467,9 @@ function pushGroup(o) {
     if (!e && S.lines.some((l) => l.code !== c && l.alt.indexOf(c) >= 0)) { if (x.q > 0) out.twin.push({ ...d, t: `다른 품목코드로도 ${x.q}개` }); return; }
     if (!e && !m) { if (x.q > 0) out.keep.push(d); return; }
     if (e || x.q > 0) out.mark.push(c);
-    const v = cell({ app: 1, q: e && !e.z ? e.q : null, z: e && e.z ? 1 : 0, m: x.q, k: kq[c], p: kp[c], u: ku[c] }), line_ = e ? e.code : "";
-    if (v.act === "follow" && (S.lateBy[c] || S.lateBy[line_])) { out.clash.push({ ...d, q: e ? e.q : null, line: line_ }); return; }
+    const v = cell({ app: 1, q: e && !e.z ? e.q : null, z: e && e.z ? 1 : 0, m: x.q, k: kq[c], p: kp[c], u: ku[c] }), line_ = e ? e.code : "", late = S.lateBy[c] || S.lateBy[line_], led = c in S.led || line_ in S.led;
+    if (late && led && v.act !== "same") v.act = "follow"; /* 목록을 만든 뒤에 앱 칸이 MIS를 따라감 → 목록의 옛 수량은 안 넣음 */
+    if (v.act === "follow" && late && !led) { out.clash.push({ ...d, q: e ? e.q : null, line: line_ }); return; }
     out.mine.push(c);
     if (v.act === "set") out.todo.push({ ...d, q: v.q, i: x.i, set: x.all.filter((a) => a[0] === x.i || a[1]).map((a) => [a[0], a[0] === x.i ? v.q : 0]), z: v.q ? 0 : 1, line: line_ });
     else if (v.act === "follow") out.follow.push({ ...d, q: e ? e.q : null, line: line_ });
@@ -479,7 +484,7 @@ function pushWhy(texts) {
 function adoptPatch(adopt, inp) {
   const out = {}; Object.keys(adopt || {}).forEach((k) => {
     const c = isObj(inp) && isObj(inp[k]) ? inp[k] : null, s = c && isObj(c._at) ? n0(c._at.o) : 0, gone = !c && isObj(inp) && isObj(inp._at) ? n0(inp._at[k]) : 0, q = n0(adopt[k]);
-    out[k] = { o: q > 0 ? str(q) : "", mis: 1, ...(s ? { _at: { o: s + 1, mis: s + 1 } } : {}) }; if (gone) { out._at = out._at || {}; out._at[k] = gone + 1; }
+    out[k] = { o: q > 0 ? str(q) : "", mis: 1, _at: { o: s + 1, mis: s + 1 } }; if (gone) { out._at = out._at || {}; out._at[k] = gone + 1; }
   }); return out;
 }
 function pushStore(vals, code_, name_) {
@@ -584,8 +589,7 @@ const fill = async (auto) => {
   const master = [...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])]; // 11/19: 앱 FOH 발주 탭 품목(master.foh)도 같이 넣음
   if (!master.length && !R.req) return stop("발주앱 데이터를 못 불러왔어요 (품목표가 비어 있음) → 다시 보내 주세요");
   // 지난번에 앱과 MIS가 맞았던 값: 시트 것과 이 PC에 남긴 것 중 나중 것 (결과를 시트에 못 적고 끝난 전송도 잊지 않게)
-  const K = GWC.pushKnown(db.misKnown, LS.get("gwKnown"), TODAY) || { date: TODAY, q: {} };
-  const S = GWC.pushList({ req: R.req, inp: db["input." + TODAY], master, day: TODAY, known: K }), list = S.lines.filter((l) => !l.z), zero = S.lines.filter((l) => l.z);
+  const S = GWC.pushList({ req: R.req, inp: db["input." + TODAY], master, day: TODAY, known: GWC.pushKnown(db.misKnown, LS.get("gwKnown"), TODAY) }), list = S.lines.filter((l) => !l.z), zero = S.lines.filter((l) => l.z);
   if (!S.lines.length) return stop(S.nocode.length ? `품목코드가 없는 품목뿐이라 못 넣었어요: ${S.nocode.join(", ")}` : `발주앱에 오늘(${TODAY.slice(5)}) 발주수량이 없어요.`);
 
   // 넣기 전 확인. 맞을 수가 없는 수량(음수·소수·999 넘음·못 읽음)은 멈춤 · 평소와 다른 것은 넣고 알림 (사람이 보고 보낸 것(okd)은 빼고)
@@ -714,11 +718,21 @@ const fill = async (auto) => {
     if (diff) warn.push(`주문등록 화면이 달라짐: ${diff}`); if (grp.length) warn.push(`새 주문그룹이 생김: ${grp.join(", ")}`);
   };
 
-  const wait = {}, seen = {}, opened = {}, mute = [], report = [], bad = [], follow = [], keep = [], left = [], got = {}, fol = {}, pend = {}, adopt = {}, all = [], diffs = {};
+  const wait = {}, seen = {}, opened = {}, mute = [], report = [], bad = [], follow = [], keep = [], left = [], got = {}, fol = [], sure = {}, agree = {}, pend = {}, adopt = {}, all = [], diffs = {};
   const res = { miss: [], adopt: [], zero: [], keep: [], left: [], nocode: S.nocode, warn, dlg: [], late: S.late };
   let done = 0, stopped = false, cut = false, why = "", unver = false, saves = 0, cur = null; /* cur = 저장을 눌렀는데 아직 확인하지 못한 { 그룹, 넣은 칸 } */
   S.lines.forEach((l) => { if (!CHECK || !l.z) wait[l.code] = l; });
-  const known = (more) => GWC.knownNext(K, TODAY, { ...got, ...more }, pend, Date.now());
+  const known = (more) => GWC.knownNext(S.K, TODAY, { ...got, ...sure, ...more }, pend, Date.now()), keepK = () => LS.set("gwKnown", known());
+  // 11/28 KM "앱이 MIS를 따라가야지": MIS에서 직접 고친 값은 앱 발주칸도 그 값으로(adopt). fol = 따라갈 칸
+  //  12/31: 자동 대기가 있으면 찾은 자리에서 바로 적고(__misAdopt) 적힌 뒤의 앱 칸을 돌려받음 — 넣는 일과 같이 가서 더 안 기다림. 그새 사람이 앱에서 또 고친 칸은 도장이 뒤라 안 바뀌어 돌아옴 → 따라간 것으로 안 침
+  //   (예전엔 앱에서 고친 것을 지우거나, 앱 칸이 다른데도 '맞춰진 값'으로 적어 다음 전송이 사람이 MIS에서 고친 값을 덮었음)
+  const inp0 = db["input." + TODAY], cellIs = (x, n) => GWC.str(((x.now || {})[n] || {}).o).trim(), took = (x) => x.ns.every((n, i) => cellIs(x, n) === (x.m > 0 && !i ? String(x.m) : ""));
+  const patchOf = (a) => { const o = {}; a.forEach((x) => x.ns.forEach((n, i) => { o[n] = i ? 0 : x.m; })); return GWC.adoptPatch(o, inp0); };
+  const give = () => {
+    const a = fol.filter((x) => !x.put); if (!a.length || typeof window.__misAdopt !== "function") return;
+    const q = Promise.resolve(window.__misAdopt(patchOf(a))).then((inp) => { a.forEach((x) => { x.now = GWC.isObj(inp) ? inp : null; if (x.now && took(x)) sure[x.code] = x.m; }); }, () => {}); a.forEach((x) => { x.put = q; });
+  };
+  const clash = (x, grp) => { if (x.q == null) warn.push(`${x.name}: 앱과 MIS(${x.m})가 서로 다르게 바뀜`); else { bad.push(`[${grp}] ${x.name} 앱 ${x.q} / MIS ${x.m} (보낸 뒤 앱도 바뀜 → 어느 쪽이 맞는지 보고 다시 보내 주세요)`); res.miss.push(`${x.name} 앱${x.q}/MIS${x.m}`); } };
   const noRead = (grp, todo) => { unver = true; todo.forEach((t) => { bad.push(`[${grp}] ${t.name} 앱 ${t.q} / MIS 저장 확인 못 함 (다시 불러오기 실패 → MIS에서 확인 후 다시 전송)`); res.miss.push(`${t.name} ${t.q} 저장 확인 못 함`); }); }; /* 화면에 넣어 둔 값을 MIS 값으로 읽고 '저장됨'으로 적지 않음 */
   W.__appFillRunning = true; quiet(); axOn();
   try {
@@ -730,9 +744,10 @@ const fill = async (auto) => {
       if (!ld.fresh) { mute.push(grp.name); if (ld.rows.length || mute.length > 1) throw new Error(`${grp.name} 주문그룹을 새로 불러오지 못함 (MIS 응답 없음) → 다시 전송해 주세요`); continue; } /* 옛 줄을 보고 넣지 않음 */
       look(ld.rows);
       if (CHECK) { ld.rows.forEach((r) => { const c = GWC.misCode(r); if (c) all.push({ code: c, name: r.NM_ITEM || (S.row[c] || {}).name || c, qty: GWC.misQ(r.QT_ORDER) }); }); Object.keys(wait).forEach((k) => { if (all.some((r) => r.code === k || wait[k].alt.includes(r.code))) delete wait[k]; }); report.push(grp.name); continue; }
-      const G = GWC.pushGroup({ rows: ld.rows, g: grp.name, S, K, wait, seen, later: (l) => order.some((x) => x.name === l.v) }); let sum = G.sum;
+      const G = GWC.pushGroup({ rows: ld.rows, g: grp.name, S, wait, seen, later: (l) => order.some((x) => x.name === l.v) }); let sum = G.sum;
       if (G.put.length) back.push(grp); if (opened[grp.code]) G.keep = []; opened[grp.code] = 1;
       if (G.todo.length && (await stopAsked())) { stopped = true; break; } /* 넣기 전 → 이 그룹은 안 넣음 */
+      G.follow.forEach((x) => { fol.push({ ...x, grp: grp.name, ns: S.who[x.line] || S.who[x.code] || [(S.row[x.code] || {}).name || x.name] }); }); give();
       const exp = {}, was = {}, off = new Set([...G.follow, ...G.clash].map((x) => x.code)); let miss = []; G.here.forEach((h) => { if (!off.has(h.at)) exp[h.at] = h; }); const need = (c) => (exp[c].z ? 0 : exp[c].q);
       if (G.todo.length) {
         prog(`${grp.name} ${G.todo.length}개 넣는 중`);
@@ -745,7 +760,7 @@ const fill = async (auto) => {
           else { g.datagrid("cancelEdit", i); g.datagrid("updateRow", { index: i, row: { QT_ORDER: q } }); }
         })));
         G.todo.forEach((t) => { was[t.code] = { ...rowsNow()[t.i] }; pend[t.code] = t.q; });
-        const kn = known(); LS.set("gwKnown", kn); cur = { grp: grp.name, todo: G.todo }; /* 저장을 누르기 전에 먼저 적음: 창이 닫히거나 PC가 꺼져도 다음 전송이 '우리가 넣은 값'인 줄 알게 */
+        const kn = known(); keepK(); cur = { grp: grp.name, todo: G.todo }; /* 저장을 누르기 전에 먼저 적음: 창이 닫히거나 PC가 꺼져도 다음 전송이 '우리가 넣은 값'인 줄 알게 */
         G.here.forEach((h) => { delete wait[h.code]; }); said = [];
         prog(`${grp.name} 저장 중`, { pend: Object.fromEntries(G.todo.map((t) => [t.code, t.q])), kn });
         t2 = Date.now(); const ax0 = { ok: ax.ok, err: ax.err }; saves++; inEvent(() => W.fn_Save()); await waitSave(ax0); t3 = Date.now();
@@ -762,14 +777,13 @@ const fill = async (auto) => {
       const lost = new Set(unver ? G.todo.map((t) => t.code) : miss);
       /* 확인 안 된 품목은 '맞춰진 값'에 안 넣음 (늦게 저장됐을 수도, 안 됐을 수도 → 다음 전송은 앱 값을 넣음) */
       G.mine.forEach((c) => { if (exp[c]) { if (!lost.has(c)) { got[c] = need(c); delete pend[c]; } } else if (!off.has(c)) got[c] = G.sum[c].q; });
+      keepK(); /* 확인한 값도 그룹마다 바로 (예전엔 끝에서만 → 넣다가 창이 죽으면 확인한 것을 잊어, 그 뒤 사람이 MIS에서 0으로 지운 칸에 또 넣었음) */
       if (!unver) miss.forEach((c) => {
         const h = exp[c], m = sum[c]; if (hold) { delete pend[c]; wait[h.code] = h; return; } /* '아니오'로 멈춰 저장을 안 함 */
         bad.push(`[${grp.name}] ${h.name} 앱 ${need(c)} / MIS ${m ? m.q : "없음"}`); res.miss.push(`${h.name} 앱${need(c)}/MIS${m ? m.q : 0}`);
       });
-      // 11/28 KM "앱이 MIS를 따라가야지": MIS에서 직접 고친 값은 앱 발주칸도 그 값으로(adopt)
-      G.follow.forEach((x) => { const ns = S.who[x.line] || S.who[x.code] || [(S.row[x.code] || {}).name || x.name]; ns.forEach((n, i) => { adopt[n] = i ? 0 : x.m; }); fol[x.code] = x.m; follow.push(`[${grp.name}] ${ns[0]} MIS ${x.m} (앱 ${x.q || 0} → ${x.m})`); res.adopt.push(`${ns[0]} ${x.q || 0}→${x.m}`); });
       // 보낸 뒤 앱도 바뀌고 MIS도 바뀜: 어느 쪽이 맞는지 알 수 없어 둘 다 그대로 두고 물어봄
-      G.clash.forEach((x) => { if (x.q == null) warn.push(`${x.name}: 앱과 MIS(${x.m})가 서로 다르게 바뀜`); else { bad.push(`[${grp.name}] ${x.name} 앱 ${x.q} / MIS ${x.m} (보낸 뒤 앱도 바뀜 → 어느 쪽이 맞는지 보고 다시 보내 주세요)`); res.miss.push(`${x.name} 앱${x.q}/MIS${x.m}`); } });
+      G.clash.forEach((x) => clash(x, grp.name));
       G.keep.forEach((x) => { keep.push(`[${grp.name}] ${x.name} ${x.m}`); res.keep.push(`${x.name} ${x.m}`); }); G.left.forEach((x) => { left.push(`[${grp.name}] ${x.name} ${x.m}`); res.left.push(`${x.name} ${x.m}`); });
       G.twin.forEach((x) => warn.push(`${x.name}: ${x.t}`));
       const ok = G.todo.filter((t) => !lost.has(t.code)), zs = ok.filter((t) => t.z), here = G.here.filter((h) => !h.z), n = here.filter((h) => !lost.has(h.at) && !G.clash.some((x) => x.code === h.at)).length;
@@ -786,6 +800,13 @@ const fill = async (auto) => {
   } finally {
     loud(); axOff(); W.__appFillRunning = false;
   }
+
+  if (fol.some((x) => x.put)) await Promise.race([Promise.all(fol.map((x) => x.put)), sleep(4000)]); /* 보통은 넣는 사이에 이미 끝나 있음 */
+  const due = []; /* 자동 대기가 아직 못 적은 칸 → 결과와 같이 적음 */
+  fol.forEach((x) => {
+    if (x.now && !took(x)) return clash({ ...x, name: x.ns[0], q: cellIs(x, x.ns[0]) || 0 }, x.grp);
+    x.ns.forEach((n, i) => { adopt[n] = i ? 0 : x.m; }); agree[x.code] = x.m; if (!x.now) due.push(x); follow.push(`[${x.grp}] ${x.ns[0]} MIS ${x.m} (앱 ${x.q || 0} → ${x.m})`); res.adopt.push(`${x.ns[0]} ${x.q || 0}→${x.m}`);
+  });
 
   // ---------- 결과 ----------
   const rest = Object.keys(wait).map((k) => wait[k]), lost = cut || stopped ? [] : rest.filter((l) => !l.z), part = (t, a) => (a.length ? `\n\n${t}:\n${a.join("\n")}` : ""); let chk = null;
@@ -820,10 +841,10 @@ const fill = async (auto) => {
     part(cut || stopped ? `안 넣은 품목 ${rest.length}개` : `MIS 주문그룹에서 못 찾은 품목 ${lost.length}개`, (cut || stopped ? rest : lost).map((l) => `${l.name} ${l.z ? "0으로" : l.q}`)) +
     part("확인해 주세요", [...new Set(warn)]) + part("MIS 안내", res.dlg.slice(0, 6))).trim();
   const code = ok ? "" : stopped ? "cancel" : hold ? "dialog" : [why, bad.join("\n"), lost.length ? "못 찾은 품목" : "품목코드가 없음"].map((t) => GWC.code(t)).filter((c) => c && c !== "unknown")[0] || "unknown";
-  // 지난 대조값: kn = 이번까지 합친 것 · kn0 = MIS를 따라간 품목을 뺀 것(앱 칸까지 바뀐 것을 보기 전에는 '맞춰진 값'으로 안 적음) → 이 PC에는 kn0. 대조만 했으면 안 바꿈
-  const kn0 = known(), kn = known(fol), unsure = {}, n = GWC.arr(S.lines).length; Object.keys({ ...kn.p, ...kn.u }).forEach((c) => { unsure[c] = 1; }); if (!CHECK && n) LS.set("gwKnown", kn0);
+  // 지난 대조값: kn = 이번까지 합친 것 · kn0 = MIS를 따라갔는지 아직 못 본 품목을 뺀 것(앱 칸까지 바뀐 것을 보기 전에는 '맞춰진 값'으로 안 적음) → 이 PC에는 kn0. 대조만 했으면 안 바꿈
+  const kn0 = known(), kn = known(agree), unsure = {}, n = GWC.arr(S.lines).length; Object.keys({ ...kn.p, ...kn.u }).forEach((c) => { unsure[c] = 1; }); if (!CHECK && n) LS.set("gwKnown", kn0);
   return { ok, cancelled: stopped, code, text, sv: GWV, res: { ...GWC.resCut(res), ...(PR ? { print: PR } : {}) }, ...(chk ? { chk, saved: chk.same, total: chk.n } : { saved: done, total: list.length }),
-    ...(CHECK ? { unsure: {}, adopt: {} } : { known: kn.q, unsure, adopt, cells: GWC.adoptPatch(adopt, db["input." + TODAY]), kn, kn0, pend: Object.keys(pend).length, saves }), tm: { g: tmF.n, ld: Math.round(tmF.ld / 100) / 10, sv: Math.round(tmF.sv / 100) / 10, how: tmF.how.join("") + (idOk ? "" : "~") + (ax.on ? "" : "!") + (tmF.re ? "r" + tmF.re : ""), grp: tmF.grp.slice(0, 12) } };
+    ...(CHECK ? { unsure: {}, adopt: {} } : { known: kn.q, unsure, adopt, cells: patchOf(due), kn, kn0, pend: Object.keys(pend).length, saves }), tm: { g: tmF.n, ld: Math.round(tmF.ld / 100) / 10, sv: Math.round(tmF.sv / 100) / 10, how: tmF.how.join("") + (idOk ? "" : "~") + (ax.on ? "" : "!") + (tmF.re ? "r" + tmF.re : ""), grp: tmF.grp.slice(0, 12) } };
 };
 let called = false;
 window.__misFill = (auto) => { called = true; return fill(auto); };

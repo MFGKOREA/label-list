@@ -1,7 +1,8 @@
 // 발주 넣기(mis.js) 시험: 가짜 MIS 화면에서 mis.js 를 그대로 돌려 '이 상황에서 무엇을 넣고 무엇을 알리나'를 봄. 자료는 모두 지어낸 것
 //  12/31 점검에서 '지금 코드가 이렇게 한다'로 확인했던 것(말없이 빠짐 · 두 번 넣음 · 9999 그대로 저장 …)이 모두 바른 결과로 뒤집혔는지
 // 사용: node order-src/test/gw/push-fill.mjs · 고치기 전 코드로: GW_PUSH_DIR=폴더 node …
-import { bench, sendOf, clock, dayOf, Mis, ITEMS, MASTER, GWC, ok, eq, done } from "./push-lab.mjs";
+import { mergeCells, bench, sendOf, clock, dayOf, Mis, ITEMS, MASTER, GWC, ok, eq, done } from "./push-lab.mjs";
+const cl = (o) => (o === undefined ? undefined : JSON.parse(JSON.stringify(o)));
 const J = JSON.stringify, A3 = { 가: { o: "5" }, 나: { o: "2" }, 다: { o: "3" } }, CLK = clock(), D = dayOf(CLK), T0 = CLK.now(), res = (r) => (r && r.res) || {}, pr = (r) => res(r).print || {}, has = (a, re) => (a || []).some((t) => re.test(t));
 const sent = (items, o) => sendOf(D, T0 - 5000, items, o), all = (b) => b.mis.line.map((x) => x.q).join(","), KN = (q, more) => ({ q, ...more });
 
@@ -33,6 +34,26 @@ const M2 = MASTER.concat([{ name: "마", code: "", vendor: "온세물류" }]);
 { const b = bench({ inp: A3, misOpt: { save: "dead" } }); const r1 = await b.fill(); b.mis.dead = false; b.mis.save = "ok"; b.db.misKnown = { date: D, at: T0, q: r1.known, u: r1.unsure }; const r = await b.fill(); ok("저장됐는지 모르고 끝난 것(p)은 다음 전송이 앱 값을 넣음", !r1.ok && r.ok && all(b) === "5,2,3,0", [r1.text, all(b)]); }
 { const b = bench({ inp: { ...A3, 가: { o: "8" } }, known: KN({ 900001: 5 }) }); b.mis.hand("900001", 9); const r = await b.fill(sent({ 가: 5, 나: 2, 다: 3 })); ok("MIS도 앱도 그새 바뀜(가: 보냄 5 · 앱 8 · MIS 9) → MIS를 안 덮고, 앱 칸도 안 덮고, 완료라 하지 않음", !r.ok && b.mis.q("900001") === 9 && !(r.adopt || {}).가 && (r.known || {})["900001"] !== 9, [all(b), r.adopt, r.known, r.text]); }
 { const b = bench({ inp: A3, known: KN({ 900001: 5 }) }); b.mis.hand("900001", 9); const r = await b.fill(sent({ 가: 5, 나: 2, 다: 3 })); ok("사람이 MIS에서 고친 칸(9)은 안 덮고 앱을 맞춤", r.ok && b.mis.q("900001") === 9 && r.adopt.가 === 9 && r.saved === 3 && has(res(r).adopt, /^가 5→9$/), [all(b), r.adopt, res(r).adopt]); }
+// 넣는 사이에 사람이 앱에서 또 고침 (무작위 시험이 찾은 것). cell = 그때 앱 칸 · at = 그 글이 뜰 때 · lat = 시트가 답하는 데 걸리는 시간 · how: fail 못 적음 · hang 답이 없음 · none 옛 자동 대기(적어 주는 함수가 없음)
+const during = async (cell, { at = /온세물류 저장 중/, lat = 400, how = "", from = { o: "5", _at: { o: T0 - 9e4 } }, k = 5 } = {}) => {
+  const k0 = "input." + D, puts = [], b = bench({ inp: { ...A3, 가: from }, known: KN(k == null ? {} : { 900001: k }) }); b.mis.hand("900001", 9); const was = b.W.__misProg;
+  b.W.__misProg = (m, x) => { was(m, x); if (cell && at.test(m)) { b.db[k0] = mergeCells(b.db[k0], { 가: cell }); cell = null; } };
+  if (how !== "none") b.W.__misAdopt = async (patch) => { puts.push(cl(patch)); await b.clk.sleep(how === "hang" ? 9e8 : lat); if (how === "fail") return null; b.db[k0] = mergeCells(b.db[k0], patch); return cl(b.db[k0]); };
+  const t = b.clk.now(), r = await b.fill(); return { b, r, puts, ms: b.clk.now() - t, app: () => b.db[k0].가.o };
+};
+{ const { b, r, app } = await during({ o: "8", _at: { o: T0 + 500 } }); ok("넣는 사이 앱에서 또 고침(가: 5 → 8, MIS는 사람이 9) → 둘 다 그대로 두고 물어봄", !r.ok && r.code === "mismatch" && b.mis.q("900001") === 9 && app() === "8" && !("가" in r.adopt) && !("가" in r.cells) && /가 앱 8 \/ MIS 9/.test(r.text) && has(res(r).miss, /가 앱8\/MIS9/) && !has(res(r).adopt, /가/), [r.code, app(), r.adopt, r.text]);
+  ok("  └ '맞춰진 값'으로 안 적음 → 다음 전송이 사람이 MIS에서 고친 9를 안 덮음", r.known["900001"] === 5 && r.saved === 3 && (JSON.parse(b.pg.ls.gwKnown).q["900001"] === 5), [r.known, r.saved]); b.db.misKnown = r.kn; const q = await b.fill(); ok("  └ 다시 보내면 MIS(9)를 따라감", q.ok && b.mis.q("900001") === 9 && q.adopt.가 === 9 && app() === "9", [q.text, q.adopt, app()]); }
+{ const { b, r, app } = await during({ o: "8", _at: { o: T0 + 9e5 } }, { at: /새싹농산 저장 중/ }); ok("MIS를 따라온 뒤에 사람이 앱에서 고침(9 → 8) → 사람이 정한 것: 저장 완료 · 맞춰진 값 9", r.ok && r.known["900001"] === 9 && app() === "8", [r.text, r.known, app()]); b.db.misKnown = r.kn; const q = await b.fill(); ok("  └ 다시 보내면 8을 넣음", q.ok && b.mis.q("900001") === 8, [all(b), q.text]); }
+{ const a = await during(null), z = bench({ inp: A3 }), t = z.clk.now(); await z.fill(); const plain = z.clk.now() - t; ok("앱 칸이 그대로면 바로 따라감 · 맞춰진 값 9 · 결과에 다시 실을 칸 없음", a.r.ok && a.r.adopt.가 === 9 && a.app() === "9" && a.r.known["900001"] === 9 && !Object.keys(a.r.cells).length, [a.r.adopt, a.r.known, a.r.cells]); ok("  └ 넣는 일과 같이 가서 더 안 기다림 · 한 번만 적음", a.puts.length === 1 && a.ms <= plain, [a.puts.length, a.ms, plain]); }
+{ const { r, app } = await during({ o: "7", _at: { o: T0 + 500 } }, { from: undefined, k: null }); ok("앱 빈칸을 넣는 사이 처음 적음(7) · MIS는 사람이 9 → 적은 것을 안 지우고 물어봄", !r.ok && app() === "7" && /가.*앱.*MIS|가: 앱과 MIS/.test(r.text) && r.known["900001"] === undefined, [app(), r.text, r.known]); }
+for (const how of ["fail", "hang", "none"]) { const { r, ms } = await during(null, { how }), z = r.cells.가 || {}; ok(`바로 못 적음(${{ fail: "시트 오류", hang: "답이 없음", none: "옛 자동 대기" }[how]}) → 결과와 같이 적게 넘김`, r.ok && r.adopt.가 === 9 && z.o === "9" && z._at.o === T0 - 9e4 + 1 && ms < 8000, [r.adopt, r.cells, ms]); ok("  └ 그것도 안 되면 '맞춰진 값'으로 안 적게 따로 넘김(kn0)", r.kn.q["900001"] === 9 && r.kn0.q["900001"] === 5, [r.kn.q, r.kn0.q]); }
+{ const b = bench({ inp: A3 }); let n = 0; b.W.__misAdopt = async () => { n++; return null; }; const r = await b.fill(); ok("따라갈 칸이 없으면 안 부름", r.ok && n === 0, n); }
+// 넣다가 창이 죽어도(결과를 못 남김) 확인한 그룹의 값은 이 PC에 남아 있음
+{ const b = bench({ inp: A3 }); let dead = false; const was = b.W.__misProg; b.W.__misProg = (m, x) => { was(m, x); if (/새싹농산 주문그룹 여는 중/.test(m)) dead = JSON.parse(b.pg.ls.gwKnown || "null"); }; await b.fill(); eq("첫 그룹을 확인하자마자 이 PC에 남김 (끝까지 안 기다림)", dead && [dead.q, dead.p], [{ 900001: 5, 900002: 2 }, undefined]); }
+
+// 저장을 누른 뒤 화면이 바뀜(로그인 풀림) · 살펴본 뒤 넣기 직전에 표의 줄이 바뀜
+{ const b = bench({ inp: A3 }), was = b.W.__misProg; b.W.__misProg = (m, x) => { was(m, x); if (/온세물류 저장 중/.test(m)) b.clk.setTimeout(() => { b.pg.gone = true; }, 60); }; const r = await b.fill(); ok("저장을 누른 뒤 화면이 바뀜 → 누른 품목은 '저장 확인 못 함' · 안 누른 품목은 '안 넣음'", !r.ok && has(res(r).miss, /가 5 저장 확인 못 함/) && has(res(r).miss, /나 2 저장 확인 못 함/) && has(res(r).miss, /다 3 안 넣음/) && r.saved === 0, [r.code, res(r).miss, r.saved]); ok("  └ 대조값에는 '눌렀으나 모름'으로", r.kn.p["900001"] === 5 && !("900001" in r.kn.q), r.kn); }
+{ const b = bench({ inp: A3 }); let n = 0; b.W.__misCancel = async () => { if (++n === 2) b.pg.rows().reverse(); return false; }; const r = await b.fill(); ok("살펴본 뒤 표의 줄이 바뀜(사람이 같은 화면을 건드림) → 다른 품목 줄에 안 넣고 멈춤", !r.ok && b.saves() === 0 && /표가 넣기 직전에 바뀜/.test(r.text), [n, r.text, all(b)]); }
 
 // ---------- ② 넣기 전 확인 (mis_checks 4 · 5, GA-26) ----------
 for (const [q, w] of [["9999", "999 초과"], ["2.5", "소수"], ["-3", "음수"], ["3개", "못 읽는 글"]]) for (const mode of ["옛 폰", "새 폰"]) {
@@ -54,7 +75,7 @@ const TWO = ITEMS.concat([{ ...ITEMS[0], grp: "49212" }]);
 { const m = MASTER.map((x) => (x.name === "가" ? { ...x, code: "900009", old: ["900001"] } : x)), it = ITEMS.concat([{ grp: "46492", code: "900009", name: "가(새)", unit: "EA", come: "20261122" }]), b = bench({ inp: A3, master: m, misOpt: { items: it } }); b.mis.hand("900001", 5); const r = await b.fill(); ok("같은 품목의 옛 코드에 수량이 남아 있으면 안 건드리고 알림", b.mis.q("900009") === 5 && b.mis.q("900001") === 5 && has(res(r).warn, /다른 품목코드/), [all(b), res(r).warn]); }
 
 // ---------- ② 매장 · 날짜 ----------
-{ const b = bench({ inp: A3, scr: { inputs: [{ name: "CD_STORE", value: "1345001" }, { name: "NM_STORE", value: "MG시험점" }] } }), r = await b.fill(); ok("화면이 다른 매장이면 안 넣음 (code store)", !r.ok && b.saves() === 0 && r.code === "store" && GWC.code(r.text) === "store", [r.code, r.text]); }
+{ const b = bench({ inp: A3, scr: { inputs: [{ name: "CD_STORE", value: "1345001" }, { name: "NM_STORE", value: "MG시험점" }] } }), r = await b.fill(); ok("화면이 다른 매장이면 안 넣음 (code store) · 주문그룹도 안 엶", !r.ok && b.saves() === 0 && !b.pg.log.some((x) => /^open/.test(x)) && r.code === "store" && GWC.code(r.text) === "store", [r.code, r.text]); }
 { const b = bench({ inp: A3, scr: { inputs: [{ name: "CD_STORE", value: "1345090" }, { name: "CD_CUST", value: "1345001" }] } }), r = await b.fill(); ok("우리 매장이 보이면 다른 코드가 있어도 넣음", r.ok, r.text); }
 { const b = bench({ inp: A3, scr: { inputs: [{ name: "DT_ORDER", value: "2026-11-19" }] } }), r = await b.fill(); ok("화면 주문일이 어제면 넣되 알림", r.ok && has(res(r).warn, /주문일.*11\/19/), res(r).warn); }
 
