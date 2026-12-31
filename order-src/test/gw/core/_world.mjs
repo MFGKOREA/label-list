@@ -3,11 +3,14 @@
 //  고장 빈도의 근거(12/31 감사, 아침 25번): PC 첫 일 06시쯤 3번·나머지 08:10~09:22 · 네 종류 넘게 몰린 창은 뒤로 갈수록 빠짐(주문 7/8 · 입고 5/8 · 이동 3/8 · 다시 읽기 0/4), 세 종류까지인 창은 거의 다 됨(주문·입고·이동 11/11) · 빈 조회를 성공으로 적음 · 로그인 실패가 이틀 이어짐
 import fs from "fs";
 import path from "path";
+import { execFileSync } from "child_process";
 import { fileURLToPath } from "url";
 import { G as CORE } from "./_gwc.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const MIN = 60e3, SIX = ["recv", "orders", "xfer", "gross", "menu", "sets"], BIG = /^(orders|recv|xfer)$/;
-export const EXT = (() => { const box = {}; ["auto.js", "periodic.js"].forEach((f) => new Function("self", fs.readFileSync(path.join(ROOT, "gw-agent", f), "utf8"))(box)); return box; })();
+// 확장의 판단 함수. 매장 PC에 깔린 1.19.2 를 git 에서 꺼내 씀(저장소의 확장은 새 판으로 바뀌어도 매장 PC는 한동안 옛 판) · git 이 없으면 저장소의 것
+export const extOf = (rev) => { const box = {}; ["auto.js", "periodic.js"].forEach((f) => { let t = ""; try { if (rev) t = execFileSync("git", ["-C", ROOT, "show", `${rev}:gw-agent/${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (e) { box.now = 1; } new Function("self", t || fs.readFileSync(path.join(ROOT, "gw-agent", f), "utf8"))(box); }); return box; };
+export const OLD_REV = "95e341c", EXT = extOf(OLD_REV);
 export const PLAN = JSON.parse(fs.readFileSync(path.join(ROOT, "gw-plan.json"), "utf8"));
 // 이름을 넣으면 늘 같은 0~1 수 (방식을 바꿔도 그날의 운은 같게)
 export const luck = (...tag) => { let h = 1779033703; const s = tag.join("|"); for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); } h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };

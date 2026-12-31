@@ -10,8 +10,8 @@ const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" 
 const { chromium } = await req("playwright");
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const kHour = new Date(Date.now() + 9 * 3600e3).getUTCHours();
-if (kHour < 8 || kHour >= 21) { console.log(`# 한국 ${kHour}시: 앱은 08~22시에만 미리 준비 신호를 적어서 이 시험은 낮에 돌려 주세요 (건너뜀)`); process.exit(0); }
+// 앱은 08~22시에만 신호를 적음. 밤에 돌려도 건너뛰지 않게 화면의 시계만 같은 날 낮으로 옮김 (낮에는 그대로 · TEST_SHIFT=3 처럼 주면 그만큼)
+const kHour = new Date(Date.now() + 9 * 3600e3).getUTCHours(), SH = (process.env.TEST_SHIFT ? +process.env.TEST_SHIFT : kHour < 8 ? 8 : kHour >= 21 ? -8 : 0) * 3600e3, NOW = () => Date.now() + SH;
 const TODAY = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log((c ? "통과 " : "실패 ") + m); if (!c) fails++; };
@@ -25,6 +25,7 @@ async function world(pre) {
   post("input." + TODAY, { "부채살": { s: 2, o: 3 }, "양상추": { s: 1, o: 2 } });
   if (pre) pre(post);
   const ctx = await b.newContext({ timezoneId: "Asia/Seoul" });
+  if (SH) await ctx.addInitScript((sh) => { const R = Date; window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + sh); } static now() { return R.now() + sh; } }; }, SH);
   await ctx.route("https://script.google.com/**", async (r) => {
     const q = r.request(), u = new URL(q.url());
     if (q.method() === "GET") return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(await gas.getAsync(Object.fromEntries(u.searchParams))) });
@@ -51,10 +52,10 @@ const warmPosts = (w) => w.posts.filter((x) => x.key === "misWarm");
 
 { // ① 발주 수량 바꿈 → misWarm 한 번, 4분 안에 또 바꿔도 한 번
   const w = await world();
-  const t0 = Date.now();
+  const t0 = NOW();
   const hit = await put(w.pg, "부채살", ".fld-ord input", "5"); await sleep(1500);
   const ws = warmPosts(w), v = (ws[0] || {}).value || (ws[0] || {}).patch || {}; /* 앱은 바뀐 칸만 merge로 보냄 */
-  ok(hit && ws.length === 1 && v.day === TODAY && v.at >= t0 - 1000 && v.at <= Date.now(), `발주 수량 3 → 5: 시트에 미리 준비 신호 (misWarm day ${v.day})`);
+  ok(hit && ws.length === 1 && v.day === TODAY && v.at >= t0 - 1000 && v.at <= NOW(), `발주 수량 3 → 5: 시트에 미리 준비 신호 (misWarm day ${v.day})`);
   const inp = w.posts.find((x) => /^input\./.test(x.key || ""));
   ok(!!inp, "발주 수량 저장도 그대로 감");
   await put(w.pg, "부채살", ".fld-ord input", "6"); await sleep(1500);
@@ -71,7 +72,7 @@ const warmPosts = (w) => w.posts.filter((x) => x.key === "misWarm");
   await w.close();
 }
 { // ③ 전송이 이미 도는 중이면 신호 없음
-  const w = await world((post) => post("misPush", { date: TODAY, id: Date.now(), at: Date.now(), status: "running", startAt: Date.now() }));
+  const w = await world((post) => post("misPush", { date: TODAY, id: NOW(), at: NOW(), status: "running", startAt: NOW() }));
   await put(w.pg, "부채살", ".fld-ord input", "7"); await sleep(1500);
   ok(!warmPosts(w).length, `GW 전송이 도는 중이면 신호 없음 (${warmPosts(w).length}번)`);
   await w.close();

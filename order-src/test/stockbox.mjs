@@ -1,4 +1,4 @@
-// 재고칸 박스 표시(it.sBox, 12/31 KM "파스타 재고 BOX 빨간글씨로"): node order-src/test/stockbox.mjs <시트사본.json> [스크린샷.png]
+// 재고칸 박스 표시(it.sBox, 12/31 KM "파스타 재고 BOX 빨간글씨로"). 사용: node order-src/test/stockbox.mjs <kv.json> [스크린샷.png]
 import { openApp } from "./bt/asof.mjs";
 const K = "스파게티니(파스타노바1.55)_20pk단위발주", asOf = "2026-12-30";
 const { page: p, close, errs } = await openApp({ kvPath: process.argv[2], html: new URL("../../order.html", import.meta.url).pathname, asOf, hour: 10, today: "none" });

@@ -1,16 +1,17 @@
 // HR 카드 입력(4단계, cardApply) 시험 — 21명·바뀐 칸 117개를 넣을 때 **표를 몇 번 다시 그리는지**
 //  1.17.6까지는 kendo의 set()을 600번 가까이 불러 그때마다 36명×7일 표를 다시 그렸다 → 11/18 실제 화면에서 4단계만 24.8초.
 //  1.17.7은 값은 행 모델에 직접 넣고(알림 0번) 화면은 저장 뒤 서버 값으로 한 번만 그린다. 그게 지켜지는지 본다.
-//  쓰는 것: jsdom(있을 때만). 없으면 건너뜀 — npm i jsdom 또는 NODE_PATH=/…/node_modules
+//  12/31: 예전엔 jsdom 이 없으면 말없이 건너뛰었다(끝값 0) → 다른 시험처럼 playwright 크롬의 빈 화면 안에서 돌린다 (바깥 주소 없음)
 //  사용: node order-src/test/gw/hrsend-apply.test.mjs
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../..");
 const SRC = fs.readFileSync(path.join(REPO, "gw-agent/hrsend-steps.js"), "utf8");
-let JSDOM = null;
-try { ({ JSDOM } = await import("jsdom")); } catch (e) { /* 없으면 아래에서 건너뜀 */ }
-if (!JSDOM) { console.log("jsdom 없음 — 건너뜀 (npm i jsdom 또는 NODE_PATH로 설치 폴더를 가리키게)"); process.exit(0); }
+const { chromium } = await import("playwright").catch(() => import("/opt/node22/lib/node_modules/playwright/index.mjs"));
+
+// 아래 한 덩어리가 크롬 화면 안에서 돈다 (node 쪽 것을 못 씀)
+const inPage = async (SRC) => {
 let n = 0, fails = 0, oldMs = 0, oldRenders = 0;
 const ok = (c, m, x) => { n++; console.log((c ? "통과 " : "실패 ") + m + (c || x == null ? "" : "\n   " + JSON.stringify(x).slice(0, 500))); if (!c) fails++; };
 const DOWS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"], KN = { "10": "출근", "17": "휴무", "18": "주휴일" };
@@ -19,11 +20,11 @@ const FIELDS = ["_time_item_code_p", "_time_item_name_p", "_work_on_p_hhmm", "_w
 // ---- 가짜 HR 화면 (이름·사번은 지어낸 것) ----
 //  opt.setter: 행 모델의 칸에 set 접근자까지 정의된 경우(값을 잃지 않고 kendo set을 쓰는지)
 function world(opt = {}) {
-  const dom = new JSDOM(`<!doctype html><meta charset="utf-8"><body>
+  const fr = document.body.appendChild(document.createElement("iframe")), w = fr.contentWindow, doc = w.document; // 세계마다 따로 된 화면
+  doc.open(); doc.write(`<!doctype html><meta charset="utf-8"><body>
     <div id="hrt2325_info_list_html"></div>
     <div id="jl_noti" style="display:none"><span id="jl_noti_msg"></span><button id="jl_noti_footer_btn1">확인</button></div>
-  </body>`, { runScripts: "outside-only", pretendToBeVisual: true });
-  const w = dom.window, doc = w.document;
+  </body>`); doc.close();
   const H = { renders: 0, setCalls: 0, saveCalls: 0, saves: [], week: {}, sent: null, phase: "ready" };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -87,7 +88,7 @@ function world(opt = {}) {
     if (sel && sel.el !== undefined) return sel;
     return Wr(typeof sel === "string" ? doc.querySelector(sel) : sel);
   };
-  w.decParam = (s) => Buffer.from(s, "base64").toString("utf8");
+  w.decParam = (s) => new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)));
   let seq = 0;
   async function ajax(ep, body) { // 실제 화면처럼: 보낼 때 → 서버 → 받을 때
     const st = { url: "/HRT/W_HRT2325/W_HRT2325/" + ep, __gw: ++seq };
@@ -194,5 +195,15 @@ function empsFor(EMP) {
   ok(r.ok === true && r.applied === 0 && H.saveCalls === 0 && H.renders === before, "바뀔 칸 0개면 저장도 다시 그리기도 안 함", { applied: r.applied, saves: H.saveCalls });
 }
 
-console.log(fails ? `실패 ${fails}개 / ${n}` : `모두 통과 (${n}개)`);
-process.exit(fails ? 1 : 0);
+return { n, fails };
+};
+
+const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined, args: ["--no-sandbox"] });
+const pg = await b.newPage();
+pg.on("console", (m) => console.log(m.text()));
+const r = await pg.evaluate(inPage, SRC).catch((e) => ({ n: 0, fails: 1, err: e.message }));
+await b.close();
+if (r.err || r.n < 12) console.log(`실패 끝까지 못 돎 (${r.n}개) ${r.err || ""}`);
+const bad = r.err || r.n < 12 ? 1 : r.fails;
+console.log(bad ? `실패 ${bad}개 / ${r.n}` : `모두 통과 (${r.n}개)`);
+process.exit(bad ? 1 : 0);
