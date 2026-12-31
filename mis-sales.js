@@ -1011,7 +1011,7 @@
         const sp = (await getK("stockProbe")).stockProbe, sc = sp && (sp.screens || []).find((x) => x.label === "실사재고등록"), g0 = sc && (sc.grids || [])[0], T1 = (v, n) => String(v ?? "").trim().slice(0, n);
         if (g0 && rows.length >= 100) { g0.all = rows.slice(0, 600).map((r) => [T1(r.CD_ITEM, 20), T1(r.NM_ITEM, 30), T1(r.TX_SPEC, 24), T1(r.NM_LOGISTICS_UNIT, 10), T1(r.NM_MCODE, 10)]); g0.n = rows.length; sp.listAt = Date.now(); await set("stockProbe", sp); }
       } catch (e) {}
-      const unit = (r) => String(r.NM_LOGISTICS_UNIT ?? "").trim(), skip = [], todo = [], prev = [], over = [], round = [], more = [];
+      const unit = (r) => String(r.NM_LOGISTICS_UNIT ?? "").trim(), skip = [], todo = [], prev = [], over = [], round = [], more = [], cut = [];
       want.forEach((w) => {
         const hits = rows.filter((r) => String(r.CD_ITEM) === w.code);
         if (hits.length !== 1) { skip.push([w.code, w.name, hits.length ? "MIS에 두 줄" : "MIS 이번 달 목록에 없음"]); return; }
@@ -1020,7 +1020,9 @@
         todo.push(w); prev.push([w.code, q]); if (q) over.push([w.code, w.name, q, w.q]);
       });
       // 한 품목 넣기 → true 들어감 · false 못 넣음(까닭은 skip 에). 12/31: MIS는 "이월+입고가 0이면 재고는 0만" 같은 규칙으로 값을 되돌림 → 그 품목만 건너뜀
-      const put = (w, first) => {
+      // 12/31 KM "최대 예상 재고수량보다 많습니다 … 으로 뜨면 입력 가능한 수량으로 맞춰서 넣어": 이월 + 입고 − 출고까지만 넣고 cut 에 남김
+      const maxOf = (r) => { const v = ["INIT_STOCK_QTY", "IN_QTY", "OUT_QTY"].map((k) => (blank(r[k]) ? 0 : num(r[k]))); return v.every((x) => x != null && isFinite(x)) ? Math.floor((v[0] + v[1] - v[2]) * 100 + 1e-6) / 100 : null; };
+      const put = (w, first, again) => {
         const rs = L.raw(G), i = rs.findIndex((r) => String(r.CD_ITEM) === w.code), was = rs[i][F], n0 = notes.length;
         W.__regPut = () => {
           $(G).datagrid("beginEdit", i); const e = $(G).datagrid("getEditor", { index: i, field: F });
@@ -1033,6 +1035,11 @@
         if (err) throw err;
         clickBox(); const v = qOf(L.raw(G)[i]), said = notes.slice(n0), ask = said.find((x) => /^확인: /.test(x)), no = said.find((x) => x && !/^확인: /.test(x));
         if (ok && !same(v, w.q) && v != null && Math.abs(v - w.q) < 0.0501 && same(v * 10, Math.round(v * 10))) { round.push([w.code, w.name, w.q, v]); w.q = v; } /* MIS 칸이 소수 한 자리로 반올림 */
+        const top = maxOf(L.raw(G)[i]);
+        if (!again && said.some((x) => /최대\s*예상\s*재고수량보다\s*많/.test(x)) && top != null && top >= 0 && top < w.q - 0.0051) {
+          const full = w.q; w.q = top; if (put(w, false, true)) { cut.push([w.code, w.name, full, w.q]); return true; }
+          w.q = full; const s = skip[skip.length - 1]; if (s && s[0] === w.code) s[2] = `${s[2].replace(/ \(센 값.*$/, "")} (센 값 ${full} · 최대 ${top}도 안 들어감)`; return false;
+        }
         if (ok && same(v, w.q)) { if (ask) more.push([w.code, w.name, w.q, ask.slice(4, 124)]); return true; }
         if (first && !no) throw new Error(`${w.name} 재고수량 칸에 값이 안 들어감 (저장 안 함)`);
         if (!no && !same(v, num(was))) L.raw(G)[i][F] = was;
@@ -1062,7 +1069,7 @@
       const zero = (rows || []).filter((r) => !blank(r.CD_ITEM) && !qOf(r)).map((r) => [String(r.CD_ITEM), String(r.NM_ITEM || "").trim().slice(0, 40), blank(r[F]) ? "" : 0, String(r.NM_MCODE || "").trim().slice(0, 10)]);
       const msgs = [...new Set(notes.filter((x) => x && !/^확인: /.test(x)))].slice(0, 5).map((x) => x.slice(0, 100));
       if (stop) { try { diag.code = [W.fn_Save, W.fn_GridAfterEdit].map((f) => String(f || "").replace(/\d{5,}/g, "#").slice(0, 3000)); } catch (e) {} } /* 저장이 안 되면 화면 코드(글자만)를 남겨 고칠 수 있게 */
-      await set("invPushRes", { id: base.id, ym, at: Date.now(), n: want.length, saved: okN, same: want.length - skip.length - todo.length, bad, skip, over: over.filter((x) => !skip.some((y) => y[0] === x[0])), round, more, prev, zero: rows ? zero : null, all: rows ? rows.length : 0, msgs, stop });
+      await set("invPushRes", { id: base.id, ym, at: Date.now(), n: want.length, saved: okN, same: want.length - skip.length - todo.length, bad, skip, over: over.filter((x) => !skip.some((y) => y[0] === x[0])), cut, round, more, prev, zero: rows ? zero : null, all: rows ? rows.length : 0, msgs, stop });
       const good = !bad.length && !stop && !!rows;
       return finish(good, `${+ym.slice(5)}월 실사재고 ${okN}/${want.length}품목 저장 확인${bad.length ? ` · 안 들어감 ${bad.length}` : ""}${skip.length ? ` · 못 넣음 ${skip.length}` : ""}${rows ? ` · 0이거나 빈 품목 ${zero.length}` : ""}${stop ? "\n" + stop : ""}${msgs.length && !good ? "\nMIS 안내: " + msgs[0] : ""}`, {}, !stop);
     } catch (e) {
