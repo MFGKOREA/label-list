@@ -1,10 +1,10 @@
 {
  "v": "2.0.0",
- "h": "d10a24892fb2803b",
+ "h": "c1407580be8d29a4",
  "files": {
   "auto.js": "2acacbf9e58091f1a772745cbccdaac08738f62b561df44aed9087d3918e56c3",
-  "bg.js": "50a540174eed9ea2f0a9e37b7d9eb453622709635f9f3bb23c413da6afdaa320",
-  "build.js": "32a416bc4bd8c46bd3c988de757f37d5cbe3598ed70b65e1abd55bd0b4ea1974",
+  "bg.js": "ed7c97cc36f47acc45ada04b28967cfa66bb8518d0e9fc29881cc0391a9da6dc",
+  "build.js": "37ad3857a09e2553f90d4c6900b4478c089475aa9eaf3d266565bf2aef7b3e46",
   "common.js": "9ce39ea7cd6ad1a590aab471e2adc8e9533a80415b61bf4b81bd3c8b6ba99468",
   "diag.js": "b1a585211f16fd728f02ed5967c4a271b7540697ea8e9201dc68761c3fec72ee",
   "gw-watch.ps1": "c5f15ed55fb925cbc2004354d3799d568a4b76f37ef7251e49fc5c3aae61efb4",

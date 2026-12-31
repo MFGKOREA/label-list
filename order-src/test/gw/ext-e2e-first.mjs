@@ -37,4 +37,8 @@ if (want("F")) { // HR 읽기 탭이 열려 있음
 if (want("G")) { // 누르고 → 새 전송을 또 누름: 앞 창은 닫고 새것을
   await W.clean(); let go; W.S.misHold = new Promise((r) => (go = r)); await W.press(); await until(async () => { const j = await W.job(); return j && j.stage === "mis"; }, 40000, 80); go(); W.S.misHold = null; await order("G 여는 중에 다시 누름", 25); await W.calm();
 }
+if (want("H")) { // 미리 준비 창(지금은 계획표에서 꺼 둠)이 전송을 받아 끝까지 — 화면의 번호가 달라 '화면이 새로 뜸'으로 잘못 멈추던 것
+  await W.clean(); W.S.ajax = { search: 1500, save: 1200 }; /* 넣는 데 몇 초 걸려야 감시가 돎 */ await W.sw(() => { const at = Date.now(); return openJob("order", "w" + at, "발주 입력 중 → MIS 주문등록 미리 열기", { job: { warm: { at, last: at, ttl: 600e3 } } }).then(() => 1); }); /* 여는 때 판단(한국 08~22시)은 periodic.test 가 봄 */ const j = await until(async () => { const x = await W.job(); return x && x.warm && x.stage === "start" ? x : null; }, 60000);
+  ok(j, "H 미리 연 창이 주문등록까지 감", await W.logs(4)); await order("H 미리 연 창으로", 5); await W.calm();
+}
 await W.close(); process.exit(end());

@@ -562,7 +562,7 @@ async function orderJob(job, x) {
     if (orderIn) {
       const st = job.stage;
       await lock(async () => { const { tried = {} } = await get("tried"); await put({ tried: Object.fromEntries([...Object.entries(tried), ["o" + p.id, now]].slice(-10)) }); }); // 같은 전송은 한 번만
-      await mutJob((j) => { j.id = "o" + p.id; j.warm = null; j.warmUsed = 1; j.tm = { ...(j.tm || {}), adopt: Math.round((now - (p.at || now)) / 100) / 10, prep: Math.round((now - j.openedAt) / 100) / 10 }; j.openedAt = now; }); // tm: adopt = 폰 누른 뒤 이 창이 받기까지, prep = 미리 열어 둔 시간
+      await mutJob((j) => { j.mark0 = j.id; j.id = "o" + p.id; j.warm = null; j.warmUsed = 1; j.tm = { ...(j.tm || {}), adopt: Math.round((now - (p.at || now)) / 100) / 10, prep: Math.round((now - j.openedAt) / 100) / 10 }; j.openedAt = now; }); // tm: adopt = 폰 누른 뒤 이 창이 받기까지, prep = 미리 열어 둔 시간 · mark0: 화면에는 미리 열 때의 번호가 적혀 있음 (그것도 내 화면)
       await log(`미리 연 창이 전송을 받음 → 바로 넣기${st === "start" ? "" : " (MIS 여는 중)"}`);
       if (st === "start") { const ok = await kick(job.misTab); if (!ok) await log("자동 대기를 바로 못 깨움 (20초 안에 스스로 받음)", { quiet: true }); }
       return;
@@ -631,7 +631,7 @@ async function yieldTo(job, how, x) {
 async function runWatch(job, d, now, L) {
   const n = job.n || {}, p = d.misPush || {}, sp = d.salesPush || {}, order = job.kind === "order";
   if (now - (n.peekAt || 0) < 2e3) return;
-  const v = await peek(job.misTab), seen = v && v.mark === job.id, mine = order && seen && v.prog && !!p.by, idle = !order && seen && !v.sales;
+  const v = await peek(job.misTab), seen = v && (v.mark === job.id || (!!job.mark0 && v.mark === job.mark0)), mine = order && seen && v.prog && !!p.by, idle = !order && seen && !v.sales;
   job = (await mutJob((j) => { j.n.peekAt = now; if (seen) { j.n.mark = 1; j.n.lost = 0; } else if (v && j.n.mark) j.n.lost = (j.n.lost || 0) + 1; j.n.quiet = idle ? j.n.quiet || now : 0; if (mine) j.by = p.by; })) || job;
   if ((job.n.lost || 0) >= 2) return lostRun(job, d, now, "MIS 화면이 새로 떠서");
   if (job.n.quiet && now - job.n.quiet > 40e3 && "s" + sp.id === job.id && /^(pending|running)$/.test(sp.status)) return lostRun(job, d, now, "다 읽었지만 결과를 시트에 못 적어서"); // 스크립트는 끝났는데 시트엔 '읽는 중'
