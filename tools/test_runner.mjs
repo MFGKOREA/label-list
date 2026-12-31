@@ -19,6 +19,8 @@ put("order-src/test/bad.mjs", 'console.log("✓ 하나");console.log("✗ 둘이
 r = run("--app"); ok("실패 하나면 끝값 1, 까닭 한 줄과 기록 자리가 나옴", r.c === 1 && /bad\.mjs.*✗ 둘이 다름/.test(r.o) && /기록 \/.*bad\.mjs/.test(r.o), r.o); del("order-src/test/bad.mjs");
 put("order-src/test/skip.mjs", 'console.log("✓ 앞의 하나");console.log("jsdom 이 없어 나머지 9개 (건너뜀)");\n');
 r = run("--app"); ok("앞의 몇 개가 되고 끝값이 0 이어도 말없이 건너뛴 것이 있으면 실패로 셈", r.c === 1 && /↷ skip\.mjs/.test(r.o) && /건너뜀 1/.test(r.o), r.o); del("order-src/test/skip.mjs");
+const SAY = { "vendoroff 29/29": "29/29", "parseQty 통과 6": "6/6", "오류 없음": "ok", "label tests ok": "ok", "모두 통과: 17": "17/17", "합계: 통과 3 · 실패 0": "3/3", "# pass 9\\n# fail 0": "9/9" }; Object.keys(SAY).forEach((k, i) => put(`order-src/test/say${i}.mjs`, `console.log("${k}");\n`)); /* 저장소의 시험들이 실제로 쓰는 끝 글 */
+r = run("--app", "--only", "say"); ok("시험마다 다른 끝 글을 모두 셈 (통과한 시험을 '아무것도 안 봄'이라고 하지 않음)", r.c === 0 && Object.values(SAY).every((v, i) => new RegExp(`✓ say${i}\\.mjs {2}${v} `).test(r.o)), r.o); Object.keys(SAY).forEach((k, i) => del(`order-src/test/say${i}.mjs`));
 put("order-src/test/none.mjs", "const nothing = 1;\n");
 r = run("--app"); ok("아무것도 안 보고 끝난 시험은 실패", r.c === 1 && /none\.mjs.*아무것도 보지 않고/.test(r.o), r.o); del("order-src/test/none.mjs");
 put("order-src/test/away.mjs", 'try { await fetch("https://sheet.example.org/exec?api=1"); } catch (e) {} console.log("✓ 통과한 척");\n');

@@ -25,6 +25,7 @@ const NOT = [
   [/^order-src\/test\/bt\//, "백테스트 도구 (옛 화면·시트 사본으로 숫자를 잼. 통과·실패가 없음)"],
   [/^order-src\/test\/regress\.mjs$/, "옛 화면과 견주는 도구 (--save 로 저장한 것이 있어야 함)"],
   [/-bench\.mjs$/, "걸린 시간을 재는 도구 (통과·실패가 없음, 5~10분)"],
+  [/^order-src\/test\/ux-(align|audit)\.mjs$/, "화면의 줄·글자·누르는 자리를 재서 찍는 도구 (통과·실패가 없음)"],
 ];
 // 시트 사본이 있어야 도는 시험: 파일 맨 위 '사용:' 줄에 <kv.json> 이나 <사본 폴더> 가 적힌 것
 const kvWant = (t) => { const u = (/사용:[^\n]*/.exec(t) || [""])[0]; return /<[^>]*(폴더|kv\.json 이 든)[^>]*>/.test(u) && /사본|kv/.test(u) ? "dir" : /<[^>]*kv[^>]*>/.test(u) ? "file" : ""; };
@@ -62,8 +63,8 @@ const list = all.filter((t) => (!grp.length || grp.includes(t.group)) && (!has("
 if (has("--list")) { list.forEach((t) => console.log(`${t.group.padEnd(5)} ${t.chrome ? "크롬" : "    "} ${t.kv ? "사본" : "    "} ${t.f}`)); off.forEach((t) => console.log(`${t.group.padEnd(5)} 안 돌림   ${t.f} — ${t.why}`)); process.exit(0); }
 const count = (o) => { let m; const last = (re) => { const a = [...o.matchAll(re)]; return a.length ? a[a.length - 1] : null; };
   if ((m = last(/(?:통과|합계[^\n]*통과)\s*(\d+)\s*[·,]\s*실패\s*(\d+)/g))) return `${m[1]}/${+m[1] + +m[2]}`; if ((m = last(/(\d+)개 통과\s*[·,]\s*(\d+)개 실패/g))) return `${m[1]}/${+m[1] + +m[2]}`;
-  if ((m = last(/모두 통과 \((\d+)개\)/g))) return `${m[1]}/${m[1]}`; if ((m = last(/실패 (\d+)개 ?\/ ?(\d+)/g))) return `${m[2] - m[1]}/${m[2]}`; if ((m = last(/(\d+)\s*\/\s*(\d+)\s*(?:통과|개 통과)/g)) || (m = last(/[✓✗] [^\n]*: (\d+)\/(\d+)\s*$/gm))) return `${m[1]}/${m[2]}`;
-  if ((m = last(/(\d+)개 통과\s*$/gm))) return `${m[1]}/${m[1]}`; if (/tests ok\b/.test(o)) return "ok";
+  if ((m = last(/모두 통과(?: \((\d+)개\)|: (\d+)\s*$)/gm))) return `${m[1] || m[2]}/${m[1] || m[2]}`; if ((m = last(/실패 (\d+)개? ?\/ ?(\d+)/g))) return `${m[2] - m[1]}/${m[2]}`; if ((m = last(/(\d+)\s*\/\s*(\d+)\s*(?:통과|개 통과)/g)) || (m = last(/(?:[✓✗] [^\n]*:|^[\w.-]+) (\d+)\/(\d+)\s*$/gm))) return `${m[1]}/${m[2]}`;
+  if ((m = last(/(?:(\d+)개 통과|^[\w.-]+ 통과 (\d+))\s*$/gm))) return `${m[1] || m[2]}/${m[1] || m[2]}`; if (/tests ok\b|^오류 없음\s*$/m.test(o)) return "ok";
   if ((m = last(/^# pass (\d+)/gm))) { const f = last(/^# fail (\d+)/gm); return `${m[1]}/${+m[1] + (f ? +f[1] : 0)}`; } const g = (o.match(/^\s*(통과|✓|OK|ok|PASS)/gm) || []).length, b = (o.match(/^\s*(실패|✗|NG|FAIL|not ok)/gm) || []).length; return g + b ? `${g}/${g + b}` : ""; };
 const env = { ...process.env, TZ: process.env.TZ || "", NODE_NO_WARNINGS: "1" }; if (!process.env.TZ) delete env.TZ;
 const TURN = "[차례]", one = (t) => new Promise((res) => { // 크롬 차례를 기다리는 동안은 시험 시간으로 안 셈 (여럿이 나눠 쓰는 컴퓨터에서 20분을 기다린 적이 있음)
