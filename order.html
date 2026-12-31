@@ -7802,6 +7802,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       codesOf(it).forEach((c) => used.add(c));
       const c = (db.itemCfg || {})[it.key] || {};
       rows.push({ key: it.key, it, code: mr ? mr.code : String(it.code), name, unit: invUnitName(it) || (mr ? mr.unit : ""), mis: mr, stop: !mr && /사용중단/.test(it.name), g: it.ledgerOnly ? "수불현황에만" : (LOCS.find((x) => x[0] === locOf(it)) || LOCS[0])[1], gi: it.ledgerOnly ? 7 : Math.max(0, L.indexOf(locOf(it))), ro: num(c.ro) || 999 });
+      /* 12/31 KM "레드어니언도 남아있는데": 깐양파로 바뀐 뒤 남은 레드어니언은 다른 물건 → 옛 코드로 따로 셈 (바로 아래 줄) */
+      const ox = mr && INV_KEEP.has(mr.code) && byCode.get(INV_KEEP.get(mr.code)); if (ox) { const q = rows[rows.length - 1]; rows.push({ key: "mis:" + ox.code, it: null, code: ox.code, name: ox.name, unit: ox.unit, mis: ox, g: q.g, gi: q.gi, ro: q.ro + 0.5, misOnly: true, stop: false }); }
     });
     // MIS 실사 목록에는 있는데 앱 목록(보이는 BOH 식자재)에 없는 품목: MIS 단위로 셈. FOH로 표시된 앱 품목은 뺌(KM)
     const fohCodes = new Set(M.items.filter((it) => (it.foh || invSup(it)) && !addOn(it)).flatMap(codesOf));
@@ -7932,6 +7934,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   //  대상: "p:프랩id" · "x:레시피 이름"(인벤토리 목록 밖 프랩) · "r:원자재 키". KM이 카드에서 고친 이름은 invNames 에 기억 → 다음 사진부터 그대로
   //  그릇 무게: 12/31 KM이 준 팬 무게표 그대로(BMP만 11/30 KM 값). 표에 없는 것(1/9 2인치 등)이나 깊이를 안 적은 것은 카드로 묻는다
   const PH_PANS = [["", "그릇 없음", 0], ["94", "1/9 4인치", 110], ["94d", "1/9 4인치 드레인", 132], ["9m", "1/9 메탈", 168], ["66", "1/6 6인치", 246], ["66d", "1/6 6인치 드레인", 280], ["64", "1/6 4인치", 152], ["64d", "1/6 4인치 드레인", 184], ["6m", "1/6 메탈", 308], ["36", "1/3 6인치", 396], ["36d", "1/3 6인치 드레인", 472], ["34", "1/3 4인치", 300], ["34d", "1/3 4인치 드레인", 378], ["3m", "1/3 메탈", 478], ["26", "1/2 6인치", 568], ["26d", "1/2 6인치 드레인", 724], ["24", "1/2 4인치", 476], ["24d", "1/2 4인치 드레인", 630], ["2m", "1/2 메탈", 670], ["F6", "Full 6인치", 1192], ["F6d", "Full 6인치 드레인", 1566], ["F4", "Full 4인치", 916], ["F4d", "Full 4인치 드레인", 1288], ["bs", "BMP 작은 것", 370], ["bl", "BMP 큰 것", 590], ["?", "모르는 그릇", 0]];
+  const INV_KEEP = new Map([["340000116", "340000142"]]); // 새 코드 → 아직 따로 세는 옛 코드 (깐양파 → 레드어니언)
   const INV_OFF = /건조크랜베리|구운아몬드슬라이스/; // 12/31 KM "아몬드, 크랜베리는 제외하자": 재고표 사진 · MIS 전송에서 뺌
   const PH_UNITS = [["g", "g"], ["kg", "kg"], ["PK", "PK·통"], ["EA", "낱개"], ["X", "X"], ["포션", "포션"], ["팬", "팬(개)"]];
   const phKey = () => "invPh." + invDay(), phRows = () => Object.entries(db[phKey()] || {}).filter(([k, r]) => k !== "_at" && r && Array.isArray(r.q)).sort((a, b) => (a[0] < b[0] ? -1 : 1));
