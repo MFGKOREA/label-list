@@ -5053,8 +5053,8 @@
       if (String(a.v ?? "").trim() === "" || !isFinite(v) || v < 0) return no("양을 적어 주세요");
       if (u === "g" || u === "kg") {
         if (a.c === "?" || !pan) return no("그릇 무게를 몰라요 · 그릇을 고르거나 그릇 뺀 g으로");
-        const w = u === "kg" ? v * 1000 : v; if (pan[0] && w <= pan[2]) return no(`빈 그릇(${pan[2]}g)보다 가벼워요`);
-        const n = w - pan[2]; g += n;
+        const w = u === "kg" ? v * 1000 : v; if (pan[0] && w < pan[2] * 0.95) return no(`빈 그릇(${pan[2]}g)보다 가벼워요`);
+        const n = Math.max(0, w - pan[2]); /* 12/31 KM "팬 무게는 내가 적은 기준으로, 조금 적을 수도 있음": 5% 안에서 가벼우면 거의 빈 팬 = 0g */ g += n;
         if (tg.x) return add(invPrepRaw(M, tg.x, n, "g"));
         const per = tg.r.it ? invPer(tg.r.it) : 0; if (!per) return no(`1${tg.r.unit || "개"} 무게를 몰라요 · PK나 낱개로`);
         return m.set(tg.r.key, (m.get(tg.r.key) || 0) + n / per);
@@ -5079,7 +5079,7 @@
     return String(text || "").split("\n").map((l) => l.split("\t").map((x) => x.trim())).filter((a) => a.length >= 3 && a[0]).map(([n, no, amt, sure]) => {
       let bad = "";
       const q = String(amt).split(/\s\+\s/).map((t) => {
-        const k = /^(?:(1\/[2369]|Full|BMP작은것|BMP큰것|기타)(?:\s+(\d+)인치)?(\s+드레인)?(\s+메탈)?\s+)?([\d.,]+)\s*(g|kg|ml|l|pk|ea|x|포션|팬)$/i.exec(t.trim());
+        const k = /^(?:(1\/[2369]|Full|BMP작은것|BMP큰것|기타)(?:\s+(\d+)인치)?(\s+드레인)?(\s+메탈)?\s+)?([\d.,]+)\s*(g|kg|ml|l|pk|ea|x|포션|팬)$/i.exec(t.trim().replace(/^(?!1\/|full|BMP)\D*?[가-힣][^\d+]*(?=[\d.,]+\s*(?:g|kg|ml|l)$)/i, "기타 "));
         if (!k || !isFinite(Number(k[5].replace(/,/g, "")))) { bad = "양을 또렷이 못 읽었어요"; return { c: "", v: "", u: "g" }; }
         const f = k[1] && /^(1\/|full)/i.test(k[1]) ? k[1].replace("1/", "").replace(/full/i, "F") : "", dep = k[4] ? "m" : (k[2] || (f === "9" ? "4" : "")) + (k[3] ? "d" : "");
         let c = !k[1] ? "" : f ? f + dep : k[1] === "BMP작은것" ? "bs" : k[1] === "BMP큰것" ? "bl" : "?";
@@ -5126,9 +5126,9 @@
         `<div class="ph-act"><button type="button" data-phmore>+ 한 줄 더</button><button type="button" class="on" data-phok>합계에 넣기</button></div></div>`;
     };
     const line = ([id, r, c]) => { const t = (T.get(r.to) || {}).t || ""; return `<button type="button" class="ph-row" data-phedit="${esc(id)}"><span class="ph-n">${esc(t)}<small>${esc([phNorm(t) === phNorm(r.n) ? "" : r.n, phAmtTxt(r)].filter(Boolean).join(" · "))}</small></span><span class="ph-g">${c.g ? won(Math.round(c.g)) + "g" : ""}</span><span class="ph-out">${phOutTxt(M, c.m)}${c.miss.length ? ` <b class="inv-bad">빠진 재료: ${c.miss.map(esc).join(", ")}</b>` : ""}</span></button>`; };
-    return `<label class="inv-cta ph-cta${phBusy ? " busy" : ""}">${phBusy ? "사진 읽는 중…" : "재고표 사진 넣기"}<small>${phBusy ? "앱을 켜 두세요" : "읽고 원자재로 바꿔 합계에 더해요"}</small><input type="file" id="phFile" accept="image/*" multiple${phBusy ? " disabled" : ""}></label>` +
+    return `<label class="inv-cta ph-cta${phBusy ? " busy" : ""}">${phBusy ? "사진 읽는 중…" : "재고 입력"}<small>${phBusy ? "앱을 켜 두세요" : "재고표 사진 → 원자재로 바꿔 합계에"}</small><input type="file" id="phFile" accept="image/*" multiple${phBusy ? " disabled" : ""}></label>` +
       (phErr ? `<p class="ph-err" role="alert">${esc(phErr)}</p>` : "") +
-      (todo.length ? `<div class="inv-h"><span>확인할 것</span><small>${todo.length}</small></div>${todo.map(card).join("")}` : "") +
+      (todo.length ? `<div class="inv-h"><span>체크 필요</span><small>${todo.length}</small></div>${todo.map(card).join("")}` : "") +
       (done.length ? `<div class="inv-h"><span>환산한 것</span><small>${done.length}</small></div>${done.map(line).join("")}` : "") +
       `<div class="ph-foot"><button type="button" class="inv-xadd" data-phnew>+ 손으로 한 줄 추가</button><button type="button" class="ph-man" data-phman aria-expanded="${phMan}">프랩 목록에 직접 적기 ${phMan ? "닫기" : "열기"}</button></div>`;
   }
@@ -5159,7 +5159,7 @@
     if (!rows.length) { toast("보낼 재고가 없어요"); return; }
     const msg = [`${ym.slice(0, 4)}년 ${+ym.slice(5)}월 실사재고에 ${rows.length}품목을 넣고 저장할까요?`, +invDay().slice(8) <= 5 ? "지난달 마감이면 취소하고 위 날짜를 지난달 말일로 바꿔 주세요." : "",
       half.length ? `프랩에 든 양만 있고 원자재는 안 센 ${half.length}품목: ${few(half.map((r) => r.name))}` : "",
-      todo.length ? `안 센 ${todo.length}품목은 MIS를 그대로 둬요: ${few(todo.map((r) => r.name))}` : "", noFx.length ? `단위를 몰라 못 넣는 ${noFx.length}품목: ${few(noFx.map((r) => r.name))}` : "", T.phTodo ? `사진에서 확인할 것 ${T.phTodo}개는 합계에 없어요.` : ""].filter(Boolean).join("\n\n");
+      todo.length ? `안 센 ${todo.length}품목은 MIS를 그대로 둬요: ${few(todo.map((r) => r.name))}` : "", noFx.length ? `단위를 몰라 못 넣는 ${noFx.length}품목: ${few(noFx.map((r) => r.name))}` : "", T.phTodo ? `사진에서 체크 필요 ${T.phTodo}개는 합계에 없어요.` : ""].filter(Boolean).join("\n\n");
     if (!(await unlock()) || !confirm(msg)) return;
     regBusy = true; renderInv();
     try {
@@ -5223,7 +5223,7 @@
       (todoN && todoN < need + preps.length ? `<button type="button" data-f="todo" aria-pressed="${invFilter === "todo"}">안 센 것 ${todoN}</button>` : "") +
       (chkN ? `<button type="button" class="chk" data-f="chk" aria-pressed="${invFilter === "chk"}">확인 필요 ${chkN}</button>` : "");
     $("invFilt").hidden = shut || !$("invFilt").innerHTML;
-    $("invSum").innerHTML = `<span>원자재 <b>${rc}</b>/${need} · 프랩 ${byPic ? `<b>${T.phN + pc}</b>줄${T.phTodo ? ` · 확인할 것 <b>${T.phTodo}</b>` : ""}` : `<b>${pc}</b>/${preps.length}`}</span><span class="inv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done * 100)}"><i style="width:${(done * 100).toFixed(1)}%"></i></span>`;
+    $("invSum").innerHTML = `<span>원자재 <b>${rc}</b>/${need} · 프랩 ${byPic ? `<b>${T.phN + pc}</b>줄${T.phTodo ? ` · 체크 필요 <b>${T.phTodo}</b>` : ""}` : `<b>${pc}</b>/${preps.length}`}</span><span class="inv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done * 100)}"><i style="width:${(done * 100).toFixed(1)}%"></i></span>`;
     const fmtRaw = (m) => [...m].map(([k, v]) => { const it = M.items.find((i) => i.key === k); return `${esc(it ? it.name : k)} ${invF(v)}${esc(it ? invUnitName(it) : "")}`; }).join(" · ");
     // 11/29 KM "입력하고 엔터 아래로 내려가게": 아이폰 숫자 키패드(inputmode=decimal)엔 엔터 키가 없음 → 칸 옆 [다음] 단추가 엔터와 같은 일(저장하고 다음 품목 칸으로)
     const plusBtn = (part, id) => `<button type="button" class="inv-plus" data-plus="${part}" data-pid="${esc(id)}" aria-label="더하기" tabindex="-1">+</button>` + (part === "raw" || part === "prep" || part === "pan" ? `<button type="button" class="inv-plus inv-next" data-next="${part}" data-pid="${esc(id)}" aria-label="저장하고 다음 품목" tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>` : "");
@@ -5282,7 +5282,7 @@
         !hasMis ? "MIS 실사재고 품목을 아직 못 읽었어요 — 앱 단위로만 보여요." : "",
         noFx.length ? `단위를 못 맞춘 품목 ${noFx.length}개 — 아래 표의 빨간 줄에 "앱 1 = MIS ?"를 넣어 주세요.` : "",
         T.part.length ? `일부 재료를 못 바꾼 프랩 ${T.part.length}개: ${T.part.map(esc).join(", ")} — 그 재료는 원자재 칸에 직접 더해 주세요.` : "",
-        T.phTodo ? `사진에서 확인할 것 ${T.phTodo}개가 아직 합계에 안 들어갔어요 — 프랩 탭에서 넣어 주세요.` : "",
+        T.phTodo ? `사진에서 체크 필요 ${T.phTodo}개가 아직 합계에 안 들어갔어요 — 프랩 탭에서 넣어 주세요.` : "",
         T.bad.length ? `원재료로 못 바꾼 것 ${T.bad.length}개: ${T.bad.map(esc).join(", ")} — 원자재 칸에 직접 넣어 주세요.` : "",
         T.extra.length ? `목록 밖 품목으로 환산된 프랩 재료: ${T.extra.map((x) => `${esc(x.name)} ${invF(x.v)}${esc(x.unit)}`).join(", ")}` : "",
         todo.length ? `아직 안 센 MIS 품목 ${todo.length}개: ${todo.map((r) => esc(r.name)).join(" · ")}` : "",
@@ -5355,7 +5355,7 @@
     const y = window.scrollY; renderInv(); window.scrollTo(0, y);
     const n = a ? $("invBody").querySelector(`input[data-part=rawx][data-id="${CSS.escape(key + "|" + (ps.length - 1))}"]`) : null; if (n) n.focus({ preventScroll: true });
   });
-  // 재고표 사진 · 확인할 것 카드 (초안은 phDraft, [합계에 넣기]를 눌러야 저장)
+  // 재고표 사진 · 체크 필요 카드 (초안은 phDraft, [합계에 넣기]를 눌러야 저장)
   const phAt = (el) => { const c = el.closest("[data-ph]"), id = c && c.dataset.ph, r = id && (db[phKey()] || {})[id]; if (!r) return null; if (!phDraft.has(id)) phDraft.set(id, { to: r.to || "", q: r.q.map((a) => ({ ...a })) }); return { id, r, d: phDraft.get(id) }; };
   const phDraw = () => { const y = window.scrollY; renderInv(); window.scrollTo(0, y); };
   const phSet = (e) => { const f = e.target.dataset && e.target.dataset.phf; if (!f) return false; const a = phAt(e.target); if (!a) return true; if (f === "to") a.d.to = e.target.value; else a.d.q[+e.target.dataset.i][f] = e.target.value.trim(); return true; };

@@ -86,7 +86,7 @@ ok(!(await p.$eval("#v-inv", (v) => v.hidden)) && (await p.$$("#invBody input[da
     ["모짜", no(/모짜렐라슈레드/), "1/3 6인치 1396 g", "확실"], // 1396 − 396 = 1,000g / 2.5kg = 0.4
     ["체다", no(/숙성체다/), "기타 300 g", "확실"], // 모르는 그릇 → 확인
     ["소스", no(/^머쉬룸 소스$/), "2 X", "소스가 두 가지"], // 애매 → 확인
-    ["뭔지모름", 0, "3 EA", "확실"], ["빈 팬", no(/모짜렐라슈레드/), "1/6 6인치 200 g", "확실"]];
+    ["뭔지모름", 0, "3 EA", "확실"], ["빈 팬", no(/모짜렐라슈레드/), "1/6 6인치 200 g", "확실"]]; // 246g의 5% 아래보다 가벼움
   phAns = say.map((a) => a.join("\t")).join("\n");
   await p.click("#invSeg [data-iv=prep]"); if (await p.$("[data-phman][aria-expanded=true]")) await p.click("[data-phman]");
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"), send = async () => { await p.setInputFiles("#phFile", { name: "a.png", mimeType: "image/png", buffer: png }); await p.waitForFunction(() => !document.querySelector(".ph-cta.busy")); await p.waitForTimeout(150); };
@@ -109,14 +109,15 @@ ok(!(await p.$eval("#v-inv", (v) => v.hidden)) && (await p.$$("#invBody input[da
   await p.click("#invSeg [data-iv=sum]"); await p.waitForTimeout(200);
   const tot = await p.evaluate(() => [...document.querySelectorAll(".inv-t tbody tr")].map((r) => [...r.children].map((c) => c.textContent))), g = (re) => tot.find((r) => re.test(r[0]));
   ok(g(/모짜렐라슈레드/)[2] === "0.4" && g(/숙성체다/)[2] === "0.15", "합계에 사진 몫이 들어감 " + JSON.stringify(g(/모짜렐라슈레드/)));
-  ok(/사진에서 확인할 것 1개/.test(await p.textContent(".inv-issues")), "합계 탭에 아직 안 넣은 줄 1개 알림");
+  ok(/사진에서 체크 필요 1개/.test(await p.textContent(".inv-issues")), "합계 탭에 아직 안 넣은 줄 1개 알림");
   await p.click("#invSeg [data-iv=prep]"); await send(); s = await st();
   ok(s.card.filter((x) => /이미 있어요/.test(x)).length >= 2 && s.row.filter((x) => /모짜렐라/.test(x)).length === 1, "같은 사진을 또 보내도 두 번 안 더함(카드로)");
   await p.locator(".ph-row").first().click(); const v = p.locator(".ph-card [data-phf=v]").first(); ok(await v.isVisible(), "환산한 줄을 누르면 고치는 카드");
   phFail = true; await send(); ok(/바빠요/.test(await p.textContent(".ph-err")), "읽기 실패는 까닭을 보여 줌"); phFail = false;
   const w = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); ok(w <= 0, "390px 옆으로 안 넘침");
-  const pz = await p.evaluate(() => window.__orderCalc.phParse(["1/9 4인치 드레인 175 g", "1/9 2인치 275 g", "1/3 드레인 614 g", "1/6 메탈 500 g", "2 PK + 1/3 4인치 1,233 g", "Full 4인치 드레인 2.5 kg", "이상"].map((x) => "가\t1\t" + x + "\t확실").join("\n")).map((r) => [r.q.map((a) => a.c + ":" + a.v + a.u).join("+"), !!r.why]));
-  ok(JSON.stringify(pz) === JSON.stringify([["94d:175g", false], ["?:275g", true], ["?:614g", true], ["6m:500g", false], [":2PK+34:1233g", false], ["F4d:2.5kg", false], [":g", true]].map(([a, b]) => [a, b || pz[0][1]])), "팬 · 깊이 · 드레인 · 메탈 읽기, 표에 없는 2인치와 깊이 없는 1/3은 확인으로 " + JSON.stringify(pz));
+  const pz = await p.evaluate(() => window.__orderCalc.phParse(["1/9 4인치 드레인 175 g", "1/9 2인치 275 g", "1/3 드레인 614 g", "1/6 메탈 500 g", "2 PK + 1/3 4인치 1,233 g", "Full 4인치 드레인 2.5 kg", "이상", "스퀴즈 바틀 큰 것 314 g"].map((x) => "가\t1\t" + x + "\t확실").join("\n")).map((r) => [r.q.map((a) => a.c + ":" + a.v + a.u).join("+"), !!r.why]));
+  ok(JSON.stringify(pz) === JSON.stringify([["94d:175g", false], ["?:275g", true], ["?:614g", true], ["6m:500g", false], [":2PK+34:1233g", false], ["F4d:2.5kg", false], [":g", true], ["?:314g", false]].map(([a, b]) => [a, b || pz[0][1]])), "팬 · 깊이 · 드레인 · 메탈 읽기, 표에 없는 2인치와 깊이 없는 1/3은 확인으로 " + JSON.stringify(pz));
+  ok((await conv({ to: key(/모짜렐라슈레드/), q: [{ c: "64d", v: "180", u: "g" }] })).m[0][1] === 0, "빈 팬(184g)보다 조금 가벼우면 0g");
   ok((await conv({ to: key(/^판도우/), q: [{ c: "", v: "30", u: "EA" }] })).m[0][1] === 0.5, "낱개 30개 → 0.5BOX");
   while (await p.$(".ph-card [data-phdel]")) await p.locator(".ph-card [data-phdel]").first().click();
   while (await p.$(".ph-row")) { await p.locator(".ph-row").first().click(); await p.locator(".ph-card [data-phdel]").first().click(); }
