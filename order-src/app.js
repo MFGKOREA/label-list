@@ -4274,6 +4274,8 @@
     if (r.none) return -1;
     return { buy: 0 }[tierOf(r, s + inc)] ?? -1; // 발주필요만 위로
   };
+  /* 충분 아래 작은 글씨: 필요량을 채우고 남는 양(내림, 10 이상은 정수). 0.1 도 안 남으면 '딱 맞음' */
+  const extraTxt = (x, u) => { const q = x >= 10 ? Math.floor(x + 1e-6) : Math.floor(x * 10 + 1e-6) / 10; return q > 0 ? `+${q}${esc(u)} 여유` : "딱 맞음"; };
   function rowEl(it, win, inp) {
     win = orderWindowFor(it, TODAY); // 업체별 발주 요일이 있으면 그 기준 기간
     const vc = vcfg(it), offDay = !win.canOrder;
@@ -4292,7 +4294,7 @@
       const r = calc(it, win, s, inc);
       if (r.none) return { st: "unknown" };
       if (num(v.o) > 0) { const lack = r.packs > 0 ? r.orderQty - num(v.o) : 0; return lack > 1e-9 ? { st: "low", lack } : { st: "done" }; } // 앱 예상보다 적게 넣으면 표시 (11/12 KM)
-      if (!r.packs) return { st: "enough" }; // 필요(사용+안전재고) − 재고 − 입고예정이 0 이하
+      if (!r.packs) return { st: "enough", x: -r.short0 }; // 필요(사용+안전재고) − 재고 − 입고예정이 0 이하
       return { st: offDay ? "offday" : "buy", r };
     };
     const draw = () => {
@@ -4307,7 +4309,7 @@
         case "unknown": return '<span class="need none"><b>?</b></span>';
         case "low": return `<span class="need done low"><span class="lack">${r1(n.lack)}${esc(ou)} 부족</span><b>${CK}발주완료</b></span>`; /* 12/6 부족이 먼저(화면·읽기 순서 같게) */
         case "done": return `<span class="need done"><b>${CK}발주완료</b></span>`; /* 12/6 'N EA 발주'는 왼쪽 발주 칸과 같은 말이라 뺌 */
-        case "enough": return `<span class="need enough"><b>충분</b><span>필요 0${esc(it.packN ? it.boxLabel : unit)}</span></span>`;
+        case "enough": { const f = it.packN ? it.box : it.sBox || 1; return `<span class="need enough"><b>충분</b><span>${extraTxt(n.x / f, it.packN ? it.boxLabel : it.sBox ? "BOX" : unit)}</span></span>`; } /* 12/31 KM "충분이 얼마나 충분인지 작게": 재고 + 입고예정 − 필요량(사용 + 안전재고) */
         case "offday": return `<span class="need none need-idle"><b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>${DOW[dow(win.orderDay)]}요일 발주</span></span>`;
         default: return `<button type="button" class="need buy" data-q="${r.orderQty}">${por(ordToStock(it, r.orderQty))}<b>${r.orderQty}<small>${esc(it.pk.order || unit)}</small></b><span>발주필요${v.est ? '<span class="sr-only"> · 예상 재고 기준</span>' : ""}<span class="sr-only"> · 누르면 발주칸에 넣음</span></span></button>`; /* 12/7 KM "O": 누르면 발주칸에 그 수량 */ /* 12/6 점선 칸의 뜻을 화면 읽기에도 */
       }
@@ -5952,7 +5954,7 @@
         if (v.s === "") return '<span class="need none"><b>–</b><span>필요량</span></span>';
         const target = prepTarget(ex, shelf);
         let r = target - (num(v.s) * dd.f || 0);
-        if (r <= ex.e * 0.03) return '<span class="need enough"><b>충분</b></span>';
+        if (r <= ex.e * 0.03) return `<span class="need enough"><b>충분</b><span>${extraTxt(-r / dd.f, dd.u)}</span></span>`;
         if (ex.step > 1 || ex.unit === "EA") r = Math.ceil(r / (ex.step || 1) - 1e-9) * (ex.step || 1); // EA는 통으로
         v.need = +rpu(r / dd.f, dd.u, true) * dd.f; // 학습용: 이만큼 만든다고 봄
         return `<span class="need buy"><b>${rpu(r / dd.f, dd.u, true)}<small>${esc(dd.u)}</small></b><span>필요량</span></span>`;

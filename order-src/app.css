@@ -1768,7 +1768,6 @@ button.bm-row:active { background: var(--fill); }
    ⑦ '충분'은 할 일이 없는 칸이라 가장 조용하게: 연두 바탕 → 테두리만 + 회색 글자, 밑줄 '필요 0EA'는 같은 말이라 뺌 (발주·프랩 탭 같이)
    ⑧ 숫자 칸은 고정폭 숫자(tabular-nums) → 줄마다 자릿수가 위아래로 맞음 */
 .need.enough { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
-#orderList .need.enough span { display: none; }
 #orderList .fld input, #orderList .fld b, #orderList .need b, #orderList .estchip { font-variant-numeric: tabular-nums; }
 /* 12/6 KM "엑셀로 뽑아서 쓰거든": 프랩 탭 [엑셀로 저장] — 안내 줄 아래 한 줄 */
 .prepx { margin: -6px 0 12px; }
@@ -2245,3 +2244,4 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 
 /* 12/31 KM "메뉴판매로 초 업그레이드": 센 지 8일 넘은 예상 재고(판매량으로 이어 온 값)는 흐리게 + '· N일 전 셈' */
 #orderList .c-bot .estchip.old { color: var(--muted); font-weight: 600; }
+.need.enough span { white-space: nowrap; font-size: 11px; line-height: 1.25; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; text-align: center; } /* 12/31 충분 아래 "+N 여유" */
