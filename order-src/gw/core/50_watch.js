@@ -27,7 +27,7 @@ function health(D, now, o) {
     let lv = s.st === "final" ? "ok" : s.st === "night" ? (t.hm >= 12 * 60 ? "warn" : "wait") : late; if (stop && lv !== "ok") lv = "bad"; if (k === "xfer" && lv === "bad") lv = "warn";
     const v = s.st === "final" ? `${md(s.have)}까지` : s.st === "night" ? `${md(s.to)} 마감 직후 값` : s.have ? `${md(s.have)}까지` : s.st === "zero" ? "조회 실패" : "없음";
     const why = s.st === "final" ? "" : r.today > 0 ? `${hhmm(r.lastBad)} ${codeOf(r.c).t}` : s.st === "zero" ? "지난번 조회가 빈 표였음" : s.st === "night" ? "아침에 확정값으로 다시 읽음" : `${mdw(s.to)} 자료가 아직 없음`;
-    put(k, kindT(k), v, lv, K.w, why, lv === "ok" ? "" : stop ? advice(stop.c, { n: stop.n + 1 }) : w8 ? `${minT(kst(w8.at).hm)}에 스스로 다시 읽어요` : "스스로 다시 읽어요");
+    put(k, kindT(k), v, lv, K.w, why, lv === "ok" ? "" : stop ? advice(stop.c, { n: stop.n, stop: 1 }) : w8 ? `${minT(kst(w8.at).hm)}에 스스로 다시 읽어요` : "스스로 다시 읽어요");
   });
   /* 5 마감 수집 (21:45 뒤) · 오늘 주문현황 최종본 (15:35 뒤, 오늘 전송했으면) */
   if (t.hm >= 21 * 60 + 45) { const c = cellOf(D, "gross", T); put("close", "마감 수집", c ? "오늘 값 읽음" : "아직", c ? "ok" : t.hm >= 22 * 60 + 30 ? "bad" : "warn", 6, c ? "" : "문 닫은 뒤 매출을 아직 못 읽음", c ? "" : "매장 PC를 켜 두면 스스로 다시 읽어요"); }

@@ -46,8 +46,10 @@ const board = (p) => p.evaluate(() => ({ sum: document.getElementById("hlthSum")
 // ---------- 1) 발주 탭: 품절 기록 ----------
 const yest = (() => { const x = new Date(day + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); })();
 // 11/20: 사본의 그날 운영 상태(자동 수집 실패·입고현황 늦음·PC 신호 시각)에 기대지 않게, "정상인 날"로 맞춘 뒤 시험 (calm)
-const calm = (d, agAt) => { d.collectLog = [{ t: yest + " 15:23", r: "ok", why: "ok", g: 1, m: 1 }]; d.misRecvScan = { ...(d.misRecvScan || {}), to: yest }; d.misOrderScan = { ...(d.misOrderScan || {}), to: yest }; d.misAgent = { ...(d.misAgent || {}), mode: "ondemand", at: agAt }; };
-const A = await open((d) => calm(d, new Date(yest + "T22:00:00+09:00").getTime())); // 어젯밤 10시 마지막 신호(밤엔 꺼져도 정상)
+//  12/31 GW 에이전트 2.0: 판단이 공통 규칙(GWC.health) 하나로 바뀜 → 그 규칙이 보는 칸(이동현황·HR 읽은 때)과 날씨도 '정상인 날'로 맞춤
+const K = (hm, d) => new Date((d || day) + "T" + hm + ":00+09:00").getTime();
+const calm = (d, agAt) => { d.collectLog = [{ t: yest + " 15:23", r: "ok", why: "ok", g: 1, m: 1 }]; d.misRecvScan = { ...(d.misRecvScan || {}), to: yest }; d.misOrderScan = { ...(d.misOrderScan || {}), to: yest }; d.misAgent = { ...(d.misAgent || {}), mode: "ondemand", at: agAt }; d.misXferScan = { to: day, at: K("08:50"), days: 1 }; d.weather = { ...(d.weather || {}), at: K("08:00") }; if (d.hrStatus) d.hrStatus = { at: K("08:00") }; delete d.gwRuns; delete d.gwDays; };
+const A = await open((d) => calm(d, K("09:20"))); // 10분 전 신호
 const vis = await A.p.evaluate(() => {
   const C = window.__orderCalc, db = C.db(), T = C.TODAY, inp = db["input." + T] || {}, M = C.model(), out = { bad: [], n: 0, cells: 0, first: null, plain: null };
   for (const el of document.querySelectorAll("#orderList > .group .cell[data-key]")) {
@@ -77,7 +79,10 @@ await report(A.p);
 let bd = await board(A.p);
 const sold = bd.rows.find((r) => r.t === "이번 주 품절");
 ok(bd.rows.length >= 11 && sold && sold.v === "1번", `상황판 ${bd.rows.length}줄, 이번 주 품절 ${sold ? sold.v : "없음"}`);
-ok(bd.sum === "이상 없음" && bd.sumCls === "ok", `아침 9:30(어제 매출 들어오기 전), 어젯밤 PC 꺼짐: "${bd.sum}" (11시 전엔 그제까지 있으면 정상)`);
+ok(bd.sum === "이상 없음" && bd.sumCls === "ok", `아침 9:30(어제 매출 들어오기 전), 매장 PC 켜져 있음: "${bd.sum}"`);
+// 12/31 기대가 바뀜: 09:00~21:30 에 PC 신호가 한 시간 넘게 없으면 빨강과 할 일 (예전엔 16시간까지 초록 → 아침에 PC가 안 켜진 날을 낮 11시까지 몰랐음)
+const off = await A.p.evaluate((at) => { const C = window.__orderCalc, a = C.db().misAgent, was = a.at; a.at = at; const r = C.gwHealth().find((x) => x.k === "pc"); a.at = was; return r; }, K("22:00", yest));
+ok(off.s === "bad" && /^11시간 전 신호$/.test(off.v) && off.do.length > 5, `아침 9:30, 어젯밤 PC 꺼진 채: ${off.v}(${off.s}) · 할 일 "${off.do}"`);
 console.log("   " + bd.rows.map((r) => `${r.t}=${r.v}(${r.dot})`).join(" · "));
 ok(bd.rows.every((r) => /^(ok|warn|bad|none|info)$/.test(r.dot)), "점 색: 모두 ok·warn·bad·none·info 중 하나");
 if (shotDir) { await A.p.evaluate(() => document.getElementById("hlthH").scrollIntoView({ block: "start" })); await A.p.waitForTimeout(300); await A.p.screenshot({ path: shotDir + "/3-board.png" }); }
@@ -111,14 +116,16 @@ if (shotDir) { await B.p.evaluate(() => document.getElementById("hlthH").scrollI
 ok(B.errs.length === 0, "페이지 오류 " + (B.errs.length ? B.errs.slice(0, 2).join(" | ") : "없음"));
 await B.ctx.close();
 
-// ---------- 3) 같은 자료를 낮 1시에 열면: 어제 매출이 아직 없음 · 영업 중 PC 신호 없음 → 노랑 ----------
+// ---------- 3) 같은 자료를 낮 1시에 열면: 어제 매출이 아직 없음 · 영업 중 PC 신호가 한 시간째 없음 → 빨강 ----------
+// 12/31 기대가 바뀜(노랑 → 빨강): 발주 마감(14:30)까지 한 시간 반 남았는데 PC가 없으면 급한 일이고, 낮 12시까지 못 받은 어제 자료는 저절로 오지 않는 일이 많음. 폰 알림(alert.mjs)은 12시 뒤엔 '자동 수집' 줄만 보므로 알림이 늘지 않음
 // (사본에 어제 매출·합계 결과가 이미 들어 있어도 같은 조건이 되게: 어제 매출·메뉴와 매출 요청 기록을 뺌)
 const C3 = await open((d) => { calm(d, new Date(day + "T12:00:00+09:00").getTime()); delete d.salesPush; delete d["menuDay." + yest]; if ((d.forecast || {})[yest]) d.forecast[yest] = { ...d.forecast[yest], act: "" }; }, "13:00");
 await report(C3.p);
 bd = await board(C3.p);
 const g3 = (t) => bd.rows.find((r) => r.t === t) || {};
-ok(g3("실제 매출").dot === "warn" && g3("매장 PC 연결").dot === "warn" && !bd.rows.some((r) => r.dot === "bad"), `13:00: 실제 매출 ${g3("실제 매출").v}(${g3("실제 매출").dot}) · PC ${g3("매장 PC 연결").v}(${g3("매장 PC 연결").dot}) · 빨강 없음`);
-ok(/^늦음 \d+$/.test(bd.sum) && bd.sumCls === "warn", `제목 옆: "${bd.sum}"`);
+ok(g3("실제 매출").dot === "bad" && g3("매장 PC 연결").dot === "bad", `13:00: 실제 매출 ${g3("실제 매출").v}(${g3("실제 매출").dot}) · PC ${g3("매장 PC 연결").v}(${g3("매장 PC 연결").dot})`);
+ok(/^확인 필요 \d+$/.test(bd.sum) && bd.sumCls === "bad", `제목 옆: "${bd.sum}"`);
+const al = await C3.p.evaluate(() => window.__orderCalc.gwHealth().filter((h) => h.s === "bad" && h.k === "auto").length); ok(al === 0, "이 빨강들은 낮 1시 폰 알림 거리가 아님 (alert.mjs 와 같은 고르기)");
 ok(C3.errs.length === 0, "페이지 오류 " + (C3.errs.length ? C3.errs.slice(0, 2).join(" | ") : "없음"));
 await C3.ctx.close();
 
