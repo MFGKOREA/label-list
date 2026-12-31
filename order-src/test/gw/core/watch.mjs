@@ -38,6 +38,7 @@ eq("같은 일은 한 번만 · 취소는 안 알림", [AL(push({ status: "error
 { const D = good("12:10"); D.misAgent.at = at(T, "09:00"); eq("12시 준비 안 됨 한 번", [AL(D, "12:10"), AL(D, "12:10", { ["pre:" + T]: 1 })], [["pre:" + T], []]); }
 { const D = push({ status: "done", doneAt: at(T, "13:51"), fin: G.match({ 1: 3, 2: 4 }, [{ code: "1", qty: 3 }], { names: { 2: "나" } }) }); eq("최종 주문이 다르면", AL(D, "14:36"), ["fin:" + T]); ok("다른 품목 이름이 들어감", /나 4/.test(G.alerts(D, at(T, "14:36"))[0].body)); }
 { const D = good("11:30"); D.misRecvScan.to = "2026-11-18"; ["09:23", "09:40", "10:41"].forEach((t) => { D.gwRuns = G.runAdd(D.gwRuns, { id: t, k: "recv", src: "srv-heal", t0: at(T, t) - 1e3, t1: at(T, t), ok: 0, c: "empty" }); }); eq("스스로 세 번 안 된 자료", AL(D, "11:30"), [`data:${T}:recv`]); }
+{ const D = good("11:30"); D.misRecvScan.to = "2026-11-18"; D.gwRuns = null; ["09:03", "09:10", "09:30"].forEach((t) => { D.gwRuns = G.runAdd(D.gwRuns, { id: t, k: "recv", src: "pc", t0: at(T, t) - 1e3, t1: at(T, t), ok: 0, s: "MIS에 연결 안 됨 (매장 인터넷·VPN 확인 · 2번 다시 불러옴)" }); }); const a = G.alerts(D, at(T, "09:35")); eq("들어가는 길이 막힌 것은 사람 말로 · 할 일까지", [a.map((x) => [x.key, x.title]), /VPN/.test(a[0].body)], [[[`data:${T}:login`, "매장 PC가 GW·MIS에 못 들어가고 있어요"]], true]); }
 { const S = {}; for (let i = 0; i < 6; i++) S[`x${i}:${T}`] = 1; eq("하루 여섯 개까지", AL(push({ status: "error", text: "GW에 연결 안 됨" }), "13:53", S), []); }
 ok("알림 글 길이", G.alerts(push({ status: "error", text: "GW에 연결 안 됨" }), at(T, "13:53")).every((a) => a.title.length <= 40 && a.body.length <= 160));
 // ---------- 세 줄 ----------
