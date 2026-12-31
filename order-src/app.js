@@ -5185,7 +5185,7 @@
   /* 12/31 KM "합계.MIS 옆에 검증탭 만들어 · 전송하고 특이사항" · "0이거나 입력 없는 품목은 검증탭에 깔끔하게 표시" */
   /* 12/31 KM "예상재고는 제외": 예상 재고와 견주는 칸은 넣지 않음 (원자재 탭의 확인 필요에만) */
   function invCheck(T) {
-    const R0 = db.invPushRes, P = db.invPush || {}, R = R0 && R0.ym === regYm() ? R0 : null, D = { R, sec: [], n: 0, zero: [], zn: 0, foh: [], fresh: 0 }, zs = new Set(((R && R.zero) || []).map((z) => String(z[0])));
+    const R0 = db.invPushRes, P = db.invPush || {}, R = R0 && R0.ym === regYm() ? R0 : null, D = { R, sec: [], n: 0, zero: [], zn: 0, fresh: 0 }, zs = new Set(((R && R.zero) || []).map((z) => String(z[0])));
     const byCode = new Map(T.rows.map((r) => [String(r.code), r])), sent = new Map((R && String(P.id) === String(R.id) ? P.rows || [] : []).map((r) => [String(r[0]), r[1]]));
     const sec = (t, note, a, hot) => { if (a && a.length) { D.sec.push({ t, note, a, hot }); D.n += a.length; } }, u = (c) => { const r = byCode.get(String(c)); return r && r.mis ? r.mis.unit : ""; };
     if (R) {
@@ -5198,11 +5198,11 @@
     const L = db["ledgerMis." + regYm()]; /* 다음 달 초 비교수불부가 들어오면 실제 사용량과 이론 사용량도 */
     if (R && L && L.at > R.at) sec("이론보다 많이 다르게 쓴 품목", "MIS 비교수불부 기준이에요.", (L.rows || []).filter((r) => r.code && num(r.theo) > 0 && num(r.usage) != null && Math.abs(num(r.usage) - num(r.theo)) > Math.max(2, 0.4 * num(r.theo))).map((r) => [r.name, `${invF(num(r.usage))}${r.unit}`, `이론 ${invF(num(r.theo))}${r.unit}`]));
     if (R && R.zero) {
-      const seen = new Set((R.bad || []).concat(R.skip || []).map((x) => String(x[0]))), ML = new Map(misStockList().map((r) => [r.code, r])), ETC = "그 밖 (FOH · 사용중단 · 옛 코드)", g = new Map();
-      R.zero.forEach((z) => { const c = String(z[0]), m = ML.get(c); let r = byCode.get(c); if (seen.has(c)) return; if (MIS_FOH.test(z[3] || "") && !r) return void D.foh.push(z[1]);
-        D.zn++; const etc = !r || r.stop || r.gi > 2 || /사용중단/.test(z[1]), k = etc ? ETC : r.g; if (!r) r = { key: "mis:" + c, it: null, code: c, name: z[1], unit: m ? m.unit : "", counted: false };
+      const seen = new Set((R.bad || []).concat(R.skip || []).map((x) => String(x[0]))), ML = new Map(misStockList().map((r) => [r.code, r])), ETC = "그 밖 (FOH · 사용중단 · 옛 코드)", DRK = "주류 · 음료" /* 12/31 KM "주류랑 음료도" */, g = new Map();
+      R.zero.forEach((z) => { const c = String(z[0]), m = ML.get(c); let r = byCode.get(c); if (seen.has(c)) return;
+        D.zn++; const etc = !r || r.stop || r.gi > 2 || /사용중단/.test(z[1]), k = MIS_FOH.test(z[3] || "") ? DRK : etc ? ETC : r.g; if (!r) r = { key: "mis:" + c, it: null, code: c, name: z[1], unit: m ? m.unit : "", counted: false };
         if (r.counted && r.tot > 0) D.fresh++; if (!g.has(k)) g.set(k, []); g.get(k).push(r); });
-      D.zero = [...LOCS.slice(0, 3).map((x) => x[1]), ETC].filter((k) => g.has(k)).map((k) => [k, g.get(k)]);
+      D.zero = [...LOCS.slice(0, 3).map((x) => x[1]), ETC, DRK].filter((k) => g.has(k)).map((k) => [k, g.get(k)]);
     }
     return D;
   }
@@ -5213,7 +5213,7 @@
     h += D.sec.map((x) => `<section class="ck${x.hot ? " hot" : ""}"><h3>${esc(x.t)}<b>${x.a.length}</b></h3>${x.note ? `<p>${esc(x.note)}</p>` : ""}<ul>${x.a.map((r) => `<li><span>${esc(r[0])}${r[2] ? `<small>${esc(r[2])}</small>` : ""}</span><b>${esc(r[1])}</b></li>`).join("")}</ul></section>`).join("");
     if (R && !D.n) h += '<p class="ck-ok">특이사항이 없어요</p>';
     const op = (k, d) => ((ckOpen.has(k) ? ckOpen.get(k) : d) ? " open" : "");
-    if (D.zero.length || D.foh.length) h += `<section class="ck ck-in"><h3>0이거나 입력 없는 품목<b>${D.zn}</b></h3><p>여기에 바로 넣고 [MIS 전송]을 누르면 돼요.</p><button type="button" class="inv-cta" id="ckSend">MIS 전송 <small>새로 넣은 품목 ${D.fresh}</small></button>${D.zero.map(([k, a]) => `<details data-ck="${esc(k)}"${op(k, !/^그 밖/.test(k))}><summary>${esc(k)}<b>${a.filter((r) => r.counted).length}/${a.length}</b></summary>${a.map((r) => invRawRow(r, rec, null, false, plusBtn)).join("")}</details>`).join("")}${D.foh.length ? `<details data-ck="foh"${op("foh", false)}><summary>주류 · 음료<b>${D.foh.length}</b></summary><ul class="ck-z">${D.foh.map((n) => `<li><span>${esc(n)}</span></li>`).join("")}</ul></details>` : ""}</section>`;
+    if (D.zero.length) h += `<section class="ck ck-in"><h3>0이거나 입력 없는 품목<b>${D.zn}</b></h3><p>여기에 바로 넣고 [MIS 전송]을 누르면 돼요.</p><button type="button" class="inv-cta" id="ckSend">MIS 전송 <small>새로 넣은 품목 ${D.fresh}</small></button>${D.zero.map(([k, a]) => `<details data-ck="${esc(k)}"${op(k, !/^(그 밖|주류)/.test(k))}><summary>${esc(k)}<b>${a.filter((r) => r.counted).length}/${a.length}</b></summary>${a.map((r) => invRawRow(r, rec, null, false, plusBtn)).join("")}</details>`).join("")}</section>`;
     return h;
   }
   function regHtml(n, D) {

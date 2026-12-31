@@ -1145,9 +1145,6 @@ body:has(.dock.kb) .totop, body:has(.dock.kb) .totop-pos { display: none; }
 .ck summary { min-height: 44px; font-size: 14px; font-weight: 700; cursor: pointer; list-style: none; }
 .ck summary::-webkit-details-marker { display: none; }
 .ck summary b { color: var(--muted); }
-.ck .ck-z { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; margin: 0 0 10px; }
-.ck .ck-z li { display: block; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; }
-.ck .ck-z li small { display: block; color: var(--rose-ink); font-weight: 700; }
 .ck-in .inv-cta { margin: 12px 0; }
 .ck-in .inv-row:last-child { border-bottom: 0; }
 .ck-ok { margin: 0 0 12px; color: var(--muted); text-align: center; font-size: 14px; }
