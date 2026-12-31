@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "order-src" / "gw" / "core"
-TARGETS = ["mis.js", "mis-agent.js", "mis-sales.js", "order-src/app.js", "apps-script/order/Code.gs"]
+TARGETS = ["mis.js", "mis-agent.js", "mis-sales.js", "order-src/app.js", "apps-script/order/Code.gs", "gw-agent/gwc.js"]
 MARK = re.compile(r"/\* <GW_CORE ([\d ]+)>.*?\*/.*?/\* </GW_CORE> \*/", re.S)
 NAME = re.compile(r"^(?:const|let|var|function)\s+([A-Za-z_$][\w$]*)", re.M)
 

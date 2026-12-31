@@ -10,6 +10,9 @@ const T = [
   ["mislogin", "MIS가 로그인 화면으로 나옴"], ["script", "MIS 첫 화면 · 시작 스크립트를 기다림"], ["script", "주문등록 화면이 열림 · 자동 대기를 켜는 중"], ["menu", "MIS 메뉴에서 주문등록을 여는 중"], ["menu", "MIS 왼쪽 메뉴가 그려지길 기다림"],
   ["script", "주문등록 화면까지 갔지만 자동 대기가 전송을 못 받음 (스크립트를 못 받았거나 시트 연결 안 됨)"], ["gwpw", "비밀번호가 저장 안 돼 있어 로그인 못 함"], ["gwlock", "GW 로그인 2번 실패 · 9분 쉬고 다시 (아이디·비밀번호 확인 · 계정 잠김 방지)"],
   ["menu", "주문등록 화면을 못 열었어요 (메뉴를 못 찾음)"], ["popup", "MIS 새 탭이 안 생겨 MIS 주소를 직접 열었지만 MIS 로그인 화면이 나옴 (크롬에서 gw 사이트 팝업 허용 확인)"], ["mislogin", "GW를 거쳐도 MIS가 로그인 화면으로 나옴 (2번째)"],
+  // 확장 2.0.0 이 GW 로그인 화면에서 가린 것
+  ["gwbad", "GW 아이디·비밀번호가 맞지 않음 · 매장 PC에서 확인"], ["gwbad", "GW 비밀번호가 맞지 않아 새로 저장할 때까지 스스로 로그인하지 않음"], ["gwstop", "GW 계정이 잠김 (GW 화면의 말)"], ["gwchg", "GW가 비밀번호를 바꾸라고 함"], ["gwdup", "다른 곳에서 GW에 로그인돼 있음"], ["gwfix", "GW가 점검 중"],
+  ["gwlock", "GW 로그인 1번 실패 · 남은 1번은 발주 전송 몫으로 남겨 둠 · 28분 쉬고 다시 (아이디·비밀번호 확인 · 계정 잠김 방지)"], ["gwlock", "GW 로그인이 하루 사이 4번 안 돼서 수집은 쉬는 중 (아이디·비밀번호 확인 · 계정 잠김 방지)"], ["pair", "이 PC가 아직 등록되지 않음"], ["pair", "등록한 폰에서만 할 수 있어요"],
   // 발주 넣기 (mis.js · mis-agent.js)
   ["key", "가게 키가 필요해요 (확장 창에서 입력)"], ["key", "가게 키가 맞지 않아요"], ["sheet", "발주앱 데이터를 못 불러왔어요. 인터넷 연결을 확인해 주세요."], ["busy", "이미 입력 중이에요."], ["deadline", "지금은 MIS 주문 가능 시간이 아니에요."],
   ["noitems", "발주앱에 오늘(11-20) 발주수량이 없어요."], ["stale", "새싹농산 주문그룹을 새로 불러오지 못함 (MIS 응답 없음) → 다시 전송해 주세요"], ["stale", "새싹농산 표가 넣기 직전에 바뀜 (MIS 화면을 다른 곳에서 건드림) → 다시 전송해 주세요"],
@@ -28,7 +31,7 @@ const known = T.filter(([, t]) => G.code(t) !== "unknown").length; ok("모르는
 G.RULES.forEach(([k]) => ok(`규칙 ${k} 가 표에 있음`, !!G.CODES[k]));
 Object.keys(G.CODES).forEach((k) => { const c = G.CODES[k]; ok(`${k} 칸`, c.t && c.d && /^(auto|phone|pc|dev)$/.test(c.who) && Array.isArray(c.gap) && [0, 1, 2].includes(c.lv), c); ok(`${k} 할 일 길이`, c.d.length <= 110, c.d.length); });
 // 사람이 할 일(phone·pc)인데 스스로 되풀이해서는 안 되는 것: 비밀번호·마감·취소
-["cancel", "deadline", "gwpw", "key", "badreq", "held", "ver"].forEach((k) => eq(`${k} 는 스스로 다시 안 함`, G.retryIn(k, 1), null));
+["cancel", "deadline", "gwpw", "gwbad", "gwstop", "gwchg", "pair", "key", "badreq", "held", "ver"].forEach((k) => eq(`${k} 는 스스로 다시 안 함`, G.retryIn(k, 1), null));
 // 로그인 횟수를 쓰는 실패는 30분 넘게 쉼 (GW 는 30분에 2번까지)
 Object.keys(G.CODES).filter((k) => G.CODES[k].login).forEach((k) => ok(`${k} 30분 넘게 쉼`, G.retryIn(k, 1) > 30 * 60e3, G.retryIn(k, 1)));
 eq("두 번째는 더 길게", [G.retryIn("empty", 1), G.retryIn("empty", 2), G.retryIn("empty", 3), G.retryIn("empty", 0)], [15 * 60e3, 60 * 60e3, null, null]);

@@ -12,7 +12,8 @@
 //   · 읽기만 한다 (승인·반려·저장·EXCEL 단추는 누르지 않음)
 //   · 배경(bg.js)이 연 탭에서만 움직인다 → 사람이 직접 연 HR 탭은 그대로 둔다
 //   · 표가 없거나 모양이 달라 읽지 못하면 짐작해 채우지 않고, 본 것(주소·머리글·줄 수)만 알린다
-//   · 아이디·비밀번호는 이 PC 크롬 안(chrome.storage.local)에만 있고 코드·로그·시트에 남기지 않는다
+//   · 아이디·비밀번호는 배경이 잠가 둔 것을 로그인 화면에서만 받아 씀(1시간 2번·하루 4번까지). 코드·로그·시트에 남기지 않는다
+//   · (2.0.0) 이름·사번·사유는 배경에도 안 넘기고 **건수만** 넘긴다. 시간이 다 됐는데 표가 안 그려졌거나 칸이 밀렸으면 '0건'이 아니라 '못 읽음'으로 알린다
 (async () => {
   if (window.__gwHr) return; window.__gwHr = 1;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -46,16 +47,13 @@
     } catch (e) { el.value = v; }
   }
   async function login() {
-    const cfg = await chrome.storage.local.get(["hrId", "hrPw", "hrTries"]);
-    if (!cfg.hrId || !cfg.hrPw) return stop("login_required", "저장된 HR 아이디·비밀번호가 없어요 (확장 설정에 넣으면 스스로 로그인)");
-    const now = Date.now(), tries = (cfg.hrTries || []).filter((t) => now - t < 3600e3);
-    if (tries.length >= 2) return stop("login_required", "플젝 HR 로그인 2번 실패 · 1시간 쉬고 다시 (비밀번호 확인)");
-    tries.push(now); await chrome.storage.local.set({ hrTries: tries });
     const pw = pwInput();
     if (!pw) return stop("login_required", "로그인 화면인데 아이디·비밀번호 칸을 못 찾음");
+    const cfg = await chrome.runtime.sendMessage({ q: "hrCred" }).catch(() => null);
+    if (!cfg || !cfg.pw) return stop("login_required", (cfg && cfg.no) || "HR 아이디·비밀번호를 못 받음");
     const idIn = document.querySelector("#login_id") || [...document.querySelectorAll('input[type="text"], input[type="email"]')].filter((i) => vis(i) && (i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
-    if (idIn) setV(idIn, cfg.hrId);
-    setV(pw, cfg.hrPw);
+    if (idIn) setV(idIn, cfg.id);
+    setV(pw, cfg.pw);
     await sleep(150);
     const btn = document.querySelector("button.login_btn") || [...document.querySelectorAll("button, input[type=submit]")].find((b) => vis(b) && /로그인/.test(tx(b)));
     say("플젝 HR 로그인 시도");
@@ -71,9 +69,9 @@
     return login();
   }
   if (!menu) { // 로그인 전 첫 화면(회사 소개) → 로그인 페이지로 한 번만
-    const { hrGoAt } = await chrome.storage.local.get("hrGoAt");
-    if (hrGoAt && Date.now() - hrGoAt < 40e3) return stop("no_menu", "HR 첫 화면에 메뉴가 안 보임 (" + location.pathname + ")");
-    await chrome.storage.local.set({ hrGoAt: Date.now() });
+    const go = +(sessionStorage.gwHrGo || 0);
+    if (go && Date.now() - go < 40e3) return stop("no_menu", "HR 첫 화면에 메뉴가 안 보임 (" + location.pathname + ")");
+    sessionStorage.gwHrGo = Date.now();
     say("플젝 HR 로그인 화면으로 이동");
     location.href = "/main/login";
     return;
@@ -132,7 +130,7 @@
       if (t && /데이터가 없습니다|내역이 없습니다/.test(tx(t))) return [];
       await sleep(300);
     }
-    return gridRows(box) || [];
+    const last = gridRows(box); return last && last.length ? last : null; // 시간이 다 됨: '0건'인지 '아직 안 그려짐'인지 모름 → 못 읽음으로 (HR-09)
   }
   function headOf(box) { // 표 머리글 (한 줄짜리 머리글일 때만 칸 이름 → 번호)
     const b = gridBox(box);
@@ -151,47 +149,36 @@
     if (!rows || !rows.length) return { error: "no_rows", detail: ATT.name + " 표에 줄이 없음 (" + location.pathname + ")" };
     const h = headOf(ATT.box) || { names: [], at: {} }, N = h.at || {};
     const col = (name, fallback) => (N[name] != null ? N[name] : fallback);
-    const I = { dept: col("부서", 4), no: col("사번", 5), name: col("이름", 6), pos: col("직위", 7), inT: col("출근시각", 9), inTy: col("출근유형", 10), inIn: col("출근정보", 11), outT: col("퇴근시각", 13), outTy: col("퇴근유형", 14), outIn: col("퇴근정보", 15) };
+    const I = { dept: col("부서", 4), no: col("사번", 5), inT: col("출근시각", 9), inTy: col("출근유형", 10), outT: col("퇴근시각", 13), outTy: col("퇴근유형", 14) };
     const dateEl = document.querySelector("#hrt6300_yyyymmdd_input");
-    const cell = (tr, i) => (tr.cells[i] ? tx(tr.cells[i]) : "");
-    const chk = (no) => { const a = document.getElementById("hrt6300_before_day_yn_1000_" + no), b = document.getElementById("hrt6300_next_day_yn_1000_" + no); return [!!(a && a.checked), !!(b && b.checked)]; };
-    const out = [];
+    const cell = (tr, i) => (tr.cells[i] ? tx(tr.cells[i]) : ""), HM = /^\d{1,2}:\d{2}(:\d{2})?$/, word = (x) => /[가-힣A-Za-z]/.test(x) && !/\d/.test(x);
+    let ok = 0, n = 0, odd = 0;
     rows.forEach((tr) => {
-      const dept = cell(tr, I.dept), no = cell(tr, I.no);
-      const grp = /_BOH$/.test(dept) ? "BOH" : /_FOH$/.test(dept) ? "FOH" : dept ? "관리자" : "";
-      if (grp !== "BOH" && grp !== "관리자") return; // FOH·빈 줄은 넣지 않음
-      const r = { grp: grp, no: no, name: cell(tr, I.name), dept: dept, pos: cell(tr, I.pos), in: cell(tr, I.inT), inTy: cell(tr, I.inTy), inIn: cell(tr, I.inIn), out: cell(tr, I.outT), outTy: cell(tr, I.outTy), outIn: cell(tr, I.outIn) };
-      const d = chk(no);
-      if (d[0]) r.prev = 1; // 전일(어제 퇴근)
-      if (d[1]) r.next = 1; // 익일(내일 퇴근)
-      out.push(r);
+      const dept = cell(tr, I.dept), a = cell(tr, I.inT), b = cell(tr, I.outT);
+      if (/^\d{7,9}$/.test(cell(tr, I.no))) ok++;
+      if (word(a) || word(b) || HM.test(cell(tr, I.inTy)) || HM.test(cell(tr, I.outTy))) odd++; // 시각 칸에 글자 · 유형 칸에 시각 → 칸이 밀림
+      if (dept && !/_FOH$/.test(dept) && (/\d/.test(a) || /\d/.test(b))) n++; // BOH 와 관리자만 셈 (FOH·빈 줄은 안 셈)
     });
-    const ok = out.filter((r) => /^\d{7,9}$/.test(r.no)).length;
-    if (!ok) return { error: "bad_grid", detail: ATT.name + " 표 모양이 달라 읽지 못함 · 머리글: " + (h.names || []).join("|").slice(0, 220) };
-    return { date: (dateEl && dateEl.value) || "", rows: out, n: out.filter((r) => r.in || r.out).length };
+    if (!ok || odd) return { error: "bad_grid", detail: ATT.name + (odd ? " 칸이 밀린 것 같아 안 적음(" + odd + "줄)" : " 표 모양이 달라 읽지 못함") + " · 머리글: " + (h.names.length ? h.names : (h.raw && h.raw[0]) || []).join("|").slice(0, 220) };
+    return { date: (dateEl && dateEl.value) || "", n: n };
   }
 
   async function readRequests() {
     const box = REQ.box;
     const rows = await waitRows(box, 40e3);
     if (!gridBox(box)) return { error: "no_grid", detail: REQ.name + " 표를 못 찾음 (" + location.pathname + ")" };
-    const fmt = (ty, a, b) => [ty, (a || b) ? (a || "--") + "~" + (b || "--") : ""].filter(Boolean).join(" ");
-    const out = [];
-    let shaped = 0;
-    (rows || []).forEach((tr) => {
+    if (!rows) return { error: "no_rows", detail: REQ.name + " 표가 끝내 안 그려짐 (" + location.pathname + ")" };
+    let shaped = 0, n = 0;
+    rows.forEach((tr) => {
       const c = [...tr.cells].map(tx);
       if (c.length < 23 || !/^(신청|승인|반려)$/.test(c[1]) || !/^\d{4}-\d{2}-\d{2}$/.test(c[7])) return; // 확인한 칸 모양인지
-      shaped++;
-      const dept = c[3];
-      const grp = /_BOH$/.test(dept) ? "BOH" : /_FOH$/.test(dept) ? "FOH" : "관리자";
-      if (grp === "FOH" || c[1] !== "신청") return; // FOH·이미 처리된 건은 넣지 않음
-      out.push({ grp: grp, no: c[4], name: c[5], dept: dept, pos: c[6], date: c[7], before: fmt(c[8], c[9], c[10]), after: fmt(c[12], c[13], c[15]), reason: c[19], note: c[20], reqAt: c[22] });
+      shaped++; if (!/_FOH$/.test(c[3]) && c[1] === "신청") n++; // FOH·이미 처리된 건은 안 셈
     });
-    if ((rows || []).length && !shaped) {
+    if (rows.length && !shaped) {
       const h = headOf(box);
       return { error: "bad_grid", detail: REQ.name + " 표 모양이 달라 읽지 못함 · 머리글: " + (h ? h.raw[0].join("|") : "").slice(0, 220) };
     }
-    return { pendingRequests: out, reqN: out.length };
+    return { reqN: n };
   }
 
   // ---- 3) 두 화면을 차례로 읽고 배경에 넘김 (시트 쓰기는 배경이 함) ----
@@ -203,12 +190,7 @@
   if (!(await openApp(REQ.app, REQ.box))) return stop("no_page", REQ.name + " 화면을 못 열었어요 (" + location.pathname + ")");
   const rq = await readRequests();
   if (rq.error) return stop(rq.error, rq.detail);
-  const at = Date.now(), data = {
-    date: att.date || kstDay(at), at: at, store: STORE, src: "hr.pljec.cloud", ver: me.ver || "", by: "pc",
-    dept: "MG수원컨벤션센터점_BOH (부서 접미사 없는 관리자 포함 · FOH 제외)",
-    n: att.n, rows: att.rows,
-    reqN: rq.reqN, reqFilter: "신청", pendingRequests: rq.pendingRequests
-  };
+  const at = Date.now(), data = { date: att.date || kstDay(at), at: at, store: STORE, ver: me.ver || "", n: att.n, reqN: rq.reqN };
   if (att.date && att.date !== kstDay(at)) data.warn = "date_not_today"; // 화면 근태일이 오늘이 아님 (조회 기본일 확인 필요)
   say("시트에 적는 중");
   await chrome.runtime.sendMessage({ q: "hrData", data: data }).catch(() => {});
