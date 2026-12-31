@@ -19,7 +19,8 @@ export const until = async (fn, ms, step = 250) => { const end = Date.now() + ms
 export const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 // 확장은 08~22시(그 PC 시각)에만 자주 물음 → 늘 낮인 시간대로 돌림
 const hourIn = (z) => +new Intl.DateTimeFormat("en-US", { timeZone: z, hour: "numeric", hourCycle: "h23" }).format(new Date());
-export const TZ = process.env.E2E_TZ || ["Asia/Seoul", "Asia/Kolkata", "Asia/Dubai", "Europe/Berlin", "America/Sao_Paulo", "America/New_York", "America/Los_Angeles", "Pacific/Honolulu", "Pacific/Auckland"].find((z) => hourIn(z) >= 9 && hourIn(z) < 20) || "Asia/Seoul";
+const dayIn = (z) => new Intl.DateTimeFormat("sv-SE", { timeZone: z }).format(new Date());
+export const TZ = process.env.E2E_TZ || ["Asia/Seoul", "Asia/Kolkata", "Asia/Dubai", "Europe/Berlin", "America/Sao_Paulo", "America/New_York", "America/Los_Angeles", "Pacific/Honolulu", "Pacific/Auckland"].find((z) => hourIn(z) >= 9 && hourIn(z) < 20 && dayIn(z) === dayIn("Asia/Seoul")) || "Asia/Seoul"; /* 서버는 한국 날짜로 봄: 날짜가 다른 시간대면 두 번째 전송부터 안 받음(자정~09시). 물어보는 때는 limits.busy 로 하루 종일 */
 export const T = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ }).format(new Date());
 const GRP = { "온세물류": "46492", "새싹농산": "49212" };
 // 결과 적기
@@ -117,7 +118,9 @@ export async function world(o = {}) {
   W.calm = async (ms = 20000) => { await until(async () => !(await W.job()), ms); await sleep(300); }; // 하던 일이 끝나고 창이 닫힐 때까지
   W.flat = () => Object.assign({}, ...Object.values(S.saved || {}));
   W.reset = async (v = {}) => { S.sheet = null; S.gw = { pw: "pw123", keep: true, say: "", page: "", tries: 0 }; S.misHold = null; S.rel = o.rel || "ok"; await W.calm(); await W.del(["pwBad", "opens", "tried", "owed", "man", "warmSt"]); await W.set({ tries: [], ...v }); };
-  W.clean = async (v) => { await W.reset(v); const d = gas.g.get({ api: "1" }).data || {}; for (const k of Object.keys(d)) if (/^(mis|sales|gwDiag|gwRuns)/.test(k) && k !== "misAgent") gas.put(k, null); gas.put("input." + T, null); gas.put("input." + T, INPUT); S.saved = {}; S.saves = 0; }; // 시트·MIS를 처음처럼 (앞 전송의 흔적을 지움)
+  W.clean = async (v) => { await W.reset(v); const d = gas.g.get({ api: "1" }).data || {}; for (const k of Object.keys(d)) if (/^(mis|sales|gwDiag|gwRuns)/.test(k) && k !== "misAgent") gas.put(k, null); gas.put("input." + T, null); gas.put("input." + T, INPUT); S.saved = {}; S.saves = 0;
+    const p = await W.ctx.newPage(), c = await W.ctx.newCDPSession(p); await c.send("Storage.clearDataForOrigin", { origin: "https://mis.madforgarlic.com:8443", storageTypes: "local_storage" }); await p.close(); }; // MIS 화면에 남긴 지난 대조값(gwKnown)도 지움: 안 지우면 다음 시험이 "MIS에서 0으로 고침"으로 보고 안 넣음
+  // 시트·MIS를 처음처럼 (앞 전송의 흔적을 지움)
   W.close = async () => { await W.ctx.close().catch(() => {}); srv.close(); srv.closeAllConnections && srv.closeAllConnections(); fs.rmSync(TMP, { recursive: true, force: true }); };
   await W.open(o.flags !== false);
   await W.set({ id: "tester", pw: "pw123", on: true, auto: false, per: false, hron: false, tries: [], closeSt: { day: new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), okAt: Date.now(), off: 1, planDay: "x" }, limits: { busy: [0, 1441], quietOrder: [-2, -1], ...(o.limits || {}) } });

@@ -32,7 +32,7 @@ if (want("F")) { // 처음부터 화면에 있던 '비밀번호 변경' 글씨 �
 if (want("G")) { // 비밀번호 잠가 두기
   await clean({ keep: false }); await W.del("vault"); await W.set({ pw: "pw123" }); await W.kill(); await sleep(500); const id = await W.press(), r = await W.fin("misPush", id, 90000), s = (await W.sw(() => chrome.storage.local.get(null))) || {}; ok(r && r.status === "done", "G 예전 판이 글자로 둔 비밀번호로도 로그인됨", brief(W.p()));
   ok(s.pw === undefined && s.vault && s.vault.gw, "G 한 번 쓰면 글자는 지우고 잠가 둠", Object.keys(s)); ok(!JSON.stringify(s).includes("pw123"), "G 저장소 어디에도 비밀번호 글자가 없음"); await W.calm();
-  await W.kill(); await sleep(500); W.S.gw.tries = 0; const id2 = await W.press(), r2 = await W.fin("misPush", id2, 90000); ok(r2 && r2.status === "done" && W.S.gw.tries === 1, "G 배경이 죽었다 살아나도 잠근 비밀번호로 로그인", brief(W.p())); await W.calm();
+  await W.kill(); await sleep(500); W.S.gw.tries = 0; const id2 = await W.press(), r2 = await W.fin("misPush", id2, 90000); ok(r2 && r2.status === "done" && W.S.gw.tries === 1, "G 배경이 죽었다 살아나도 잠근 비밀번호로 로그인", [W.S.gw.tries, brief(W.p()), await W.logs(16)]); await W.calm();
 }
 if (want("H")) { // 잠그지 못하는 크롬이면 예전 값을 그대로 씀 (못 쓰는 것보다 나음)
   await clean({ keep: false }); await W.del("vault"); await W.sw(async () => { indexedDB.deleteDatabase("gw-vault"); indexedDB.open = () => { throw new Error("막힘"); }; IDBFactory.prototype.open = () => { throw new Error("막힘"); }; }); await W.set({ pw: "pw123" }); const id = await W.press(), r = await W.fin("misPush", id, 90000), s = await W.get(["pw"]); ok(r && r.status === "done" && s.pw === "pw123", "H 잠그기에 실패하면 예전 값을 지우지 않고 그대로 씀", { ...brief(W.p()), pw: !!s.pw }); await W.calm();

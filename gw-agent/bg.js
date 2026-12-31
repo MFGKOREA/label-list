@@ -178,8 +178,9 @@ async function warmTick(now, d) {
 async function preClaim(p) {
   try {
     const x = PRE["mis-agent.js"] && (await PRE["mis-agent.js"].p); if (!x || !/__gwClaim/.test(x.text) || !(NET.build >= "2026-12-11")) return;
-    const by = "x" + rnd(), startAt = Date.now(), r = await netPost({ action: "claim", key: "misPush", id: p.id, date: p.date, by, startAt });
-    if (r.ok && r.won) await mutJob((j) => { if (j.id !== "o" + p.id) return false; j.claim = { id: p.id, by, startAt }; });
+    // 이름을 먼저 적어 둠: 시트 답이 늦으면(6초쯤) 답보다 화면이 먼저 떠서, 화면이 제 이름으로 또 맡으려다 서로 미루고 아무것도 안 넣었음(1/1). 같은 이름이면 누가 먼저 닿든 같은 한 사람
+    const by = "x" + rnd(), startAt = Date.now(), note = (c) => mutJob((j) => { if (j.id !== "o" + p.id || (!c && (j.claim || {}).by !== by)) return false; j.claim = c; }); await note({ id: p.id, by, startAt });
+    const r = await netPost({ action: "claim", key: "misPush", id: p.id, date: p.date, by, startAt }); if (r.ok && !r.won) await note(null);
   } catch (e) {}
 }
 const SAY = { order: (sec, why) => `PC 자동입력이 ${sec}초 만에 멈춤 · 멈춘 곳: ${why} → MIS에 직접 넣어 주세요`, sales: (sec, why) => `PC가 ${sec}초 만에 멈춤 · 멈춘 곳: ${why}` };
@@ -576,7 +577,7 @@ async function orderJob(job, x) {
   const same = "o" + p.id === job.id, claimed = same && !!job.claim && p.by === job.claim.by, age = now - job.openedAt;
   if (same && /^(done|error)$/.test(p.status) && (p.doneAt || 0) > job.openedAt) return endJob(`입력 ${p.status === "done" ? "완료" : "확인 필요"} → 창 닫음`);
   if (!same && p.id) return endJob("새 전송이 들어옴 → 이 창 닫고 새로"); // 다음 확인 때 새 요청으로 엶
-  if (same && p.status === "cancel" && ((!p.by && job.stage !== "run") || claimed)) { await tell("misPush", { status: "error", code: "cancel", doneAt: now, text: "⏹ 전송 취소함 · 폰에서 멈춤\nMIS에 아무것도 안 넣었어요", ...(claimed ? { by: p.by } : {}) }, { id: p.id, status: "cancel", ...(claimed ? { by: p.by } : {}) }); return endJob("폰에서 취소함 → 창 닫음"); } // 아직 넣기 전인 전송의 취소 → 바로 알려 줌
+  if (same && p.status === "cancel" && ((!p.by && job.stage !== "run") || (claimed && !IN.test(job.stage)))) { /* 맡아 준 전송이라도 넣기 화면까지 갔으면 mis.js 가 스스로 멈추고 어디까지 했는지 적음 (1/1: 저장 중인 창을 닫고 "아무것도 안 넣음"이라 했음) */ await tell("misPush", { status: "error", code: "cancel", doneAt: now, text: "⏹ 전송 취소함 · 폰에서 멈춤\nMIS에 아무것도 안 넣었어요", ...(claimed ? { by: p.by } : {}) }, { id: p.id, status: "cancel", ...(claimed ? { by: p.by } : {}) }); return endJob("폰에서 취소함 → 창 닫음"); } // 아직 넣기 전인 전송의 취소 → 바로 알려 줌
   const running = same && RUNNING.test(p.status) && !(claimed && !IN.test(job.stage));
   if (running && job.stage !== "run") { job = await mutJob((j) => { j.stage = "run"; j.stageAt = now; j.wait = ""; }); return job && runWatch(job, d, now, L); } // 넣기 시작 → 어느 창이 넣는지 바로 봐 둠
   if (age > (running ? L.orderRun : L.order)) {

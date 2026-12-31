@@ -1262,6 +1262,7 @@ function gwShow_(key, v) {
     const o = {}; ["date", "at", "store", "ver", "n", "reqN"].forEach((k) => { if (v[k] != null) o[k] = v[k]; });
     if (v.rows != null) o.rows = Array.isArray(v.rows) ? v.rows.length : 0;
     if (isObj_(v.err)) o.err = { at: v.err.at, date: v.err.date, error: gwTo_(v.err.error, 40), detail: GWC.mask(v.err.detail, 80) }; else if (v.err != null) o.err = GWC.mask(v.err, 80);
+    if (isObj_(v.skip)) o.skip = { at: v.skip.at, why: GWC.mask(v.skip.why, 60) }; // 이번 차례를 건너뛴 까닭 (새 확장)
     return o;
   }
   if (key === "salesDiag" && isObj_(v)) { // 막힌 화면은 모양만: 표의 원본 줄 · 입력칸 값 · 주소 뒤 · 사람 이름이 든 글을 뺌
