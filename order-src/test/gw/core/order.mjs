@@ -73,4 +73,10 @@ ok("확인 못 함 글", /확인하지 못했어요/.test(G.pushSay({ ...run, st
   eq("끊긴 뒤 앱에서 7로 고침", [G.cell({ app: 1, q: 7, m: 3, p: 3 }), G.cell({ app: 1, q: 7, m: 0, p: 3 })], [{ act: "set", q: 7 }, { act: "set", q: 7 }]); eq("그 사이 사람이 MIS를 5로 고침", G.cell({ app: 1, q: 7, m: 5, p: 3 }), { act: "follow", q: 5 }); }
 eq("앱에서 지운 품목", [G.zeroOf({ date: D, q: { A: 3, B: 2, X: 4, Z: 0 }, p: { C: 1 } }, D, { B: 5 }, (c) => c !== "X"), G.zeroOf({ date: "2026-01-01", q: { A: 3 } }, D, {}, null), G.zeroOf(null, D, {})], [["A", "C"], [], []]);
 eq("마감까지", [G.leftMin(at(D, "14:00")), G.leftMin(at(D, "14:40"))], [30, -10]);
+// ---------- 전송 상태 지키기 더 (12/31 서버에 붙이며 찾은 것) ----------
+{ const c = { date: D, id: 500, at: now, status: "done", by: "aa" }, late = { date: D, id: 400, at: 400, status: "pending" }, X = (cur, next, x) => G.guardPush(cur, next, { now, ...x }).act;
+  eq("폰 시계가 늦어 번호가 작은 새 전송은 방금 누른 것일 때만", [X(c, late, {}), X(c, late, { fresh: true })], ["keep", "write"]);
+  const e = { date: D, id: 500, at: now, status: "error", by: "aa", ext: 1, unsure: 1, text: "창이 닫힘" }, r = G.guardPush(e, { ...e, text: "2개 저장하고 멈춤", saved: 2, total: 3 }, { now, mine: true });
+  ok("확장이 '멈춤'으로 적은 뒤 맡은 창의 진짜 '멈춤'이 오면 '모름' 표시를 뗌", r.act === "write" && r.value && r.value.saved === 2 && !r.value.ext && !r.value.unsure, r);
+  eq("맡은 창이 아니면 안 받음", X(e, { ...e, text: "지어냄" }, {}), "keep"); }
 done("발주 전송");

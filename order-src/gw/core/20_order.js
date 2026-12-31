@@ -76,7 +76,7 @@ function check(lines, ctx) {
 }
 
 // 전송 상태 지키기 (서버 잠금 안에서 부름). cur = 지금 값 · next = 쓰려는 값(합친 뒤)
-//  ctx = { now, alive: 도는 창이 마지막으로 소식 낸 때(ms), mine: 맡은 창이 쓴 것(이름·표가 맞음), claim: 맡기 요청 }
+//  ctx = { now, alive: 도는 창이 마지막으로 소식 낸 때(ms), mine: 맡은 창이 쓴 것(이름·표가 맞음), fresh: 번호는 작지만 방금 누른 새 전송(폰 시계가 늦음) }
 //  → { act: "write" | "keep", why, value? } · keep = 안 씀(지금 값을 돌려줌)
 const LIVE = 45e3; /* 이 안에 소식이 있으면 '아직 넣는 중'으로 봄 */
 function guardPush(cur, next, ctx) {
@@ -86,10 +86,12 @@ function guardPush(cur, next, ctx) {
   const st = str(cur.status), to = str(next.status);
   if (next.id !== cur.id) {
     if (to !== "pending") return K("지난 전송의 늦은 결과");
-    if (typeof next.id === "number" && typeof cur.id === "number" && next.id < cur.id) return K("더 새 전송이 이미 있음");
+    if (typeof next.id === "number" && typeof cur.id === "number" && next.id < cur.id && !x.fresh) return K("더 새 전송이 이미 있음");
     if (next.date && next.date !== kst(now).day) return K("오늘 발주가 아님");
     return W();
   }
+  /* 확장이 먼저 '멈춤'으로 적은 뒤에 온 맡은 창의 진짜 결과: 받고 '모름' 표시를 뗌 */
+  if (st === "error" && cur.ext && x.mine && /^(done|error)$/.test(to)) { const v = { ...next }; delete v.ext; delete v.unsure; return W(v, "늦게 온 진짜 결과"); }
   if (to === st && st !== "running") return x.mine || st === "pending" || st === "cancel" ? W() : K("이미 끝난 전송");
   if (st === "pending") {
     if (to === "running") return next.by ? W() : K("맡은 창 이름이 없음");
@@ -107,8 +109,6 @@ function guardPush(cur, next, ctx) {
     }
     return K("맡은 창이 아님");
   }
-  /* done · error 뒤: 맡았던 창의 늦은 진짜 결과만 받음 (확장이 먼저 '멈춤'으로 적은 뒤에 실제로는 끝까지 넣은 경우) */
-  if (st === "error" && cur.ext && x.mine && /^(done|error)$/.test(to)) { const v = { ...next }; delete v.ext; delete v.unsure; return W(v, "늦게 온 진짜 결과"); }
   return K("이미 끝난 전송");
 }
 

@@ -3,14 +3,15 @@
 import { load } from "./sim.mjs";
 const code = process.argv[2] || new URL("../../../apps-script/order/Code.gs", import.meta.url).pathname;
 let fails = 0; const ok = (c, m, x) => { console.log((c ? "✓ " : "✗ ") + m + (c || x === undefined ? "" : "\n    " + (typeof x === "string" ? x : JSON.stringify(x)))); if (!c) { fails++; process.exitCode = 1; } };
-const D = "2026-10-26", mk = (g, k) => "mk1_" + (g.props.MIR || "0") + "_" + k;
+// 12/31 서버가 전송 상태를 지키기 시작함(맡은 창이 아닌 결과 · 오늘이 아닌 요청 · 오래된 요청을 안 받거나 닫음) → 날짜는 오늘로, 도는·끝난 전송은 plant 로 바로 심음. 보는 것(거울·맡기·조건·같이 쓰기)은 그대로
+const NOW = Date.now(), D = new Date(NOW + 9 * 3600e3).toISOString().slice(0, 10), Y = new Date(NOW - 15 * 3600e3).toISOString().slice(0, 10), mk = (g, k) => "mk1_" + (g.props.MIR || "0") + "_" + k;
 const fresh = () => { const g = load(code); for (let i = 0; i < 40; i++) g.post({ action: "set", key: "pad" + i, value: { i } }); return g; };
 const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r, g.stats.sheet - a]; };
 
 // ---- 1. 전송 상태는 거울에서 (시트를 안 엶) ----
 {
   const g = fresh();
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 11, at: 100, status: "pending", n: 3 } });
+  g.post({ action: "set", key: "misPush", value: { date: D, id: 11, at: NOW, status: "pending", n: 3 } });
   let [r, n] = sheetOf(g, () => g.get({ api: "1", status: "1" }));
   ok(r.ok && r.status.misPush.id === 11 && r.status.misPush.status === "pending" && typeof r.sig === "string" && r.sig.length > 3 && /^20\d\d-\d\d-\d\d/.test(r.build), "status: 값 · sig · build", r);
   // 나머지 신호 키(salesPush·misAgent·gwDiag·misWarm)는 처음 한 번 시트에서 읽어 '없음'까지 거울에 둠 → 두 번째부터 시트 0번
@@ -38,11 +39,11 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
 // ---- 2. 시트 쓰기가 실패하면 거울도 버림 ----
 {
   const g = fresh();
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 1, status: "pending" } });
+  g.post({ action: "set", key: "misPush", value: { date: D, id: 1, at: NOW, status: "pending" } });
   const sh = g.ss.getSheetByName("kv"), orig = sh.getRange.bind(sh); let boom = true;
   sh.getRange = (...a) => { const rg = orig(...a); const sv = rg.setValues; rg.setValues = (v) => { if (boom) throw new Error("쓰기 멈춤(시험)"); return sv(v); }; return rg; };
   const err = console.error; console.error = () => {};
-  const r = g.post({ action: "merge", key: "misPush", patch: { status: "running" } });
+  const r = g.post({ action: "merge", key: "misPush", patch: { status: "running", by: "ab" } });
   console.error = err; boom = false;
   ok(r.ok === false && !(mk(g, "misPush") in g.cache), "시트 쓰기 실패 → 실패 응답 · 거울에서 지움", r);
   ok(g.get({ api: "1", status: "1" }).status.misPush.status === "pending", "그 뒤 읽기는 시트 값(pending)");
@@ -60,23 +61,23 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
   ok(r.ok && r.won === true, "이미 내가 맡은 것이면 won (응답을 못 받고 다시 보낸 경우)");
   r = g.post({ action: "claim", key: "misPush", id: 8, by: "aa" });
   ok(r.ok && r.won === false, "다른 id면 못 맡음");
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 9, at: 70, status: "pending" } });
+  g.plant("misPush", { date: D, id: 9, at: 70, status: "pending" });
   r = g.post({ action: "claim", key: "misPush", date: D, by: "cc" });
   ok(r.won === true && r.data.misPush.id === 9, "id 없이 날짜만으로 오늘 기다리는 전송을 맡음");
-  g.post({ action: "set", key: "misPush", value: { date: "2026-10-25", id: 10, at: 80, status: "pending" } });
+  g.plant("misPush", { date: Y, id: 10, at: 80, status: "pending" });
   r = g.post({ action: "claim", key: "misPush", date: D, by: "cc" });
   ok(r.won === false && r.data.misPush.id === 10, "다른 날짜 전송은 안 맡음");
   for (const st of ["cancel", "error", "done"]) {
-    g.post({ action: "set", key: "misPush", value: { date: D, id: 20, status: st } });
+    g.plant("misPush", { date: D, id: 20, status: st });
     r = g.post({ action: "claim", key: "misPush", id: 20, by: "aa" });
     ok(r.won === false && r.data.misPush.status === st, `상태 ${st}이면 못 맡음 (값은 그대로)`);
   }
-  g.post({ action: "set", key: "misPush", value: null });
+  g.plant("misPush", null);
   r = g.post({ action: "claim", key: "misPush", date: D, by: "aa" });
   ok(r.ok && r.won === false && r.data.misPush === null, "전송이 없으면 won false · null", r);
   ok(g.post({ action: "claim", key: "input." + D, by: "aa" }).ok === false && g.post({ action: "claim", key: "misPush" }).ok === false, "misPush 말고는 못 맡음 · by 없으면 거절");
   // 맡은 값은 시트에도 있음 (캐시가 비어도 그대로)
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 30, status: "pending" } }); g.post({ action: "claim", key: "misPush", id: 30, by: "zz" });
+  g.plant("misPush", { date: D, id: 30, at: NOW, status: "pending" }); g.post({ action: "claim", key: "misPush", id: 30, by: "zz" });
   Object.keys(g.cache).forEach((k) => { delete g.cache[k]; });
   ok(g.get({ api: "1", status: "1" }).status.misPush.by === "zz", "맡은 값이 시트에 남음");
 }
@@ -85,7 +86,7 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
 {
   const g = fresh();
   g.post({ action: "set", key: "input." + D, value: { "가": { s: "1", o: "2" } } });
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 5, status: "running", by: "aa" } });
+  g.plant("misPush", { date: D, id: 5, status: "running", by: "aa" });
   let r = g.post({ action: "merge", key: "misPush", patch: { status: "done", text: "끝" }, if: { id: 5, by: "bb" } });
   ok(r.ok && r.skipped === true && r.data.misPush.status === "running", "조건(by)이 다르면 안 씀 (skipped · 지금 값)", r);
   // 그새 새 전송이 들어옴 → 옛 결과와 같이 쓸 것 모두 안 씀
@@ -94,20 +95,20 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
   const all = g.get({ api: "1" }).data;
   ok(r.skipped === true && all.misPush.id === 6 && all.misPush.status === "pending" && !all["input." + D]["나"] && !all.misKnown, "새 전송이 들어왔으면 옛 결과·같이 쓸 것 모두 안 씀", r);
   // 조건이 맞으면 한 번에: 오늘 입력(바뀐 칸만) → misKnown → 결과
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 7, status: "running", by: "aa" } });
+  g.plant("misPush", { date: D, id: 7, status: "running", by: "aa" });
   const v0 = g.props.VER;
   r = g.post({ action: "merge", key: "misPush", patch: { status: "done", doneAt: 9, text: "✓", saved: 1, total: 1 }, if: { id: 7, by: "aa" }, also: [{ action: "merge", key: "input." + D, patch: { "나": { o: "9", mis: 1 } } }, { action: "set", key: "misKnown", value: { date: D, at: 9, q: { 900001: 3 } } }] });
   const a2 = g.get({ api: "1" }).data;
   ok(r.ok && !r.skipped && !r.alsoFail && a2.misPush.status === "done" && a2["input." + D]["나"].o === "9" && a2["input." + D]["가"].o === "2" && a2.misKnown.q["900001"] === 3 && g.props.VER !== v0, "조건이 맞으면 결과 + 오늘 입력 + misKnown을 한 요청으로", r);
   ok(g.get({ api: "1", keys: "input." + D + ",misKnown" }).data.misKnown.at === 9, "같이 쓴 값이 keys= 읽기에도 보임");
   // 순서: 먼저 쓸 것 → 결과 → after. 거울에 결과(done)가 보이는 순간 발주칸은 이미 들어 있고, 지난 대조값은 아직
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 8, status: "running", by: "aa" } });
+  g.plant("misPush", { date: D, id: 8, status: "running", by: "aa" });
   const seen = []; g.hooks.cachePut = (k, v) => { if (/_misPush$/.test(k) && /"done"/.test(v)) seen.push({ inp: !!g.ctx.readKeys_(["input." + D])["input." + D]["다"], known: (g.ctx.readKeys_(["misKnown"]).misKnown || {}).at }); };
   r = g.post({ action: "merge", key: "misPush", patch: { status: "done" }, if: { id: 8, by: "aa" }, also: [{ action: "set", key: "misKnown", value: { date: D, at: 10, q: {} }, after: 1 }, { action: "merge", key: "input." + D, patch: { "다": { o: "1", mis: 1 } } }] });
   g.hooks.cachePut = null;
   ok(r.ok && seen.length === 1 && seen[0].inp === true && seen[0].known === 9 && g.get({ api: "1", keys: "misKnown" }).data.misKnown.at === 10, "결과가 보일 때 발주칸은 이미 들어 있고 · after는 결과 뒤에 씀", seen);
   // 같이 쓸 것 하나가 실패해도 결과는 씀 (alsoFail로 알림)
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 9, status: "running", by: "aa" } });
+  g.plant("misPush", { date: D, id: 9, status: "running", by: "aa" });
   const sh = g.ss.getSheetByName("kv"); sh.rows.find((x) => x[0] === "input." + D)[2] = "{깨진";
   delete g.cache[mk(g, "input." + D)];
   const ce = console.error; console.error = () => {};
@@ -123,7 +124,7 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
 // ---- 5. 단계 글 (prog): 캐시에만 · 시트·잠금 없이 ----
 {
   const g = fresh();
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 5, at: 1, status: "running", by: "aa" } });
+  g.plant("misPush", { date: D, id: 5, at: NOW, startAt: NOW, status: "running", by: "aa" });
   g.get({ api: "1", status: "1" });
   const s0 = g.stats.sheet, l0 = g.stats.locks, v0 = g.props.VER;
   let r = g.post({ action: "prog", key: "misPush", id: 5, prog: "온세물류 3개 넣는 중", progAt: 1000 });
@@ -133,7 +134,7 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
   g.post({ action: "prog", key: "misPush", id: 4, prog: "옛 전송 글", progAt: 2000 });
   ok(g.get({ api: "1", status: "1" }).status.misPush.prog !== "옛 전송 글", "다른 전송(id)의 단계 글은 안 얹음");
   g.post({ action: "prog", key: "misPush", id: 5, prog: "저장 중", progAt: 3000 });
-  g.post({ action: "merge", key: "misPush", patch: { status: "done", text: "✓" } });
+  g.post({ action: "merge", key: "misPush", patch: { status: "done", text: "✓" }, if: { id: 5, by: "aa" } });
   st = g.get({ api: "1", status: "1" }).status.misPush;
   ok(st.status === "done" && !st.prog, "끝난 전송에는 단계 글을 안 얹음", st);
   ok(g.post({ action: "prog", key: "misPush", prog: "x" }).ok === false, "id 없는 단계 글은 거절");
@@ -144,16 +145,16 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
 // ---- 6. 기다렸다 답하기 (wait · sig) ----
 {
   const g = fresh();
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 5, at: 1, status: "running", by: "aa" } });
+  g.plant("misPush", { date: D, id: 5, at: NOW, startAt: NOW, status: "running", by: "aa" });
   const a = g.get({ api: "1", status: "1" });
   let t = Date.now(), r = g.get({ api: "1", status: "1", wait: "8", sig: "다른값" });
   ok(Date.now() - t < 500 && r.sig === a.sig, "sig가 다르면 바로 답함");
   // 기다리는 중에 다른 요청이 상태를 바꾸면 바로 답함 (가짜: 세 번째 sleep 때 결과를 씀)
-  let n = 0; g.hooks.sleep = () => { if (++n === 3) { g.hooks.sleep = null; g.post({ action: "merge", key: "misPush", patch: { status: "done", text: "✓" } }); g.hooks.sleep = () => { n++; }; } };
+  let n = 0; g.hooks.sleep = () => { if (++n === 3) { g.hooks.sleep = null; g.post({ action: "merge", key: "misPush", patch: { status: "done", text: "✓" }, if: { id: 5, by: "aa" } }); g.hooks.sleep = () => { n++; }; } };
   t = Date.now(); r = g.get({ api: "1", status: "1", wait: "8", sig: a.sig });
   ok(r.status.misPush.status === "done" && r.sig !== a.sig && n === 3 && Date.now() - t < 2000, "기다리는 중 바뀌면 바로 답함 (새 sig)", { n, ms: Date.now() - t });
   // 단계 글만 바뀌어도 답함
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 6, at: 1, status: "running", by: "aa" } });
+  g.plant("misPush", { date: D, id: 6, at: NOW, startAt: NOW, status: "running", by: "aa" });
   const b = g.get({ api: "1", status: "1" }); n = 0;
   g.hooks.sleep = () => { if (++n === 2) g.post({ action: "prog", key: "misPush", id: 6, prog: "넣는 중", progAt: Date.now() }); };
   r = g.get({ api: "1", status: "1", wait: "8", sig: b.sig });
@@ -180,17 +181,17 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
   const g = fresh();
   g.post({ action: "set", key: "master.order", value: { rows: [{ name: "가", code: "900001" }] } });
   g.post({ action: "set", key: "input." + D, value: { "가": { s: "1", o: "2" } } });
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 1, status: "pending" } });
+  g.plant("misPush", { date: D, id: 1, at: NOW, status: "running", by: "aa" });
   let full = g.get({ api: "1" });
   ok(full.ok && full.data.misPush.id === 1 && full.data["input." + D]["가"].o === "2" && full.data.pad3.i === 3, "전체 읽기에 신호 키가 들어 있음");
   // 신호 키만 바뀌어도(버전이 올라가도) 전체 읽기는 새 상태를 줌 · 신호 키는 전체 읽기 캐시에 안 들어감
-  g.post({ action: "merge", key: "misPush", patch: { status: "done" } });
+  g.post({ action: "merge", key: "misPush", patch: { status: "done" }, if: { id: 1, by: "aa" } });
   full = g.get({ api: "1" });
   ok(full.data.misPush.status === "done", "전체 읽기의 전송 상태는 늘 지금 값");
   ok(!Object.keys(g.cache).some((k) => /^all_\d+_\d+$/.test(k) && /"misPush"/.test(g.cache[k])), "전체 읽기 캐시에는 신호 키가 없음");
   // 신호 키가 하나도 없을 때·다른 키가 하나도 없을 때도 JSON이 깨지지 않음
   const e = load(code); ok(JSON.stringify(e.get({ api: "1" }).data) === "{}", "빈 시트 전체 읽기 = {}");
-  e.post({ action: "set", key: "misPush", value: { id: 1 } }); ok(Object.keys(e.get({ api: "1" }).data).join() === "misPush", "신호 키만 있는 시트");
+  e.plant("misPush", { id: 1 }); ok(Object.keys(e.get({ api: "1" }).data).join() === "misPush", "신호 키만 있는 시트");
   const f = load(code); f.post({ action: "set", key: "a", value: 1 }); ok(JSON.stringify(f.get({ api: "1" }).data) === '{"a":1}', "신호 키가 없는 시트");
   // keys=: PC가 전송 때 읽는 키는 거울에서 (쓰기 때 채워짐)
   let [r, n] = sheetOf(g, () => g.get({ api: "1", keys: ["misPush", "input." + D, "master.foh", "master.order", "misKnown"].join(",") }));
@@ -230,7 +231,7 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
 {
   const g = fresh();
   g.post({ action: "set", key: "input." + D, value: { "시험품목1": { o: "3" } } });
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 5, status: "running", by: "ab" } });
+  g.plant("misPush", { date: D, id: 5, status: "running", by: "ab" });
   g.get({ api: "1" }); // 지금 버전의 전체 읽기 캐시를 만들어 둠 (예전 자료)
   let seen = null;
   g.hooks.cachePut = (k, v) => { if (k === mk(g, "misPush") && /"done"/.test(String(v)) && !seen) { g.hooks.cachePut = null; g.cache[k] = String(v); seen = g.get({ api: "1" }); } }; // 폰: 결과가 거울에 보이자마자 전체 읽기 (끼워 넣는 곳이 넣기 직전이라 값을 먼저 넣고 읽음)
@@ -247,10 +248,10 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
   const g = fresh(), sh = () => g.ss.getSheetByName("kv");
   g.post({ action: "set", key: "misPush", value: { date: D, id: 1, status: "pending" } });
   const at = sh().rows.findIndex((r) => r[0] === "misPush"), len = sh().rows.length;
-  g.post({ action: "merge", key: "misPush", patch: { status: "running" } });
+  g.post({ action: "merge", key: "misPush", patch: { status: "running", by: "ab" } });
   ok(sh().rows.length === len && sh().rows.findIndex((r) => r[0] === "misPush") === at && JSON.parse(sh().rows[at][2]).status === "running" && sh().rows[at][1] === 0, "한 줄 값은 제자리에서 고침 (줄 수·자리 그대로)");
   const big = "가".repeat(100000);
-  g.post({ action: "set", key: "misPush", value: { date: D, id: 1, status: "done", text: big } });
+  g.post({ action: "set", key: "misPush", value: { date: D, id: 1, status: "done", by: "ab", text: big } });
   ok(sh().rows.filter((r) => r[0] === "misPush").length === 3 && g.get({ api: "1" }).data.misPush.text === big, "여러 줄로 커지면 예전 방식(새 줄 → 옛 줄 지움)");
   g.post({ action: "set", key: "misPush", value: { date: D, id: 2, status: "pending" } });
   ok(sh().rows.filter((r) => r[0] === "misPush").length === 1 && g.get({ api: "1" }).data.misPush.id === 2, "다시 한 줄로 줄어도 맞음");

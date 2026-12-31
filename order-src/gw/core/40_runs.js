@@ -1,5 +1,5 @@
 // GW 공통 규칙 · 기억과 판단: 실행 기록 → 걸린 시간·실패 배우기 → 지금 상태 → 스스로 다시 읽을 것 고르기
-//  기록(gwRuns) = { v: 1, at, list: [{ id, k 종류, src 누가 시킴, t0, t1, ok 1|0, c 원인 코드, s 짧은 글, n 줄 수, v 스크립트 판, d 자료 끝날 }] }  최근 것이 뒤
+//  기록(gwRuns) = { v: 1, at, list: [{ id, k 종류, src 누가 시킴, t0, t1, ok 1|0, c 원인 코드, s 짧은 글, n 줄 수, v 스크립트 판, d 자료 끝날, bf 1 빈 날 채우기 }] }  최근 것이 뒤
 //  날짜별 출처(gwDays) = { v: 1, days: { "YYYY-MM-DD": { [종류]: { at 읽은 시각, n 줄 수, v 스크립트 판, ng: 1 마감 직후 값(확정 전), none: 1 자료 없음 확인, hold: 지문 } } } }
 const RUN_MAX = 300;
 const DAYS_MAX = 45;
@@ -7,19 +7,21 @@ const runList = (log) => (Array.isArray(log) ? log : arr(log && log.list)).filte
 function runAdd(log, run, max) {
   const r = { id: run.id, k: str(run.k).slice(0, 12), src: str(run.src).slice(0, 14), t0: Math.round(run.t0 || run.t1), t1: Math.round(run.t1), ok: run.ok ? 1 : 0 };
   const c = run.ok ? run.c || "" : run.c || code(run.s) || "unknown"; if (c) r.c = c;
-  if (run.s) r.s = mask(run.s, 90); if (run.n != null && isFinite(run.n)) r.n = +run.n; if (run.m != null && isFinite(run.m)) r.m = +run.m; if (run.v) r.v = str(run.v).slice(0, 16); if (run.d) r.d = str(run.d).slice(0, 10); if (isObj(run.tm)) r.tm = run.tm;
+  if (run.s) r.s = mask(run.s, 90); if (run.n != null && isFinite(run.n)) r.n = +run.n; if (run.m != null && isFinite(run.m)) r.m = +run.m; if (run.v) r.v = str(run.v).slice(0, 16); if (run.d) r.d = str(run.d).slice(0, 10); if (isObj(run.tm)) r.tm = run.tm; if (run.bf) r.bf = 1;
   const list = runList(log).filter((x) => !(x.id === r.id && x.k === r.k)); /* 같은 실행의 더 늦은(진짜) 결과가 앞의 것을 갈아치움 */
   list.push(r); list.sort((a, b) => a.t1 - b.t1);
   return { v: 1, at: r.t1, list: list.slice(-(max || RUN_MAX)) };
 }
+// 옛 수집 스크립트는 보름·한 달 치가 통째로 0줄이어도 '됨 · 조회 결과 없음'으로 적었음(12/31 아침 세 화면) → 조회 실패로 셈 (새 스크립트는 줄 수 n 이나 원인 코드를 같이 적음)
+const blankRun = (k, p) => p.status === "done" && /^(orders|recv|xfer)$/.test(k) && p.n == null && !p.code && /조회 결과 없음/.test(str(p.text));
 // 끝난 요청 하나 → 기록할 줄들. key "misPush" | "salesPush", v = 끝난 값 (서버가 쓰기 잠금 안에서 부름)
 function runsOf(key, v, now) {
   if (!isObj(v) || !/^(done|error)$/.test(str(v.status))) return [];
   const t1 = v.doneAt || now, t0 = v.startAt || v.at || t1;
-  if (key === "misPush") return [{ id: v.id, k: "push", src: "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
-  const kinds = isObj(v.parts) ? Object.keys(v.parts).filter((k) => isObj(v.parts[k]) && v.parts[k].doneAt >= (v.at || 0)) : [];
-  if (!kinds.length) return [{ id: v.id, k: v.kind || "gross", src: v.src, t0: t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.days, v: v.sv, d: v.to }];
-  let a = t0; return kinds.sort((x, y) => v.parts[x].doneAt - v.parts[y].doneAt).map((k) => { const p = v.parts[k], one = { id: v.id, k: k, src: v.src, t0: p.startAt || a, t1: p.doneAt, ok: p.status === "done", c: p.code, s: p.status === "done" ? "" : p.text, n: p.n != null ? p.n : p.days, v: v.sv, d: p.to || (k === (v.kind || "gross") ? v.to : ((v.also || {})[k] || {}).to) || v.to }; a = p.doneAt; return one; });
+  if (key === "misPush") return [{ id: v.id, k: v.mode === "check" ? "check" : "push", src: "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
+  const kinds = isObj(v.parts) ? Object.keys(v.parts).filter((k) => isObj(v.parts[k]) && v.parts[k].doneAt >= (v.startAt || v.at || 0)) : []; /* 시작한 때와 끝난 때는 같은 PC 시계 (누른 때는 폰 시계라 앞서면 방금 읽은 것이 빠졌음) */
+  if (!kinds.length) return [{ id: v.id, k: v.kind || "gross", src: v.src, t0: t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.days, v: v.sv, d: v.to, bf: v.bf }];
+  let a = t0; return kinds.sort((x, y) => v.parts[x].doneAt - v.parts[y].doneAt).map((k) => { const p = v.parts[k], ok = p.status === "done" && !blankRun(k, p), one = { id: v.id, k: k, src: v.src, t0: p.startAt || a, t1: p.doneAt, ok: ok, c: p.code, s: ok ? "" : p.text, n: p.n != null ? p.n : p.days, v: v.sv, d: p.to || (k === (v.kind || "gross") ? v.to : ((v.also || {})[k] || {}).to) || v.to, bf: k === (v.kind || "gross") ? v.bf : 0 }; a = p.doneAt; return one; });
 }
 // 종류별 요약: { [종류]: { n, ok, fail 이어진 실패, lastOk, lastBad, c 마지막 실패 코드, today: 오늘 실패 수, med, p95 } }
 function runStat(log, now, span) {
@@ -91,11 +93,12 @@ function heal(D, now, cfg) {
   const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, Y = addDay(T, -1), rs = runStat(D.gwRuns, now), dn = downOf(D.gwRuns, now), tasks = [], stuck = [], wait = [];
   const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
   const add = (k, x) => {
-    const s = rs[k] || {}, n = s.own || 0; let c = "";
+    const s = rs[k] || {}, n = s.own || 0, same = runList(D.gwRuns).filter((r) => r.k === k && r.ok && !r.bf && r.src === "srv-heal" && kst(r.t1).day === T).length; let c = "";
+    if (same >= 2) { stuck.push({ k: k, c: "partial", n: same, s: "", t: kindT(k) }); return; } /* 두 번 읽었는데도 그 날짜가 안 채워짐 → 창을 자꾸 띄우지 않고 사람에게 */
     if (n > 0) { c = s.c; const w = retryIn(c, n); if (w == null) { stuck.push({ k: k, c: c, n: n, s: s.s, t: kindT(k) }); return; } if (now < s.lastBad + w) { wait.push({ k: k, c: c, at: s.lastBad + w, _x: { k: k, ...x, c: c, n: n } }); return; } }
     tasks.push({ k: k, ...x, ...(c ? { c: c, n: n } : {}) });
   };
-  if (dn.n && (HUMAN.test(dn.c) || dn.n >= 3)) stuck.push({ k: "login", c: dn.c, n: dn.n, s: "", t: "GW·MIS 연결" });
+  if (dn.n && (HUMAN.test(dn.c) || (codeOf(dn.c).login && dn.n >= (dn.c === "gwlock" ? 1 : 2)) || dn.n >= 3)) stuck.push({ k: "login", c: dn.c, n: dn.n, s: "", t: "GW·MIS 연결" });
   ["recv", "orders", "xfer"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: addDay(s.to, -(KINDS[k].span - 1)), to: s.to, why: s.st === "zero" ? "지난번 조회가 빈 표였음" : `${mdw(s.to)} 자료가 아직 없음` }); });
   if (t.hm >= FINAL_HM) ["gross", "menu", "sets"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: Y, to: Y, ...(k === "gross" ? {} : { redo: [Y] }), why: s.st === "night" ? "마감 직후 값이라 확정값으로 다시 읽음" : `${mdw(Y)} 자료가 아직 없음` }); });
   /* 빈 날 채우기: 어제 것이 다 있을 때만, 하루 한 번, 많아야 5일 */

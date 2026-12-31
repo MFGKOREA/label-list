@@ -18,7 +18,7 @@ let full = g.get({ api: "1" });
 ok(full.ok && full.data["master.recipe"].t === big && full.data.misPush.id === 1 && full.data.onhand.length === 2 && full.ver === g.props.VER, "전체 읽기 정확");
 const n1 = g.stats.readAll; const full2 = g.get({ api: "1" });
 ok(g.stats.readAll === n1 && JSON.stringify(full2) === JSON.stringify(full), "두 번째 전체 읽기는 캐시 (시트 안 읽음)");
-g.post({ action: "set", key: "misPush", value: { date: "2026-10-26", id: 1, status: "done" } });
+g.plant("misPush", { date: "2026-10-26", id: 1, status: "done" }); // 12/31: 맡지 않은 전송을 '끝'으로 적는 요청은 서버가 안 받음 → 바로 심음
 const full3 = g.get({ api: "1" });
 ok(full3.data.misPush.status === "done" && full3.ver !== full.ver, "저장 뒤엔 새 버전·새 값 (캐시 안 묵음)");
 ok(g.get({ api: "1", status: "1" }).status.misPush.status === "done", "status 정상");
@@ -26,7 +26,7 @@ ok(g.get({ api: "1", ver: "1" }).ver === full3.ver, "ver 정상");
 g.post({ action: "set", key: "gone", value: 1 }); g.post({ action: "set", key: "gone", value: null });
 ok(!("gone" in g.get({ api: "1" }).data), "null 저장 = 지움");
 // 12/5 속도: status에 결과 글(잠금 없거나 키 맞을 때) · misWarm · ?keys= 일부 읽기
-g.post({ action: "set", key: "misPush", value: { date: "2026-10-26", id: 2, status: "done", text: "✓ 모두 저장됐어요", saved: 3, total: 3, tm: { pick: 1 } } });
+g.plant("misPush", { date: "2026-10-26", id: 2, status: "done", text: "✓ 모두 저장됐어요", saved: 3, total: 3, tm: { pick: 1 } });
 g.post({ action: "set", key: "misWarm", value: { at: 5, day: "2026-10-26" } });
 g.post({ action: "set", key: "misAgent", value: { at: 7, mode: "ondemand", ver: "1.19.0", job: "order", step: "GW 로그인", stepAt: 6 } });
 let st = g.get({ api: "1", status: "1" }).status;

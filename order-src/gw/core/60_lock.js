@@ -12,12 +12,13 @@ function lockNeed(b, cur) {
   if (k === "misPush") {
     const st = str(v.status), same = isObj(cur) && (v.id == null || v.id === cur.id);
     if (st === "error" && same && !v.saved && !isObj(v.res)) return []; /* 확장이 적는 '멈춤' 한 줄: 남의 창이 도는 중이면 guardPush 가 막음 */
+    if (st === "pending" && same && isObj(b.if) && b.if.by != null) return ["pc", "phone", "helper"]; /* 맡은 PC가 아직 안 넣고 돌려놓기('이미 입력 중' · 창이 닫혀 한 번 더 엶) */
     return st === "pending" || st === "cancel" || (b.if == null && a === "set") ? ["phone", "helper"] : ["pc", "phone", "helper"];
   }
   if (/^input\./.test(k)) return ["phone", "pc", "helper"];
   if (k === "misKnown") return ["pc", "phone", "helper"];
   if (/^master\./.test(k) || k === "btnLock") return ["phone", "helper"];
-  if (/^gw(Runs|Days|Learn|Push)/.test(k)) return ["server"];
+  if (/^gw(Runs|Days|Learn|Push|Lock)/.test(k)) return a === "set" && b.value === null ? ["phone", "helper"] : ["server"]; /* 통째로 지우기만: 배운 것이 틀렸을 때 다시 배우게 */
   return [];
 }
 function lockOk(b, who, cur) { const n = lockNeed(b, cur); return !n.length || n.indexOf(who || "") >= 0; }

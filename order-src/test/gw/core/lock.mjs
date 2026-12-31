@@ -20,4 +20,7 @@ eq("서버·클라우드가 내는 요청도 통과", [G.healReq([{ k: "recv", f
 const t5 = [0, 1, 2, 3, 4].map((i) => now + i * 60e3); eq("다섯 번 틀리면 30분 쉼", [G.pinGate(t5.slice(0, 4), now + 5 * 60e3).ok, G.pinGate(t5, now + 5 * 60e3).ok, G.pinGate(t5, now + 33 * 60e3).ok, G.pinGate(t5, now + 35 * 60e3).ok], [true, false, false, true]);
 eq("띄엄띄엄 틀린 것은 괜찮음", G.pinGate([0, 9, 18, 27, 36].map((m) => now + m * 60e3), now + 37 * 60e3).ok, true); eq("틀린 적 없음", G.pinGate(null, now), { ok: true, wait: 0 });
 { let tries = [], hit = 0; for (let t = 0; t < 24 * 60; t++) { const x = now + t * 60e3; for (let j = 0; j < 20; j++) if (G.pinGate(tries, x).ok) { tries = tries.filter((y) => x - y < 40 * 60e3).concat(x); hit++; } } ok("하루 내내 두드려도 250번 못 넘김 (4자리 1만 가지의 2.5% 아래)", hit <= 250, hit); }
+ok("매장 PC: 맡은 전송을 안 넣고 돌려놓기는 됨 · 조건 없이는 안 됨", L(M("misPush", { status: "pending", by: null, startAt: null }, { if: { id, by: "aaa" } }), "pc") && !L(M("misPush", { status: "pending", by: null, startAt: null }), "pc") && !L(M("misPush", { status: "pending", by: null }, { if: { id, by: "aaa" } }), ""));
+eq("배운 것을 통째로 지우기는 등록한 폰·도우미만", ["phone", "helper", "pc", ""].map((w) => L({ action: "set", key: "gwLearn", value: null }, w)), [true, true, false, false]);
+eq("서버만 쓰는 칸은 등록한 폰도 못 씀", ["gwRuns", "gwDays", "gwLearn", "gwLock", "gwPush." + D].map((k) => ["phone", "pc", "helper", ""].filter((w) => L(M(k, { a: 1 }), w)).length), [0, 0, 0, 0, 0]);
 done("보내기 잠금");

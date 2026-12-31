@@ -37,4 +37,5 @@ eq("칸 차례가 달라도 같은 화면", p1.h, p2.h); ok("칸 이름이 바�
 // ---------- 확정 시각 ----------
 const chk = Array.from({ length: 12 }, (_, i) => { const d = G.addDay("2026-11-01", i); return { day: d, night: i % 2 ? 100 : 95, final: 100, nAt: at(d, "21:11"), reads: [[at(d, "22:25"), 100]] }; }), s = G.settle(chk);
 ok("늦은 비율·차이", s.n === 12 && s.late === 0.5 && Math.abs(s.avg - 0.05) < 1e-9, s); eq("이 시각이면 9할이 확정", s.at, "22:20"); eq("모르면 다음에 볼 시각", [G.settle(chk.map((e) => ({ ...e, reads: [] }))).at, G.settle(chk.map((e) => ({ ...e, reads: [] }))).try], ["", "22:20"]); eq("빈 기록", G.settle([]).late, null);
+eq("종류 이름: 발주 대조도 우리말로", [G.kindT("check"), G.kindT("push")], ["MIS 발주 대조", "발주 전송"]);
 done("자료 읽기");

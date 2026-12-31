@@ -1,5 +1,5 @@
 // GW 공통 규칙 · 자료 읽기: 빈 결과 가리기 · 덮어쓰기 지키기 · 겹친 줄 · 자료끼리 맞춰 보기 · 평소 범위 · 화면 모양 · 마감 값이 굳는 때
-const KIND_T = { gross: "Gross", menu: "메뉴 판매", sets: "Set판매현황", orders: "주문현황", recv: "입고현황", xfer: "매장간재고이동", now: "오늘 Gross", menuToday: "오늘 메뉴", setsToday: "오늘 Set", hour: "시간대별매출", linecheck: "라인체크", ordtoday: "오늘 주문현황", stock: "월 수불", scout: "MIS 메뉴", push: "발주 전송", hr: "HR 읽기", snap: "마감 스냅샷" };
+const KIND_T = { gross: "Gross", menu: "메뉴 판매", sets: "Set판매현황", orders: "주문현황", recv: "입고현황", xfer: "매장간재고이동", now: "오늘 Gross", menuToday: "오늘 메뉴", setsToday: "오늘 Set", hour: "시간대별매출", linecheck: "라인체크", ordtoday: "오늘 주문현황", stock: "월 수불", scout: "MIS 메뉴", push: "발주 전송", check: "MIS 발주 대조", hr: "HR 읽기", snap: "마감 스냅샷" };
 const kindT = (k) => KIND_T[k] || str(k);
 
 // 조회 한 번의 결과가 믿을 만한가. how = 표가 끝난 모양: rows 새 줄이 옴 · none 새로 불러왔고 정말 0줄 · same 요청은 끝났는데 표가 그대로 · timeout 끝을 못 봄 · error 요청이 오류로 끝남 · login 로그인 화면이 섞임

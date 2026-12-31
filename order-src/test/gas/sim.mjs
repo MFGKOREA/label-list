@@ -11,18 +11,19 @@ export function load(path) {
       setValues(v) { v.forEach((row, i) => { const R = sh.rows[r - 1 + i] || (sh.rows[r - 1 + i] = []); row.forEach((x, j) => { R[c - 1 + j] = x; }); }); },
       clearContent() { for (let i = 0; i < nr; i++) { const R = sh.rows[r - 1 + i]; if (R) for (let j = 0; j < nc; j++) R[c - 1 + j] = ""; } } }; } }
   const ss = { sheets: {}, getSheetByName(n) { return this.sheets[n] || null; }, insertSheet(n) { return (this.sheets[n] = new Sheet(n)); }, getSheets() { return Object.values(this.sheets); }, deleteSheet(s) { delete this.sheets[s.n]; }, getId() { return "id"; } };
-  const props = {}, cache = {}, stats = { cacheHits: 0, readAll: 0, locks: 0, sheet: 0 }, hooks = {}; // hooks: 시험이 끼워 넣는 것 (sleep·lockBusy·cachePut·cacheRemove) · stats.sheet = 시트를 읽고 쓴 횟수
+  const props = {}, cache = {}, till = {}, stats = { cacheHits: 0, readAll: 0, locks: 0, sheet: 0 }, hooks = {}; // hooks: 시험이 끼워 넣는 것 (sleep·lockBusy·cachePut·cacheRemove·now) · stats.sheet = 시트를 읽고 쓴 횟수
+  const old = (k) => { if (hooks.now && till[k] <= hooks.now()) { delete cache[k]; delete till[k]; } }; // 캐시 유효 시간: hooks.now(가짜 시계)를 준 시험에서만
   const out = (t) => ({ t, setMimeType() { return this; } });
   const ctx = {
     SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => ss, create: () => ss },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); }, getProperties: () => ({ ...props }), setProperties: (o) => { Object.entries(o).forEach(([k, v]) => { props[k] = String(v); }); } }) },
-    CacheService: { getScriptCache: () => ({ get: (k) => cache[k] ?? null, put: (k, v) => { if (hooks.cachePut) hooks.cachePut(k, v); if (String(v).length > 100000) throw new Error("big"); cache[k] = String(v); }, getAll: (ks) => { const o = {}; ks.forEach((k) => { if (k in cache) o[k] = cache[k]; }); stats.cacheHits++; return o; }, putAll: (o) => { Object.entries(o).forEach(([k, v]) => { if (String(v).length > 100000) throw new Error("big"); cache[k] = String(v); }); },
+    CacheService: { getScriptCache: () => ({ get: (k) => { old(k); return cache[k] ?? null; }, put: (k, v, sec) => { if (hooks.cachePut) hooks.cachePut(k, v); if (String(v).length > 100000) throw new Error("big"); cache[k] = String(v); if (hooks.now) till[k] = hooks.now() + (sec || 600) * 1000; }, getAll: (ks) => { const o = {}; ks.forEach((k) => { old(k); if (k in cache) o[k] = cache[k]; }); stats.cacheHits++; return o; }, putAll: (o) => { Object.entries(o).forEach(([k, v]) => { if (String(v).length > 100000) throw new Error("big"); cache[k] = String(v); delete till[k]; }); },
       remove: (k) => { if (hooks.cacheRemove) hooks.cacheRemove(k); delete cache[k]; }, removeAll: (ks) => { ks.forEach((k) => { delete cache[k]; }); } }) },
     // 잠금: 가짜는 한 번에 한 요청만 돌므로 늘 잡힘. hooks.lockBusy = true 면 tryLock이 못 잡는 것으로(다른 쓰기가 도는 중) · stats.locks = 잡은 횟수
     LockService: { getScriptLock: () => ({ waitLock() { stats.locks++; }, tryLock() { if (hooks.lockBusy) return false; stats.locks++; return true; }, releaseLock() {} }) },
     ContentService: { createTextOutput: out, MimeType: { JSON: "json" } },
     UrlFetchApp: { fetch: (u, o) => { if (!ctx.__fetch) throw new Error("no fetch"); return ctx.__fetch(u, o); } }, // 시험이 g.ctx.__fetch 로 가짜 응답을 줌
-    HtmlService: {}, Utilities: { sleep(ms) { if (hooks.sleep) hooks.sleep(ms); }, formatDate: (d) => d.toISOString().slice(0, 10), DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" }, computeDigest: (alg, v) => [...crypto.createHash(alg).update(String(v), "utf8").digest()].map((b) => (b > 127 ? b - 256 : b)) }, Session: { getScriptTimeZone: () => "Asia/Seoul" },
+    HtmlService: {}, Utilities: { sleep(ms) { if (hooks.sleep) hooks.sleep(ms); }, formatDate: (d) => d.toISOString().slice(0, 10), DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" }, getUuid: () => crypto.randomUUID(), computeDigest: (alg, v) => [...crypto.createHash(alg).update(String(v), "utf8").digest()].map((b) => (b > 127 ? b - 256 : b)) }, Session: { getScriptTimeZone: () => "Asia/Seoul" },
     console, JSON, Date, Math, Object, String, Number, Array, Error, RegExp,
   };
   vm.createContext(ctx);
@@ -36,8 +37,10 @@ export function load(path) {
   //  → 화면·확장을 붙이는 시험은 getAsync로: wait을 떼고 0.25초마다 같은 상태 함수를 다시 불러 sig가 바뀌거나 시간이 다 되면 답함
   const getAsync = async (p) => {
     if (!(p && p.status && p.wait && p.sig)) return get(p);
-    const end = Date.now() + Math.min(25, Math.max(0, Number(p.wait) || 0)) * 1000, q = { ...p }; delete q.wait;
+    const end = Date.now() + Math.min(25, Math.max(0, Number(p.wait) || 0)) * 1000, q = { w: "app", ...p }; delete q.wait; /* w: 기다리는 물음이었다는 표시 (안 붙이면 서버가 되풀이 물음을 매장 PC로 봄) */
     for (;;) { const r = get(q); if (!r.sig || r.sig !== p.sig || Date.now() >= end) return r; await new Promise((ok) => setTimeout(ok, 250)); }
   };
-  return { get, getAsync, post, ctx, cache, props, stats, ss, hooks };
+  // 시험 자료를 바로 심기 (요청을 안 거침): 서버가 받아 주지 않는 모양·시각의 전송 상태도 놓을 수 있게 (12/31 서버가 전송 상태를 지키기 시작)
+  const plant = (k, v) => { ctx.write_(k, v); ctx.bump_(); };
+  return { get, getAsync, post, plant, ctx, cache, props, stats, ss, hooks };
 }
