@@ -2263,6 +2263,9 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 /* 12/31 KM "재고 BOX 빨간글씨로": 재고칸을 박스로 넣는 품목(파스타) */
 #orderList .fld > span.sbox { color: var(--rose-ink); font-weight: 700; }
 
+/* 12/31 KM "메뉴판매로 초 업그레이드": 센 지 8일 넘은 예상 재고(판매량으로 이어 온 값)는 흐리게 + '· N일 전 셈' */
+#orderList .c-bot .estchip.old { color: var(--muted); font-weight: 600; }
+
 </style>
 </head>
 <body>
@@ -5784,7 +5787,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
             const inc = est && !eK ? incF + (pre ? arrBetween(it, TODAY, true, TODAY, false) : 0) : incNow(it), r = isFinite(sv) ? calc(it, win, sv, inc) : null, ok = r && !r.none;
             let loc = ""; try { loc = (it.foh ? LOCF : LOCN)[locOf(it)] || ""; } catch (e) { /* */ }
             calcOf.set(it.key, { sv, inc, r, est: !!est, win });
-            t = `${it.key}${su ? `(${su}${it.box ? ` · 1${it.boxLabel || "BOX"}=${it.box}` : ""})` : ""}${it.foh ? " FOH" : ""}${loc ? " " + loc : ""} | 재고 ${isFinite(sv) ? f1(sv) + (est ? " 예상" : v.est ? " 예상으로 채움" : " 셈") : unk ? "모름(입고 확인)" : "-"}`
+            t = `${it.key}${su ? `(${su}${it.box ? ` · 1${it.boxLabel || "BOX"}=${it.box}` : ""})` : ""}${it.foh ? " FOH" : ""}${loc ? " " + loc : ""} | 재고 ${isFinite(sv) ? f1(sv) + (est ? (est.old ? ` 예상(${est.gap}일 전 센 값에서 판매량으로 이어 옴)` : " 예상") : v.est ? " 예상으로 채움" : " 셈") : unk ? "모름(입고 확인)" : "-"}`
               + (arrT > 0 ? ` · 오늘 입고 ${f1(arrT)} ${pre ? "아직 안 넣음" : "포함"}` : "") + (incF > 0 ? ` · 내일부터 올 입고 ${f1(incF)}` : "")
               + (ok ? ` | 입고 전 ${f1(r.usePre ?? 0)} · 뒤 ${f1(r.usePost ?? r.use)} · 안전 ${f1(r.ssPost ?? r.ss)} | 추천 ${f1(r.orderQty)}${ou}` : v.r != null && v.r !== "" ? ` | 추천 ${v.r}${ou}` : "")
               + ` · 넣음 ${num(v.o) > 0 ? v.o + ou : "없음"}` + (win.canOrder === false ? " · 오늘 발주일 아님" : ` · ${mmdd(win.deliv)} 입고`);
@@ -5809,7 +5812,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         else if (!preMode) L.push(`[${mmdd(D4[3])}(${DOW[dow(D4[3])]})까지 모자랄 품목] 없음 (아침 재고 − 하루 사용 기준)`);
         L.push(`[오늘 발주 화면 품목 줄 · 앱 계산 · ${rows.length}개${preMode ? ` · 사전발주 화면(${mmdd(pDay())} 기준)` : ""}]`);
         L.push(`줄 읽는 법: 품목(재고 단위) 보관 | 재고 = 오늘 기준 재고('셈' = 오늘 센 값, '예상' = 화면 카드의 예상 재고 = 마지막 센 값 + 그 뒤 입고 − 그 사이 사용) · 오늘 입고 N 포함 = 오늘 들어올 N이 재고 숫자에 이미 들어 있음, 아직 안 넣음 = 재고 숫자에 안 들어 있음 · 내일부터 올 입고 = 이미 시켜서 내일 이후 들어올 양 | 입고 전 = 이번 발주가 들어오기 전까지 쓸 양 · 뒤 = 들어온 뒤 다음 입고 전까지 쓸 양 · 안전 = 안전재고 | 추천 = 앱 추천 발주(발주 단위) · 넣음 = 발주 칸에 넣은 값 · 날짜 = 이번 발주 입고일 | 하루 = 요일별 하루 사용 예상(${dn(D4)}) | 아침 = 요일별 그날 아침 예상 재고(${dn(D3)} · 그날 들어올 이미 시킨 입고까지 넣은 값, 오늘 넣을 발주는 빼고) | 모자람 요일 = 아침 재고 − 하루 사용이 0 아래로 내려가는 첫 날(앱이 계산) | 끝의 '86 위험·확인필요 …' = 카드에 뜬 부족 표시 | 이름 뒤 FOH = FOH 발주 탭 품목(없으면 BOH 발주 탭) · 지난번 = MIS 주문현황의 마지막 발주, 4주 N번 = 최근 4주 발주 횟수`);
-        if (noEst) L.push(`(예상 재고가 없는 품목 ${noEst}개는 줄이 없음 · 7일 안에 센 적이 없거나 재고·발주만 하는 품목)`);
+        if (noEst) L.push(`(예상 재고가 없는 품목 ${noEst}개는 줄이 없음 · 14일 안에 센 적이 없거나 재고·발주만 하는 품목)`);
         const by = new Map(); rows.forEach((r) => { if (!by.has(r.v)) by.set(r.v, []); by.get(r.v).push(r.t); });
         [...by].forEach(([v, ts]) => { L.push(`<${v}>`); ts.forEach((t) => L.push(t)); });
       } else L.push("[오늘 발주 칸] 품목 줄 없음 (예상 재고도 넣은 값도 없음)");
@@ -6840,16 +6843,28 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   /* 12/7: d일에 센 값과 같은 시각의 예상 재고 (센 시각까지 그날 판매 몫을 빼고, 입고 전 고기 카운트면 그날 입고를 빼고). 센 값이 없으면 null */
   const estAt = (it, d) => { const l = logOn(it, d); if (!l || !counted((db["input." + d] || {})[it.key])) return null; return estStock(it, d, null, meatOn(it, d), null, hourOf(l.t)); };
   const CNT_K = 0.8; /* 센 값 믿는 정도(아래 estStock0) */
-  function estStock0(it, d, plan, pre, anchor, endH, noTrust) { // anchor: 지난 날을 볼 때 그 날(발주시트). 없으면 오늘 기준 7일 안에서 센 값을 찾음(예전 그대로)
+  /* 12/31 KM "메뉴판매로 초 업그레이드 · 진짜로 · 어떤 계산법이 정확한지 판단, 최선의 선택 진행":
+     센 지 8~14일 된 품목도 그 뒤 입고와 판매량(메뉴 역산 + 계산, 품목별로 배운 비중 그대로)으로 이어 감(EST_BACK). 예전엔 7일까지만 봐서,
+       연말에 재고를 못 센 주(12/24~30) 뒤 12/31 아침에 품목 145개가 예상 재고 없음(그중 72개는 12/21~23에 셌고 그 사이 메뉴 판매·입고를 다 앎) → 14일로 열면 10개 → 82개.
+     계산법 겨루기 — 재고를 안 센 상황 그대로(센 날마다 그 앞 7일 센 값을 지우고 그날로 열어 실제 코드로 채점, 11/25~12/31 센 날 26일 · 2,564건, 센 지 8~14일):
+       품목별로 배운 비중(지금 방식) 평균 오차 2.796 · 반 단위 안 30.7% · 덜 시킬 위험 27.4% · 더 시킬 쪽 41.9%
+       수불·매출 계산만 3.079(+10.1%) · 덜 시킬 위험 31.2% (고기 +26.7%) — 안 세는 동안은 최근 센 값으로 고치던 사용률이 묵어서 나빠짐
+       메뉴 판매만 2.817(+0.7%) · 메뉴 비중 반 2.828(+1.1%) · 메뉴 쪽으로 반 더 2.795(−0.0%) → 배운 비중 그대로가 가장 맞거나 같음. 그래서 비중은 안 건드림.
+     센 다음 날(1일 구간 2,173건)은 수불·매출만 1.683 / 메뉴만 1.649 / 지금 방식 1.644 로 차이가 2% 안.
+     버린 것: '8일부터 메뉴 비중 반'. 그날까지의 센 값을 다 아는 시험식에서는 −5.6%로 좋아 보였으나(계산 쪽이 구간 안의 센 값으로 이미 고쳐진 상태 = 새어 들어감), 센 값을 지우고 실제 코드로 돌리니 +1.1%로 나빠짐.
+     더 길게(15~21일)는 반 단위 안이 26%로 더 떨어져 14일까지만. 8일 넘은 값(old)은 카드에 '· N일 전 셈'으로 흐리게 보이고, 인벤토리 '차이 큼' 표시와 86 위험(3일 안 값만)에는 안 씀.
+     채점·학습(센 시각까지 보는 호출 endH · noTrust)은 예전 7일 그대로 → 배우는 값과 7일 안 예상 재고·발주량은 그대로 */
+  const EST_BACK = 14, EST_OLD = 8;
+  function estStock0(it, d, plan, pre, anchor, endH, noTrust) { // anchor: 지난 날을 볼 때 그 날(발주시트). 없으면 오늘 기준 14일(EST_BACK) 안에서 센 값을 찾음 — 채점·학습 호출(endH · noTrust)은 7일
     if (it.hidden || plainNow(it)) return null; // 숨긴 품목·재고만 품목은 예상 재고 없음
-    const start = d > TODAY ? TODAY : addDays(d, -1);
-    for (let x = start; x >= addDays(anchor && anchor < TODAY ? anchor : TODAY, -7); x = addDays(x, -1)) {
+    const start = d > TODAY ? TODAY : addDays(d, -1), back = endH != null || noTrust ? 7 : EST_BACK;
+    for (let x = start; x >= addDays(anchor && anchor < TODAY ? anchor : TODAY, -back); x = addDays(x, -1)) {
       if (!counted((db["input." + x] || {})[it.key])) continue;
       const e = estWin(it, x, d, plan, pre, endH);
       if (!e) return null;
       // 지난 날(센 날 ~ 어제) 사용량은 메뉴 역산과 섞음: 그 사이 날들의 메뉴 판매가 다 있을 때만.
       //  앞날(입고일 등)까지 볼 때는 지난 몫만 고치고 오늘부터는 지금 계산 그대로 → 오늘 예상 재고와 86 위험·입고일 예상이 같은 출발점
-      const mw = menuW(it), end = d > TODAY ? TODAY : d;
+      const mw = menuW(it), end = d > TODAY ? TODAY : d, gapK = Math.round((parseISO(end) - parseISO(x)) / 864e5), old = gapK >= EST_OLD; /* 12/31: old = 센 지 8일 넘음(화면 표시용. 비중은 그대로) */
       let use = e.use, used = 0, past = null;
       if (mw.w > 0 && x < end) {
         const um = menuUseSpan(it, x, e.left, end), ep = um == null ? null : end === d && endH == null ? e : estWin(it, x, end, null, pre); /* 끝 날 센 시각 몫(endH)은 메뉴 판매가 아직 없으니 계산 몫 그대로 */
@@ -6876,7 +6891,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       if (!noTrust && x < TODAY && !it.box && !(it.useStep > 0) && !(it.thaw > 0 && pieceStep(it) > 0) && use > 1e-9) { const lx = logOn(it, x), px = lx ? imGet(it, "eraw|" + x, () => estStock0(it, x, null, meatOn(it, x), x, hourOf(lx.t), true)) : null;
         if (px && !px.unk) { const hs = wholeStep(it) || 1; adj = Math.max(-e.s0, Math.max(-hs, Math.min(hs, -(1 - CNT_K) * (e.s0 - px.raw)))); } }
       const det = seqRun(adj ? { ...e, s0: e.s0 + adj, base: e.base + adj } : e, use, past), v0 = det.end, st0 = estStepOf(it); /* 12/11: 개수로 나가는 품목(스테이크 등)도 세는 단위로 */
-      return { v: st0 ? Math.round(v0 / st0) * st0 : v0, raw: v0, from: x, days: e.k, menuW: used, unk: recvUnknown(it, x, d), balUnmet: det.unmet, use, ident: det.ok };
+      return { v: st0 ? Math.round(v0 / st0) * st0 : v0, raw: v0, from: x, days: e.k, menuW: used, unk: recvUnknown(it, x, d), balUnmet: det.unmet, use, ident: det.ok, old, gap: gapK };
     }
     return null;
   }
@@ -7176,17 +7191,18 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       const sShow = gap ? "입고 확인" : isFinite(pc.sD) ? r1(pc.sD / (it.box || it.sBox || 1)) + `<small>${esc(sUnitOf(it, unit))}</small>` : "–"; /* 12/6 단위는 숫자 옆 작게 */
       const q = r && !r.none ? r.orderQty : null;
       const z = !q && !gap && !inc0 && w0.canOrder; /* 12/6 사전발주 0 카드는 한 줄 글(152장 중 144장 — 할 일 카드가 묻히지 않게, 읽기 전용임이 보이게) */
-      d.innerHTML = top + `<div class="c-bot pre${z ? " z" : ""}"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${gap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${inc0 ? incHtml(it, d0, unit) : ""}${!w0.canOrder ? `<span class="boxnote">${DOW[dow(d0)]}요일 발주 없음</span>` : ""}</span>` +
+      d.innerHTML = top + `<div class="c-bot pre${z ? " z" : ""}"><span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${gap ? `<span class="boxnote">입고 확인 필요</span>` : e && e.old ? `<span class="boxnote">${e.gap}일 전 센 값 기준</span>` : ""}${inc0 ? incHtml(it, d0, unit) : ""}${!w0.canOrder ? `<span class="boxnote">${DOW[dow(d0)]}요일 발주 없음</span>` : ""}</span>` +
         `<span class="fld ro${e ? " est" : ""}"><span>${DOW[dow(w0.deliv)]} 예상 재고</span><b>${sShow}</b></span>` +
         `<span class="need prebox${q ? " has" : ""}"><b>${q == null ? "–" : q}${q ? `<small>${esc(ou)}</small>` : ""}</b><span>사전발주 필요량</span></span></div>`;
       return d;
     }
-    // 예상 재고: 마지막으로 센 재고(7일 안) + 그 뒤 입고 − 오늘 아침까지 쓸 양. 재고칸은 비워 두고 재고칸 위 작은 상자에
+    // 예상 재고: 마지막으로 센 재고(14일 안 · 8일부터는 '· N일 전 셈'을 같이 보임) + 그 뒤 입고 − 오늘 아침까지 쓸 양. 재고칸은 비워 두고 재고칸 위 작은 상자에
     const l0 = logOn(it, TODAY), e0 = estStock(it, TODAY, null, l0 ? isMeat(l0.t, it) : it.thaw > 0 && new Date().getHours() < MEAT_H), estGap = !!(e0 && e0.unk);
     const balGap = !!(e0 && e0.ident === false);
     const unitGap = !!(c0.flags && c0.flags.includes("단위"));
     const pe = !e0 && plainNow(it) && isOrderDay(it, TODAY) && vcfg(it).days ? plainEst(it, TODAY) : null; // 11/30 KM "FOH 롯데칠성·주류도 BOH처럼 예상 재고만 위에 작게"(발주일)
-    const estTxt = pe ? `예상 ${r1(pe.v)}${it.box ? it.boxLabel : esc(unit)}` : !e0 ? "" : estGap ? "확인" : (() => { const st = countStepOf(it), et = it.sBox ? r1(e0.v / it.sBox) : st && e0.v >= st ? e0.v : r1((st ? e0.raw : e0.v) / (it.box || 1)); return `예상 ${et}${esc(sUnitOf(it, unit))}`; })();
+    const estTxt = pe ? `예상 ${r1(pe.v)}${it.box ? it.boxLabel : esc(unit)}` : !e0 ? "" : estGap ? "확인" : e0.old && counted(v) ? "" : (() => { const st = countStepOf(it), et = it.sBox ? r1(e0.v / it.sBox) : st && e0.v >= st ? e0.v : r1((st ? e0.raw : e0.v) / (it.box || 1)); return `예상 ${et}${esc(sUnitOf(it, unit))}${e0.old ? ` · ${e0.gap}일 전 셈` : ""}`; })(); /* 12/31: 센 지 8일 넘은 값은 며칠 전에 셌는지 같이 */
+    const estOld = !!(e0 && e0.old && !estGap); /* 오늘 센 품목에는 오래된 예상을 안 보임(센 값 옆에 8일 전 기준 숫자가 뜨면 헷갈림) */
     const yv = (db["input." + addDays(TODAY, -1)] || {})[it.key], sameBtn = v.s === "" && counted(yv) ? `<button type="button" class="samebtn" data-s="${esc(sShowOf(it, yv.s))}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>어제와 같음 <b>${esc(sShowOf(it, yv.s))}</b></button>` : "";
     // FOH 카드: 이름 아래 한 줄 "지난번 11.16(월) 2BOX · 4주 5번" (11/19 KM "FOH 지난번 줄정렬해서 ㅇㅋ(요일도)") — MIS 주문현황 기준
     /* 12/14 KM "발주완료 아래 수량 확인필요 빨간 카드": 이유 한 줄 + [맞아요](이 수량이 맞으면 다시 안 띄움) */
@@ -7197,7 +7213,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     d.innerHTML = top + lastLine +
       `<div class="c-bot">` + /* 12/6 왼쪽 글(c-meta)은 DOM 맨 끝: 탭 순서 = 재고 → 발주 → 품절 기록·[맞아요] (390 아래 화면 순서와 같게), 자리는 CSS grid 로 */
       // 재고칸 + 그 위 예상 재고 상자 (11/15 KM "예상 재고는 원래 위치에서 진하게") + 그 아래 작은 [어제와 같음 N] (11/19 KM "카드 재고칸 아래로 작게": 오늘 안 셌고 어제 센 값이 있을 때만, 누르면 그 값이 들어가 저장)
-      (() => { const sq = ++estSeq, estId = "es" + sq, efId = "ef" + sq; return `<div class="stk">${v.est ? `<span class="estfilled" id="${efId}">예상으로 채움</span>` : ""}${estTxt ? `<span class="estchip${estGap ? " gap" : ""}" id="${estId}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(pe.why) : ""}">${estTxt}</span>` : ""}<label class="fld"><span${it.sBox ? ' class="sbox"' : ""}>재고 ${esc(sUnitOf(it, unit))}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(sShowOf(it, v.s))}"${v.est ? ' class="isest" title="예상 재고로 채운 값 (센 값을 넣으면 검정)"' : ""} aria-label="${esc(it.name)} 재고(${esc(sUnitOf(it, unit))})"${estTxt || v.est ? ` aria-describedby="${[v.est ? efId : "", estTxt && !v.est ? estId : "", "nb" + estSeq].filter(Boolean).join(" ")}"` : ` aria-describedby="nb${estSeq}"`}></label>${sameBtn}</div>`; })() +
+      (() => { const sq = ++estSeq, estId = "es" + sq, efId = "ef" + sq; return `<div class="stk">${v.est ? `<span class="estfilled" id="${efId}">예상으로 채움</span>` : ""}${estTxt ? `<span class="estchip${estGap ? " gap" : ""}${estOld ? " old" : ""}" id="${estId}" title="${estGap ? "이 구간 발주·입고 기록을 몰라 숫자를 두지 않아요" : pe ? esc(pe.why) : estOld ? `${mmdd(e0.from)}에 센 값에서 그 뒤 입고와 판매량으로 이어 온 값 · 세면 정확해져요` : ""}">${estTxt}</span>` : ""}<label class="fld"><span${it.sBox ? ' class="sbox"' : ""}>재고 ${esc(sUnitOf(it, unit))}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(sShowOf(it, v.s))}"${v.est ? ' class="isest" title="예상 재고로 채운 값 (센 값을 넣으면 검정)"' : ""} aria-label="${esc(it.name)} 재고(${esc(sUnitOf(it, unit))})"${estTxt || v.est ? ` aria-describedby="${[v.est ? efId : "", estTxt && !v.est ? estId : "", "nb" + estSeq].filter(Boolean).join(" ")}"` : ` aria-describedby="nb${estSeq}"`}></label>${sameBtn}</div>`; })() +
       `<label class="fld fld-ord"><span>발주 ${esc(ou)}${v.mis ? ' <em class="mis-tag" title="MIS에서 직접 넣은 값을 따라옴 (11/28)">MIS</em>' : ""}</span><input type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" placeholder="–" value="${esc(v.o)}" aria-label="${esc(it.name)} 발주수량(${esc(ou)})" aria-describedby="nb${estSeq}"></label>` +
       `<span class="needbox" id="nb${estSeq}">${draw()}</span>${qcHtml()}<span class="c-meta"><span>${esc(it.vendor || "업체 미지정")}</span>${estGap ? `<span class="boxnote">입고 확인 필요</span>` : ""}${balGap ? `<span class="boxnote" title="시작재고+입고−사용−로스가 기말−미충족과 맞지 않습니다">수지</span>` : ""}${unitGap ? `<span class="boxnote" title="묶음 올림이 리드타임 사용량과 안전재고를 못 덮습니다">단위</span>` : ""}${it.packN ? `<span class="boxnote info">재고는 ${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}으로<br>1${it.boxLabel === "PK" ? "박스" : esc(it.pk.order || unit)} = ${it.packN}${it.boxLabel === "PK" ? "팩" : esc(it.boxLabel)}</span>` : it.box || it.sBox ? `<span class="boxnote info">재고는 박스로<br>1박스 = ${it.box || it.sBox}${esc(unit === "PK" ? "팩" : unit)}</span>` : ""}${incHtml(it, TODAY, unit)}${c0 && !c0.none && c0.famAdd >= 0.05 ? `<span class="famnote" title="가족 행사일 웰컴 만다린 샐러드 몫">가족 행사 +${r1(c0.famAdd)}${esc(unit)}</span>` : ""}<span class="incnote wipnote"${wipTxt() ? "" : " hidden"}>${wipTxt()}</span><span class="boxnote cutnote"${cutTxt() ? "" : " hidden"}>${esc(cutTxt())}</span>${vc.days && vc.note ? `<span class="boxnote info">${esc(vc.note)}</span>` : ""}${it.thaw ? `<span class="boxnote thawnote">해동 ${it.thaw}일</span>` : ""}${it.useK !== 1 ? `<span class="boxnote info" title="최근 실제 사용량에 맞춰 예상 사용량을 이만큼 고쳐 씀">반영 ${it.useK > 1 ? "+" : ""}${Math.round((it.useK - 1) * 100)}%</span>` : ""}${showSold ? '<button type="button" class="soldbtn" aria-pressed="false">품절 기록</button>' : ""}</span></div>`;
     const [si, ii] = d.querySelectorAll("input");
@@ -7830,7 +7846,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (invDay() !== TODAY) return new Map();
     if (invExpMemo.has(M)) return invExpMemo.get(M);
     const m = new Map();
-    M.items.forEach((it) => { if (it.hidden || it.foh) return; try { const e = estStock(it, TODAY); if (e && !e.unk && isFinite(e.v)) m.set(it.key, Math.max(0, e.v)); } catch (e) {} });
+    M.items.forEach((it) => { if (it.hidden || it.foh) return; try { const e = estStock(it, TODAY); if (e && !e.unk && !e.old && isFinite(e.v)) m.set(it.key, Math.max(0, e.v)); } catch (e) {} }); /* 12/31: 센 지 8일 넘은 예상은 거칠어서 '차이 큼' 표시에 안 씀 */
     invExpMemo.set(M, m); return m;
   }
   const invOff = (t, e) => e != null && t != null && Math.abs(t - e) > Math.max(1.5, e * 0.6) && !(t === 0 && e < 1); // 예상과 차이 큼
@@ -8401,7 +8417,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (!preMode && !q) { // 12/5 KM "예상재고로 다 채워줘": 이 탭에 보이는 품목 중 재고칸이 비었고 예상이 있는 것
       const cand = []; groups.forEach((list) => list.forEach((it) => { const v = inp[it.key]; if ((!v || v.s === "" || v.s == null) && estFillVal(it) != null) cand.push(it); }));
       if (cand.length) {
-        box.insertAdjacentHTML("beforeend", `<div class="estfill"><button type="button" id="estFillBtn">빈 재고칸 예상 재고로 채우기 <b>${cand.length}개</b></button><small>회색 = 예상 · 센 값을 넣으면 검정</small></div>`);
+        const oldN = cand.filter((it) => { try { const e = estStock(it, TODAY); return !!(e && e.old); } catch (e) { return false; } }).length; /* 12/31 */
+        box.insertAdjacentHTML("beforeend", `<div class="estfill"><button type="button" id="estFillBtn">빈 재고칸 예상 재고로 채우기 <b>${cand.length}개</b></button><small>회색 = 예상 · 센 값을 넣으면 검정${oldN ? ` · ${oldN}개는 센 지 8일 넘음` : ""}</small></div>`);
         $("estFillBtn").addEventListener("click", () => { if (!confirm(`재고칸이 빈 ${cand.length}개를 예상 재고로 채울까요?\n회색으로 들어가고, 센 값을 넣으면 그 칸만 바뀝니다.`)) return; const k = estFillRun(cand); toast(k ? `예상 재고로 ${k}개 채움 (회색)` : "채울 칸이 없어요", 3000); });
       }
     }
