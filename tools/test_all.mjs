@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 이 저장소의 시험을 한 명령으로 모두 돌림 — 배포 앞에, 그리고 여럿이 고친 것을 합친 뒤에.
-//  사용: node tools/test_all.mjs [--quick | --gw | --gas | --app | --tools] [--jobs 2] [--kv <시트 사본 kv.json>] [--only 글자] [--list]
+//  사용: node tools/test_all.mjs [--quick | --gw | --gas | --app | --tools] [--jobs 2] [--kv <시트 사본 kv.json>] [--only 글자,글자] [--list]
 //    --quick 크롬을 안 띄우는 것만(약 3분) · --gw 확장·GW·MIS·수집 · --gas 발주 시트 서버 · --app 앱 화면 · --tools 라벨 앱 도구 (여럿을 같이 써도 됨, 없으면 전부)
 //    --kv 시트 사본이 있어야 도는 시험까지 (사본은 매장 자료 → 저장소에 넣지 않음). 없으면 '사본 없음'으로 따로 셈
 //  규칙: 시험은 파일을 찾아 저절로 돌림(새 시험을 더하면 그대로 돎) · 모든 시험에 덮개(order-src/test/hermetic.mjs)를 씌워 바깥 주소를 막음 · 크롬 시험은 한꺼번에 --jobs 개까지
@@ -57,7 +57,7 @@ if (has("--syntax")) { const bad = [...["mis.js", "mis-agent.js", "mis-sales.js"
 
 // ---------- 돌리기 ----------
 const pick = ["quick", "gw", "gas", "app", "tools"].filter((x) => has("--" + x)), only = val("--only", ""), grp = pick.filter((x) => x !== "quick");
-const list = all.filter((t) => (!grp.length || grp.includes(t.group)) && (!has("--quick") || !t.chrome) && (!only || t.f.includes(only)));
+const list = all.filter((t) => (!grp.length || grp.includes(t.group)) && (!has("--quick") || !t.chrome) && (!only || only.split(",").some((x) => x && t.f.includes(x))));
 if (has("--list")) { list.forEach((t) => console.log(`${t.group.padEnd(5)} ${t.chrome ? "크롬" : "    "} ${t.kv ? "사본" : "    "} ${t.f}`)); off.forEach((t) => console.log(`${t.group.padEnd(5)} 안 돌림   ${t.f} — ${t.why}`)); process.exit(0); }
 const count = (o) => { let m; const last = (re) => { const a = [...o.matchAll(re)]; return a.length ? a[a.length - 1] : null; };
   if ((m = last(/(?:통과|합계[^\n]*통과)\s*(\d+)\s*[·,]\s*실패\s*(\d+)/g))) return `${m[1]}/${+m[1] + +m[2]}`; if ((m = last(/(\d+)개 통과\s*[·,]\s*(\d+)개 실패/g))) return `${m[1]}/${+m[1] + +m[2]}`;

@@ -41,6 +41,8 @@ put("order-src/test/lab.mjs", "export const two = () => 2;\n"); put("order-src/t
 r = run("--app"); ok("다른 시험이 가져다 쓰는 틀은 시험으로 안 돌리되 '안 돌림' 줄에 보임", r.c === 0 && !line(r.o, "lab.mjs") && /✓ uses\.mjs/.test(r.o) && / - .*lab\.mjs.*틀/.test(r.o), r.o); del("order-src/test/uses.mjs");
 r = run("--app"); ok("아무도 안 쓰는 파일은 내보내는 것이 있어도 시험으로 봄(말없이 빠지지 않음)", r.c === 1 && /lab\.mjs.*아무것도 보지 않고/.test(r.o), r.o); del("order-src/test/lab.mjs");
 r = run("--quik"); ok("잘못 친 말이면 쓰는 법만 보이고 안 돎", r.c === 2 && /--quick/.test(r.o) && !/✓ good/.test(r.o), r.o);
+put("order-src/test/one.mjs", 'console.log("1/1 통과");\n'); put("order-src/test/two.mjs", 'console.log("1/1 통과");\n');
+r = run("--app", "--only", "one,good"); ok("이름 여럿을 쉼표로 고름", r.c === 0 && /✓ one\.mjs/.test(r.o) && /✓ good\.mjs/.test(r.o) && !line(r.o, "two.mjs"), r.o);
 r = run("--app", "--only", "없는시험"); ok("고른 시험이 하나도 없으면 통과가 아니라 끝값 2", r.c === 2, r.o);
 fs.rmSync(D, { recursive: true, force: true });
 console.log(`${R.filter(Boolean).length}/${R.length} 통과`); process.exit(R.every(Boolean) ? 0 : 1);
