@@ -823,7 +823,7 @@ const fill = async (auto) => {
   // 지난 대조값: kn = 이번까지 합친 것 · kn0 = MIS를 따라간 품목을 뺀 것(앱 칸까지 바뀐 것을 보기 전에는 '맞춰진 값'으로 안 적음) → 이 PC에는 kn0. 대조만 했으면 안 바꿈
   const kn0 = known(), kn = known(fol), unsure = {}, n = GWC.arr(S.lines).length; Object.keys({ ...kn.p, ...kn.u }).forEach((c) => { unsure[c] = 1; }); if (!CHECK && n) LS.set("gwKnown", kn0);
   return { ok, cancelled: stopped, code, text, sv: GWV, res: { ...GWC.resCut(res), ...(PR ? { print: PR } : {}) }, ...(chk ? { chk, saved: chk.same, total: chk.n } : { saved: done, total: list.length }),
-    ...(CHECK ? { unsure: {}, adopt: {} } : { known: kn.q, unsure, adopt, kn, kn0, pend: Object.keys(pend).length, saves }), tm: { g: tmF.n, ld: Math.round(tmF.ld / 100) / 10, sv: Math.round(tmF.sv / 100) / 10, how: tmF.how.join("") + (idOk ? "" : "~") + (ax.on ? "" : "!") + (tmF.re ? "r" + tmF.re : ""), grp: tmF.grp.slice(0, 12) } };
+    ...(CHECK ? { unsure: {}, adopt: {} } : { known: kn.q, unsure, adopt, cells: GWC.adoptPatch(adopt, db["input." + TODAY]), kn, kn0, pend: Object.keys(pend).length, saves }), tm: { g: tmF.n, ld: Math.round(tmF.ld / 100) / 10, sv: Math.round(tmF.sv / 100) / 10, how: tmF.how.join("") + (idOk ? "" : "~") + (ax.on ? "" : "!") + (tmF.re ? "r" + tmF.re : ""), grp: tmF.grp.slice(0, 12) } };
 };
 let called = false;
 window.__misFill = (auto) => { called = true; return fill(auto); };
