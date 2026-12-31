@@ -76,7 +76,7 @@ let fails = 0, n = 0; const ok = (c, m, extra) => { n++; console.log((c ? "통�
 console.log(`# 확장 ${ver} · 오늘 ${T} · 가짜 서버 127.0.0.1:${port} (진짜 서버로는 안 나감)`);
 
 // 설정: 로그인 정보(가짜)·켜짐, 상시 수집은 끔
-await setSt({ id: "tester", pw: "pw123", on: true, auto: false, tries: [] });
+await setSt({ id: "tester", pw: "pw123", on: true, auto: false, tries: [], closeSt: { day: T, okAt: Date.now(), off: 1, planDay: T } }); // closeSt: 밤(21:10~)에 돌리면 마감 수집 창이 끼어들어 새 MIS 화면의 빈 값을 읽고 헛실패였음(12/31) → 오늘은 한 것으로
 
 const readSaved = async () => { let s = null; for (const p of ctx.pages()) { if (!p.url().includes("Main.do")) continue; const x = await p.evaluate(() => window.__saved).catch(() => null); if (x && Object.keys(x).length) s = x; } return s; };
 async function run(label, when) {

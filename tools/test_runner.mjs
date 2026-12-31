@@ -25,6 +25,8 @@ put("order-src/test/none.mjs", "const nothing = 1;\n");
 r = run("--app"); ok("아무것도 안 보고 끝난 시험은 실패", r.c === 1 && /none\.mjs.*아무것도 보지 않고/.test(r.o), r.o); del("order-src/test/none.mjs");
 put("order-src/test/away.mjs", 'try { await fetch("https://sheet.example.org/exec?api=1"); } catch (e) {} console.log("✓ 통과한 척");\n');
 r = run("--app"); ok("바깥 주소로 나가려 한 시험은 통과했다고 해도 실패", r.c === 1 && /away\.mjs.*바깥으로 나가려 함: .*sheet\.example\.org/.test(r.o), r.o); del("order-src/test/away.mjs");
+put("order-src/test/nowhere.mjs", 'try { await fetch("https://example.invalid/x"); } catch (e) {} console.log("✓ 오류를 받았을 때의 동작을 봄");\n');
+r = run("--app", "--only", "nowhere"); ok("세상에 없는 주소(.invalid)를 일부러 부르는 시험은 나간 것으로 안 셈", r.c === 0 && /✓ nowhere\.mjs/.test(r.o), r.o); del("order-src/test/nowhere.mjs");
 put("tools/test_far.py", 'import socket, urllib.request\nfor f in (lambda: urllib.request.urlopen("https://sheet.example.org/exec?api=1", timeout=5), lambda: socket.socket().connect(("203.0.113.9", 443))):\n    try:\n        f()\n    except OSError:\n        pass\nprint("✓ 통과한 척")\n');
 env = { HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9" }; r = run("--tools", "--only", "far"); ok("파이썬 시험도 바깥 이름·숫자 주소로 나가려 하면 실패 (대리 주소가 있어도)", r.c === 1 && /test_far\.py.*바깥으로 나가려 함: .*sheet\.example\.org.*203\.0\.113\.9/.test(r.o), r.o); del("tools/test_far.py"); env = {};
 put("order-src/test/child.mjs", 'import { spawnSync } from "child_process"; const p = spawnSync("python3", ["-c", "import urllib.request as u; u.urlopen(\\"https://sheet.example.org/\\", timeout=5)"], { encoding: "utf8" }); console.error(p.stderr); console.log("✓ 통과한 척");\n');

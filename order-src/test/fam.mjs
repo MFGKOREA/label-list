@@ -7,7 +7,7 @@ const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" 
 const { chromium } = await req("playwright");
 const html = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../order.html");
 if (!process.argv[2]) { console.log("사용: node fam.mjs <kv.json>"); process.exit(2); }
-const D = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).data;
+const D = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).data; if (D.settings) delete D.settings.famEv; /* 행사 줄을 눌러 켜고 끈 것은 빼고 기본 규칙만 봄 (사본마다 달라 헛실패였음) */
 let pass = 0, fail = 0;
 const ok = (c, m) => { console.log((c ? "통과 " : "실패 ") + m); if (c) pass++; else fail++; };
 const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined });
@@ -54,7 +54,8 @@ ok(evs.filter((e) => !e.fam).every((e) => !/웰컴/.test(e.t)), "가족 행사�
 await Q.evaluate(() => { document.querySelector("#wPrev").click(); }); await Q.waitForTimeout(200);
 for (let i = 0; i < 4; i++) { await Q.evaluate(() => document.querySelector("#wPrev").click()); await Q.waitForTimeout(150); }
 const old = await Q.evaluate(() => [...document.querySelectorAll('#fcRows .f-ev[data-fk="conv"]')].filter((e) => e.dataset.famd === "2026-11-15").map((e) => e.textContent.replace(/\s+/g, " ")));
-ok(old.length === 1 && /가족/.test(old[0]) && /웰컴 샐러드 21개 \(평소 7\)/.test(old[0]), "지난 노부영 11/15: " + old.join(""));
+const o15 = (await famOf(Q)).days.find((x) => x.d === "2026-11-15"); /* '평소'는 자료가 쌓이면 조금씩 바뀜 → 화면 글이 계산과 같은지로 봄 */
+ok(o15 && old.length === 1 && /가족/.test(old[0]) && old[0].includes(`웰컴 샐러드 ${Math.round(o15.W)}개 (평소 ${Math.round(o15.exp)})`), "지난 노부영 11/15: " + old.join(""));
 // 5) 행사 줄을 누르면 끄고 켬 → settings.famEv 에 저장
 const posts = [], R = await open("2026-12-16", D, posts);
 await R.evaluate(() => window.__go("forecast")); await R.waitForTimeout(600);
