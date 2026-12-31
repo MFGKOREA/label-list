@@ -55,6 +55,28 @@ ok(!(await p.$eval("#v-inv", (v) => v.hidden)) && (await p.$$("#invBody input[da
   await p.click("#invSeg [data-iv=raw]");
 }
 
+// 12/31 KM "라인에도 있고 드라이에도 있고 · + 버튼": 한 줄 더 넣으면 합쳐 세고, 시트에는 "2.3 + 1" 한 칸으로
+{
+  const K = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row:not(.stop)")][2].dataset.key), q = (s) => `#invBody [data-key="${K.replace(/"/g, '\\"')}"] ${s}`;
+  const saved = () => { const l = posts.map((x) => { try { return JSON.parse(x); } catch { return {}; } }).filter((x) => JSON.stringify(x).includes('"raw"')).pop(); return l ? JSON.stringify(l) : ""; };
+  const foc = () => p.evaluate(() => (document.activeElement.dataset || {}).part + ":" + String((document.activeElement.dataset || {}).id).split("|")[1]);
+  await p.click(q("[data-part=raw]")); await p.keyboard.type("2.3"); await p.click(q(".inv-addln")); /* 저장 안 된 값이 있어도 + 를 누르면 남음 */
+  ok((await p.inputValue(q("[data-part=raw]"))) === "2.3" && (await foc()) === "rawx:1", "+ 를 누르면 아래 한 줄 · 커서도 새 칸, 쓰던 값은 그대로");
+  await p.keyboard.type("1"); await p.keyboard.press("Enter"); await p.waitForTimeout(80);
+  ok((await p.inputValue(q("[data-part=raw]"))) === "2.3" && (await p.inputValue(q("[data-part=rawx]"))) === "1" && (await p.textContent(q(".inv-eq"))) === "= 3.3", "두 줄 2.3 · 1 → = 3.3");
+  ok(!(await p.evaluate((k) => document.activeElement.closest(".inv-row").dataset.key === k, K)), "엔터는 다음 품목으로");
+  await p.waitForTimeout(900); ok(saved().includes("2.3 + 1"), "시트에는 한 칸(2.3 + 1)으로");
+  await p.click(q("[data-part=raw]")); await p.fill(q("[data-part=raw]"), "2"); await p.keyboard.press("Enter"); await p.waitForTimeout(80);
+  ok((await foc()) === "rawx:1" && (await p.textContent(q(".inv-eq"))) === "= 3", "첫 줄을 고쳐도 둘째 줄은 남고, 엔터는 둘째 줄로");
+  await p.click(q(".inv-addln")); await p.click(q(".inv-addln")); ok((await p.$$(q("[data-part=rawx]"))).length === 3, "빈 줄을 두 개 더 만들어도 됨");
+  ok((await p.textContent(q(".inv-eq"))) === "= 3" && !(await p.$(q(".inv-note.bad"))), "빈 줄은 합계에 영향 없음");
+  await p.keyboard.type("4"); await p.keyboard.press("Enter"); await p.waitForTimeout(80); ok((await p.textContent(q(".inv-eq"))) === "= 7" && (await p.inputValue(q(".inv-ln:nth-of-type(3) [data-part=rawx]"))) === "4", "넷째 줄에 넣으면 그 자리에 남고 = 7");
+  while (await p.$(q(".inv-lndel"))) await p.click(q(".inv-lndel"));
+  ok((await p.inputValue(q("[data-part=raw]"))) === "2" && !(await p.$(q(".inv-eq"))), "× 로 지우면 한 줄로");
+  const box = await p.$eval(q(".inv-addln"), (b) => { const r = b.getBoundingClientRect(); return [r.width, r.height, document.documentElement.scrollWidth - innerWidth]; }); ok(box[0] <= 28 && box[1] <= 24 && box[2] <= 0, "+ 버튼은 작게 · 옆으로 안 넘침");
+  await p.fill(q("[data-part=raw]"), ""); await p.keyboard.press("Enter"); await p.waitForTimeout(80);
+}
+
 // 프랩 연결: 11/25 새 레시피에서 번호가 바뀌어도 이름으로 (매시드 포테이토 → Mashed Potato)
 const map = Object.fromEntries((await p.evaluate(() => window.__orderCalc.invPreps())).map((x) => [x.name, x.pdf]));
 ok(map["매시드 포테이토"] === "Mashed Potato" && map["소테 새우"] === "Saute Shrimp" && map["갈릭 어니언 크럼블"] === "Garlic Onion Crumble", "프랩 이름 연결 (번호가 바뀐 프랩)");

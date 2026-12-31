@@ -1319,6 +1319,14 @@ button.st-row:active { background: var(--fill); }
 .inv-u { grid-column: 3; grid-row: 1; min-width: 0; font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-align: left; height: 44px; padding: 0 14px 0 4px; border: 0; border-radius: 10px; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 2px center / 10px 10px; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; touch-action: manipulation; }
 .inv-row:focus-within select.inv-u { background-color: var(--fill); color: var(--fg); }
+/* 12/31 KM: 원자재 줄마다 작은 + (다른 위치 한 줄 더). 보이는 크기는 작게, 눌리는 자리는 넓게 */
+.inv-nx { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.inv-nx small { margin: 0; }
+.inv-addln { position: relative; flex: none; width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font: inherit; font-size: 15px; font-weight: 700; line-height: 1; touch-action: manipulation; }
+.inv-addln::after { content: ""; position: absolute; inset: -10px -14px -12px -4px; }
+.inv-addln:active { background: var(--fill); }
+.inv-ln { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 92px 46px; column-gap: 8px; align-items: center; }
+.inv-lndel { grid-column: 1; grid-row: 1; justify-self: end; width: 40px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; touch-action: manipulation; }
 .inv-u.pan-u { color: var(--accent-text); font-weight: 800; }
 .inv-eq { grid-column: 2 / 4; justify-self: end; margin-top: -3px; }
 .inv-acts { grid-column: 1 / -1; justify-self: end; display: none; gap: 6px; }

@@ -1339,6 +1339,14 @@ button.st-row:active { background: var(--fill); }
 .inv-u { grid-column: 3; grid-row: 1; min-width: 0; font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-align: left; height: 44px; padding: 0 14px 0 4px; border: 0; border-radius: 10px; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 2px center / 10px 10px; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; touch-action: manipulation; }
 .inv-row:focus-within select.inv-u { background-color: var(--fill); color: var(--fg); }
+/* 12/31 KM: 원자재 줄마다 작은 + (다른 위치 한 줄 더). 보이는 크기는 작게, 눌리는 자리는 넓게 */
+.inv-nx { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.inv-nx small { margin: 0; }
+.inv-addln { position: relative; flex: none; width: 26px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font: inherit; font-size: 15px; font-weight: 700; line-height: 1; touch-action: manipulation; }
+.inv-addln::after { content: ""; position: absolute; inset: -10px -14px -12px -4px; }
+.inv-addln:active { background: var(--fill); }
+.inv-ln { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 92px 46px; column-gap: 8px; align-items: center; }
+.inv-lndel { grid-column: 1; grid-row: 1; justify-self: end; width: 40px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; touch-action: manipulation; }
 .inv-u.pan-u { color: var(--accent-text); font-weight: 800; }
 .inv-eq { grid-column: 2 / 4; justify-self: end; margin-top: -3px; }
 .inv-acts { grid-column: 1 / -1; justify-self: end; display: none; gap: 6px; }
@@ -7865,6 +7873,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   }
   const invOff = (t, e) => e != null && t != null && Math.abs(t - e) > Math.max(1.5, e * 0.6) && !(t === 0 && e < 1); // 예상과 차이 큼
   // 11/30: 숨긴 품목이 'MIS에만 있는 품목'(키 mis:코드)에서 제 품목 줄로 옮겨 오면서, 그 전에 넣은 값(mis:코드)을 잃지 않게 — 품목 키에 값이 없으면 mis:코드 값
+  /* 12/31 KM "라인에도 있고 드라이에도 있고 · + 버튼 작게 · 추가하면 바로 아래 한 줄 더": 원자재 한 품목을 여러 위치에서 셈.
+     시트에는 한 칸에 "2.3 + 1"(띄운 더하기 = 줄 나눔)로 남겨 합계·쿠리·예전 화면이 그대로 더함. 띄우지 않은 "3+2"는 한 칸 안의 더하기.
+     아직 숫자를 안 넣은 빈 줄은 이 폰에서만 기억(invDraft) */
+  const invDraft = new Map(), invAlias = new Map(), invJoin = (a) => a.map((x) => String(x).trim()).filter(Boolean).join(" + ");
+  const invParts = (key) => { const o = invRec().raw || {}, v = String(o[key] ?? o[invAlias.get(key)] ?? ""), d = invDraft.get(invDay() + "|" + key); return d && invJoin(d) === v ? d.slice() : v.split(" + "); };
+  const invPartsSave = (key, a) => { invDraft.set(invDay() + "|" + key, a); const v = invJoin(a), o = invRec().raw || {}; if (String(o[key] ?? o[invAlias.get(key)] ?? "") !== v) invSave("raw", key, v); };
   const invRawOf = (rec, r) => { const o = rec.raw || {}; return o[r.key] ?? (r.it && r.code ? o["mis:" + r.code] : undefined); };
   // 합계: 행마다 셈(통) + 소분 + 프랩 환산 (앱 단위) → MIS 단위
   function invTotals(M) {
@@ -7926,7 +7940,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         if (invFilter === "todo" && (r.counted || r.stop)) return;
         if (invFilter === "chk" && !off && !(r.counted && r.fx && r.fx.soft) && !(r.counted && !r.fx)) return;
         if (r.g !== last) { const g = groups.get(r.g); h += `<div class="inv-h"><span>${esc(r.g)}</span><small>${g.c}/${g.n}</small></div>`; last = r.g; }
-        const v = invRawOf(rec, r) ?? "", on = r.it && invSubOn(r.it);
+        const v = invRawOf(rec, r) ?? "", on = r.it && invSubOn(r.it); if (r.it && r.code) invAlias.set(r.key, "mis:" + r.code);
+        const ps = invParts(r.key), lines = ps.slice(1).map((x, k) => `<div class="inv-ln"><button type="button" class="inv-lndel" data-lndel="${esc(r.key + "|" + (k + 1))}" aria-label="${esc(r.name)} ${k + 2}번째 줄 지우기">×</button><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="rawx" data-id="${esc(r.key + "|" + (k + 1))}" value="${esc(x)}" aria-label="${esc(r.name)} 재고 ${k + 2}번째 위치"><span class="inv-u">${esc(r.unit)}</span></div>`).join("");
         // 11/30 KM "인벤토리 탭 전체 UI 정렬 · 쓸데없는 설명 안 보이게": 줄 = 이름 | 칸 | 단위 세 칸 고정(칸·단위가 줄마다 같은 자리), 코드·MIS 안내는 합계 탭에만.
         //  칸에 커서가 있을 때만 그 아래 [소분][+][다음 ↓] (예전엔 칸 옆에 붙어 칸이 왼쪽으로 밀렸음)
         let sub = "";
@@ -7940,7 +7955,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         const sumLine = String(v).includes("+") && invVal(v) != null ? `<span class="inv-eq">= ${invF(invVal(v))}</span>` : "";
         const warn = invBad(v) ? '<div class="inv-note bad">숫자와 +만</div>' : off ? '<div class="inv-note">예상과 차이 큼 · 다시 확인</div>' : "";
         const acts = `<span class="inv-acts">${r.it && !on ? `<button type="button" class="inv-plus inv-subbtn" data-subtg="${esc(r.key)}" aria-pressed="false" tabindex="-1">소분</button>` : ""}${plusBtn("raw", r.key)}</span>`;
-        h += `<div class="inv-row${r.counted ? " done" : ""}${off ? " off" : ""}${r.stop ? " stop" : ""}" data-key="${esc(r.key)}"><span class="inv-n">${esc(r.name)}${meta ? `<small>${meta}</small>` : ""}</span><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="raw" data-id="${esc(r.key)}" value="${esc(v)}" aria-label="${esc(r.name)} 재고"><span class="inv-u">${esc(r.unit)}</span>${sumLine}${acts}${sub}${warn}</div>`;
+        h += `<div class="inv-row${r.counted ? " done" : ""}${off ? " off" : ""}${r.stop ? " stop" : ""}" data-key="${esc(r.key)}"><span class="inv-n">${esc(r.name)}<span class="inv-nx"><button type="button" class="inv-addln" data-addln="${esc(r.key)}" aria-label="${esc(r.name)} 다른 위치 한 줄 더">+</button>${meta ? `<small>${meta}</small>` : ""}</span></span><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="raw" data-id="${esc(r.key)}" value="${esc(ps[0])}" aria-label="${esc(r.name)} 재고"><span class="inv-u">${esc(r.unit)}</span>${lines}${sumLine}${acts}${sub}${warn}</div>`;
       });
       // 목록에 없는 품목 추가(11/30 KM "하나 더 항목을 만들게"): 검색어가 있으면 목록 밖 품목(FOH·소모품·숨김 등)을 아래에 [추가]로
       let more = "";
@@ -8015,7 +8030,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   $("invBody").addEventListener("pointerdown", (e) => {
     const b = e.target.closest("[data-plus]"); if (!b) return;
     e.preventDefault();
-    const i = $("invBody").querySelector(`input[data-part=${b.dataset.plus}][data-id="${CSS.escape(b.dataset.pid)}"]`); if (!i) return;
+    const ac = document.activeElement, i = b.dataset.plus === "raw" && ac && ac.dataset.part === "rawx" && b.closest(".inv-row").contains(ac) ? ac : $("invBody").querySelector(`input[data-part=${b.dataset.plus}][data-id="${CSS.escape(b.dataset.pid)}"]`); if (!i) return;
     if (i.value && !/\+$/.test(i.value)) i.value += "+";
     i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (er) {}
   });
@@ -8040,7 +8055,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     invSave("panSel", id, nx || "-"); if (x.pdf) cfgSet("prepCfg", x.pdf.name, { pan: nx || undefined });
     invKeep(`#invBody [data-pansel="${CSS.escape(pid)}"]`);
   });
-  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg], [data-pansel], [data-xadd], [data-xdel]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
+  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg], [data-pansel], [data-xadd], [data-xdel], [data-addln], [data-lndel]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
   $("invBody").addEventListener("click", (e) => {
     const b = e.target.closest("[data-subtg]"); if (!b) return;
     e.preventDefault();
@@ -8048,10 +8063,21 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     cfgSet("itemCfg", it.key, { sub: invSubOn(it) ? 0 : 1 });
     invKeep(invSubOn(it) ? `input[data-part=sub][data-id="${CSS.escape(it.key)}"]` : null);
   });
+  // 한 줄 더(+) · 줄 지우기(×): 쓰던 칸부터 저장하고, 새 줄이면 그 칸으로 커서
+  $("invBody").addEventListener("click", (e) => {
+    const a = e.target.closest("[data-addln]"), d = e.target.closest("[data-lndel]"); if (!a && !d) return;
+    const ac = document.activeElement; if (ac && ac.dataset && ac.dataset.part && $("invBody").contains(ac)) invCommit(ac);
+    const cut = d ? d.dataset.lndel.lastIndexOf("|") : 0, key = a ? a.dataset.addln : d.dataset.lndel.slice(0, cut), ps = invParts(key);
+    if (a) ps.push(""); else ps.splice(+d.dataset.lndel.slice(cut + 1), 1);
+    invPartsSave(key, ps); clearTimeout(invKeepT);
+    const y = window.scrollY; renderInv(); window.scrollTo(0, y);
+    const n = a ? $("invBody").querySelector(`input[data-part=rawx][data-id="${CSS.escape(key + "|" + (ps.length - 1))}"]`) : null; if (n) n.focus({ preventScroll: true });
+  });
   // 칸 값 저장 (change·엔터 둘 다). 이미 같은 값이면 아무것도 안 함 → 엔터로 저장한 뒤 커서가 빠지며 오는 change가 두 번 저장하지 않음
   function invCommit(i) {
     const part = i.dataset.part, id = i.dataset.id, v = i.value.trim().replace(/\+$/, "");
     if (part === "xc" || part === "xw") { const cut = id.lastIndexOf("|"), pid = id.slice(0, cut), k = +id.slice(cut + 1), arr = (((invRec().prepX || {})[pid]) || []).map((e) => ({ ...e })); if (!arr[k]) return; const f = part === "xc" ? "c" : "w"; if (String(arr[k][f] ?? "") === v) return; arr[k][f] = v; invSave("prepX", pid, arr); return; }
+    if (part === "raw" || part === "rawx") { const cut = part === "raw" ? id.length : id.lastIndexOf("|"), key = id.slice(0, cut), k = part === "raw" ? 0 : +id.slice(cut + 1), ps = invParts(key); while (ps.length <= k) ps.push(""); if (ps[k] === v) return; ps[k] = v; invPartsSave(key, ps); return; }
     if (part === "subg") { cfgSet("itemCfg", id, { subG: num(v) > 0 ? num(v) : undefined }); return; }
     if (part === "unitg") { cfgSet("itemCfg", id, { unitG: num(v) > 0 ? num(v) : undefined }); return; }
     if (part === "pu") { const x = invPreps(model()).find((p) => p.id === id); if (x && x.pdf) cfgSet("prepCfg", x.pdf.name, { invU: v }); invSave("prepU", id, v); return; }
@@ -8071,10 +8097,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   //  예전엔 다음 칸으로 커서를 옮긴 뒤 앞 칸의 change(커서가 빠질 때)로 다시 그려서, 그 사이 커서가 사라지곤 했음 → 엔터에서 직접 저장하고 다음 칸을 정해 다시 그림.
   //  다음 = 같은 탭의 다음 품목 셈 칸(소분·g 칸은 건너뜀). 끝이면 키보드를 닫음
   function invNext(i) {
-    const rowsSel = "input[data-part=raw], input[data-part=prep]:not([disabled])";
+    const rowsSel = "input[data-part=raw], input[data-part=rawx], input[data-part=prep]:not([disabled])";
     const all = [...$("invBody").querySelectorAll(rowsSel)], row = i.closest(".inv-row");
     const pans = i.dataset.part === "pan" && row ? [...row.querySelectorAll("input[data-part=pan]")] : [], np = pans[pans.indexOf(i) + 1]; /* 팬 칸에서는 같은 프랩의 다음 팬 칸으로, 마지막이면 다음 프랩 */
-    const here = row ? row.querySelector(rowsSel) : i, n = np || all[all.indexOf(here) + 1];
+    const here = !row || i.matches(rowsSel) ? i : [...row.querySelectorAll(rowsSel)].pop(), n = np || all[all.indexOf(here) + 1];
     const nextSel = n ? `#invBody input[data-part=${n.dataset.part}][data-id="${CSS.escape(n.dataset.id)}"]` : null;
     invCommit(i); clearTimeout(invKeepT);
     const y = window.scrollY; renderInv(); window.scrollTo(0, y);
@@ -8090,7 +8116,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   $("invBody").addEventListener("pointerdown", (e) => {
     const b = e.target.closest("[data-next]"); if (!b) return;
     e.preventDefault();
-    const row = b.closest(".inv-row"), i = row && (row.querySelector(`input[data-part=${b.dataset.next}][data-id="${CSS.escape(b.dataset.pid || "")}"]`) || row.querySelector(`input[data-part=${b.dataset.next}]`)); if (i) invNext(i);
+    const row = b.closest(".inv-row"), ac = document.activeElement, i = row && ac && ac.dataset.part === "rawx" && row.contains(ac) ? ac : row && (row.querySelector(`input[data-part=${b.dataset.next}][data-id="${CSS.escape(b.dataset.pid || "")}"]`) || row.querySelector(`input[data-part=${b.dataset.next}]`)); if (i) invNext(i);
   });
   // ---------- 품목 설정 (11/28 KM 시안 3번): 발주 품목 설정 목록의 [설정] → 한 품목의 설정을 한 화면에서 ----------
   //  보이기(itemCfg.hide) · 소분으로 셈(sub) · 레시피로만 계산(recipeOnly) 스위치, 여유분 슬라이더(ssLv·ssCap), 보관 위치(loc), 고급(tbG·shelf·useK·vegDays)
