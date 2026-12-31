@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><title>수불 화면 (가짜)</title><script src="jquery.js"></script></head><body>
+수불 화면 (가짜, 칸 이름은 실제 화면과 같고 값은 지어낸 것)
+<input id="sMonth" class="easyui-datebox" value="2026-12"><input id="CD_STORE" value="1345090">
+<a href="#" class="easyui-linkbutton" onclick="fn_Search();return false"><span class="l-btn-text">조회</span></a>
+<a href="#" class="easyui-linkbutton" onclick="top.__lgWrite=(top.__lgWrite||0)+1;return false"><span class="l-btn-text">마감</span></a>
+<div id="tt" class="easyui-tabs"><div><table id="dataGrid1"></table></div><div><table id="dataGrid2"></table></div></div>
+<script>
+// 주소에 ?stk 가 있으면 3.수불현황(표 하나, 쪽 나눔). 없으면 5.비교수불부(월): 위 표는 매장 한 줄, 품목 표는 품목 탭을 고른 채 다시 조회해야 채워짐(12/1 실제 화면이 이랬음)
+var STK = /stk/.test(location.search), PAGE = 3, tab = 0, page = 1, D1 = [], D2 = [];
+var ITEM = [{ field: "CD_ITEM", title: "품목코드" }, { field: "NM_ITEM", title: "품목명" }, { field: "TX_SPEC", title: "규격" }, { field: "NM_LOGISTICS_UNIT", title: "단위" }];
+var C1 = STK ? ITEM.concat(["I_CRYOVR_QTY", "I_RCVD_QTY", "I_TRSFR_QTY", "O_TRSFR_QTY", "O_CLAIM_QTY", "O_USED_QTY", "STOCK_QTY"].map(function (f) { return { field: f, title: "수량" }; }), [{ field: "MAGAM_STATUS", title: "마감" }]) : [{ field: "NM_STORE", title: "매장명" }, { field: "OUT_AMT_S", title: "재고실사 출고금액" }, { field: "OUT_AMT_T", title: "이론기준 출고금액" }];
+var C2 = ITEM.concat([{ field: "OUT_QTY_S", title: "실사출고수량" }, { field: "OUT_QTY_T", title: "이론기준출고수량" }, { field: "NM_CONFIRM", title: "확인" }, { field: "NM_USER", title: "등록자" }]);
+var it = function (i) { return { CD_ITEM: String(3400 + i), NM_ITEM: "지어낸품목" + i, TX_SPEC: i + "kg", NM_LOGISTICS_UNIT: "PK" }; };
+var STOCK = [1, 2, 3, 4, 5].map(function (i) { return Object.assign(it(i), { I_CRYOVR_QTY: i, I_RCVD_QTY: 10, I_TRSFR_QTY: "", O_TRSFR_QTY: 0, O_CLAIM_QTY: 0, O_USED_QTY: "(1.5)", STOCK_QTY: i + 0.5, MAGAM_STATUS: "Y" }); });
+var ITEMS = [1, 2, 3].map(function (i) { return Object.assign(it(i), { OUT_QTY_S: String(1000 * i).replace(/(\d)(\d{3})$/, "$1,$2"), OUT_QTY_T: i * 990, NM_CONFIRM: "확인", NM_USER: "가짜이름" }); });
+$("#sMonth").data("datebox", 1); $("#dataGrid1").data("datagrid", 1); if (!STK) { $("#dataGrid2").data("datagrid", 1); $("#tt").data("tabs", 1); }
+$.fn.datebox = function (c, v) { if (c === "getValue") return this.val(); if (c === "setValue") this.val(v); return this; };
+$.fn.panel = function () { return { title: this.find("#dataGrid2").length ? "품목별" : "매장별" }; };
+$.fn.tabs = function (c, i) { if (c === "tabs") return this.children("div").toArray().map(function (x) { return $(x); }); if (c === "select") tab = i; if (c === "getSelected") return this.children("div").eq(tab); if (c === "options") return {}; return this; };
+$.fn.datagrid = function (c) {
+  var two = this.attr("id") === "dataGrid2", rows = two ? D2 : D1;
+  if (c === "getRows") return rows; if (c === "options") return { columns: [two ? C2 : C1], pagination: STK }; if (c === "getData") return { total: STK && rows.length ? STOCK.length : rows.length, rows: rows };
+  if (c === "getPanel") return $("body"); if (c === "getPager") return { pagination: function (x, n) { if (x === "options") return { pageSize: PAGE }; page = n; load(true); } }; return this;
+};
+function load(turn) { $.active = 1; setTimeout(function () { $.active = 0; if (STK) { if (turn && top.__lgLost) return; D1 = STOCK.slice((page - 1) * PAGE, page * PAGE); } else if (tab === 1) D2 = ITEMS.slice(); else D1 = [{ NM_STORE: "수원", OUT_AMT_S: "1,010,000", OUT_AMT_T: 1000000 }]; }, 200); }
+function fn_Search() { top.__lgYm = $("#sMonth").val(); page = 1; load(false); }
+</script></body></html>

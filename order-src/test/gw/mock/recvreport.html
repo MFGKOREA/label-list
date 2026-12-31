@@ -12,7 +12,8 @@ var COLS = [[{ field: "DT_IN", title: "입고일자" }, { field: "DT_GI", title:
   { field: "QT_ORDER", title: "주문수량" }, { field: "QT_IN", title: "입고수량" }, { field: "UM_ITEM", title: "단가" }, { field: "AM_IN", title: "금액" }, { field: "NM_USER", title: "입고자" }]];
 var PG = { size: 2 };
 $.fn.datagrid = function (cmd) { var st = this.data("dg") || { all: [] }; if (!this.data("dg")) this.data("dg", st);
-  if (cmd === "getRows") return st.all.slice(0, PG.size); if (cmd === "getData") return { total: st.all.length, rows: st.all.slice(0, PG.size) };
+  var view = function () { if (st.size !== PG.size) { st.size = PG.size; st.rows = st.all.slice(0, PG.size); } return st.rows; }; // 진짜 표처럼 새로 불러오거나 쪽 크기가 바뀔 때만 새 목록 (예전 가짜는 볼 때마다 새 목록이라 늘 '바뀜'으로 보였음)
+  if (cmd === "getRows") return view(); if (cmd === "getData") return { total: st.all.length, rows: view() };
   if (cmd === "options") return { columns: COLS, pagination: true, pageList: [2, 10] };
   if (cmd === "getPager") return { pagination: function (a) { if (a && typeof a === "object" && a.pageSize) PG.next = a.pageSize; if (a === "select") setTimeout(function () { PG.size = PG.next || PG.size; }, 300); } }; };
 $("#rGrid").data("datagrid", 1);

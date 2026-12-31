@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><title>실사재고등록</title><script src="jquery.js"></script></head><body>
+실사재고등록 화면 (가짜, 칸 이름은 실제 화면과 같음)
+<input id="DT_COMP" value="2026-11"><input id="CD_STORE" value="1345090">
+<a href="#" onclick="fn_Search();return false"><span class="l-btn-text">조회</span></a>
+<a href="#" onclick="fn_Save();return false"><span class="l-btn-text">저장</span></a>
+<a href="#" onclick="T.danger++;return false"><span class="l-btn-text">삭제</span></a><a href="#" onclick="T.danger++;return false"><span class="l-btn-text">초기화</span></a>
+<table id="dataGrid1"></table>
+<script>
+var T = top.__reg = Object.assign({ danger: 0, saves: [], mode: "" }, top.__regInit || {});
+var DB = { "2026-12": [["1001", "가짜치즈", "PK", null], ["1002", "가짜소스", "EA", 2], ["1003", "가짜감자", "PK", 5], ["1004", "가짜밀가루", "BOX", 0], ["1005", "가짜안센것", "EA", 7], ["1006", "가짜와인", "BTL", null], ["1007", "가짜쌀", "kg", null]] };
+var month = "2026-11", ROWS = [], edit = {}, changed = {};
+$("#DT_COMP").data("datebox", 1);
+$.fn.datebox = function (c, v) { if (c === "getValue") return this.val(); if (c === "setValue") this.val(v); return this; };
+var COLS = [[{ field: "NM_MCODE", title: "중분류코드" }, { field: "CD_ITEM", title: "품목코드" }, { field: "NM_ITEM", title: "품목명" }, { field: "NM_LOGISTICS_UNIT", title: "재고단위" }, { field: "STOCK_QTY", title: "재고수량", editor: "numberbox" }, { field: "CD_STORE", title: "매장코드" }, { field: "STOCK_YM", title: "재고년월" }]];
+$.fn.datagrid = function (c, a) {
+  if (c === "getRows") return ROWS; if (c === "options") return { columns: COLS };
+  if (/Edit$/.test(c)) void window.event.type; // 실제 화면 함수도 이것을 봄(12/31 첫 전송이 여기서 멈춤)
+  if (c === "beginEdit") edit[a] = { v: ROWS[a].STOCK_QTY };
+  if (c === "getEditor") return edit[a.index] ? { target: edit[a.index], actions: { setValue: function (t, v) { t.v = v; } } } : null;
+  if (c === "endEdit") { var r = ROWS[a]; if (T.mode !== "noput") r.STOCK_QTY = Number(edit[a].v).toFixed(2); if (T.mode === "round") r.STOCK_QTY = Number(edit[a].v).toFixed(1); if (T.mode === "refuse" && r.CD_ITEM === "1001") { r.STOCK_QTY = 0; alert("기초재고 + 입고 수량이 0인 경우 재고수량은 0 입니다."); } if (T.mode === "refuse" && r.CD_ITEM === "1003" && !confirm("예상 재고보다 많습니다. 입력하시겠습니까?")) r.STOCK_QTY = 5; if (T.mode === "max") { var top0 = r.INIT_STOCK_QTY + r.IN_QTY - r.OUT_QTY; if (Number(r.STOCK_QTY) > top0) { r.STOCK_QTY = 0; alert("입력된 재고수량이 최대 예상 재고수량보다 많습니다. 확인 후 입력하여 주십시오."); } } changed[r.CD_ITEM] = r.STOCK_QTY; delete edit[a]; }
+  if (c === "cancelEdit") delete edit[a]; return this;
+};
+$("#dataGrid1").data("datagrid", 1);
+function fn_Search() { $.active = 1; setTimeout(function () { $.active = 0; if (T.mode === "lost" && T.saves.length > 1) return; month = $("#DT_COMP").val(); changed = {}; ROWS = (DB[month] || []).map(function (x) { return { NM_MCODE: x[0] === "1006" ? "주류" : "공산", CD_ITEM: x[0], NM_ITEM: x[1], NM_LOGISTICS_UNIT: x[2], STOCK_QTY: x[3], INIT_STOCK_QTY: x[0] === "1003" ? 1.1 : 9, IN_QTY: x[0] === "1003" ? 2.2 : 0, OUT_QTY: x[0] === "1003" ? 0.3 : 0, CD_STORE: T.mode === "store" ? "1345001" : "1345090", STOCK_YM: month }; }); }, 200); }
+function fn_Save() { if (!confirm("저장하시겠습니까?")) return; $.active = 1; T.saves.push(Object.assign({}, changed)); setTimeout(function () { $.active = 0; if (T.mode === "closed") { alert("마감된 월입니다."); return; } DB[month].forEach(function (x) { if (x[0] in changed && !(T.mode === "part" && x[0] === "1003")) x[3] = Number(changed[x[0]]); }); T.db = DB[month]; alert("저장되었습니다."); }, 200); }
+</script></body></html>
