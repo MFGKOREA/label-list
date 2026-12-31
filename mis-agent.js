@@ -606,7 +606,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     // 보낸 목록(req)까지 든 전송 전체: 맡기 답에는 다 들어 있고, 상태 답에서 온 것(이어 하기)은 번호·상태뿐이라 다시 읽은 것을 씀. 요청보다 먼저 읽은 자료면 한 번 더 받음
     await filling; let pre = await preQ; const fit = () => (pushIn(pre) || {}).id === p.id; if (!fit() && (pre || !c.full)) pre = await load();
     const d = pushIn(pre), full = c.full ? p : fit() ? d : null, R = GWC.reqOf(full), CHECK = R.mode === "check"; /* 옛 폰이 남긴 지난 '대조만' 표시에 속지 않게 mis.js 와 같은 규칙으로 봄 */ window.__misDb = fit() ? pre : null; // 아니면 mis.js가 새로 받음
-    if (d && d.id !== p.id && (+d.at || 0) > (+p.at || 0)) { watching = false; window.__misCancel = window.__misCancelNow = null; job = null; kicked = true; state = "대기 중"; return; } /* 넣기 전에 새 전송으로 바뀜 → 그 전송을 바로 함 */
+    if (gone || (d && d.id !== p.id && (+d.at || 0) > (+p.at || 0))) { watching = false; window.__misCancel = window.__misCancelNow = null; job = null; kicked = !gone; state = "대기 중"; return; } /* 넣기 전에 새 전송으로 바뀜 → 그 전송을 바로 함 · 닫히려다 되살아남(이미 놓아 줌) → 다음 확인에서 다시 맡음 */
     tm.data = sec(); let r;
     window.__misReq = full ? { p: full, cfg } : null; J.st = "fill"; J.check = CHECK; J.n = (full || p).n; J.names = (R.req && R.req.names) || {};
     filled = p.id; if (!CHECK) LS.set("gwFilled", { ...own, at: Date.now() }); window.__misProg = prog;
@@ -660,20 +660,24 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   };
 
   // 창이 닫히거나 다른 화면으로 넘어가는 순간 (12/31 UP-20 · GA-20: 예전엔 폰이 12분 동안 '입력 중'에 걸려 있었음). 맡은 것이 없거나 결과를 다 적었으면 아무것도 안 보냄
-  //  넣는 중 → 어디까지 확인했는지 적고, 지난 대조값(누르기만 한 것까지)도 남김 → 다시 보내면 모자란 것만 넣음 · 결과를 적던 중 → 그 결과를 한 번 더
-  //  맡기만 하고 아직 안 넣음 → 새 확장이 연 창이면 놓아 주고(확장이 한 번 다시 엶), 아니면 '아무것도 안 넣음'으로 끝냄(1.19.2는 같은 전송을 다시 안 엶)
+  //  저장을 한 번이라도 누름 → 어디까지 확인했는지 적고, 지난 대조값(누르기만 한 것까지)도 남김 → 다시 보내면 모자란 것만 넣음 · 결과를 적던 중 → 그 결과를 한 번 더
+  //  아직 한 번도 안 누름 → 새 확장이 연 창이면 놓아 주고(확장이 한 번 다시 엶), 아니면 '아무것도 안 넣음'으로 끝냄(1.19.2는 같은 전송을 다시 안 엶)
+  //  새 확장도 창이 닫힌 것을 보고 '어디까지 들어갔는지 모름'을 적음. 그것이 먼저 닿았으면(ext) 이 창이 아는 것으로 바로잡음
   const bye = () => {
     const J = job, out = (b) => { post(b, 25e3, 1).catch(() => {}); }; if (srvNew === false || (srvNew === null && LS.get("gwSrv") === 0)) return; /* 조건(if)을 모르는 옛 서버에는 새 요청을 덮을 수 있어 안 보냄 */
     if (held) out(held.body); if (!J) return; gone = true;
     if (J.st === "put") { if (!J.air) out(J.body); return; }
-    const own = { ...(J.id != null ? { id: J.id } : {}), by: ME }, SHUT = "MIS 창이 닫힘 · MIS에 아무것도 안 넣었어요", stop = (code, text, more) => out({ action: "merge", key: "misPush", patch: { ...stopped(code, text), ...more }, if: own });
-    if (J.cancel && !J.any) return stop("cancel", CANCEL0);
-    if (J.st !== "fill" || J.check) return out({ action: "merge", key: "misPush", patch: window.__gwMark ? { status: "pending", by: null, startAt: null } : stopped("closed", SHUT + " → 다시 보내 주세요"), if: { ...own, status: "running" } });
-    if (!J.any) return stop("closed", SHUT + " → 다시 보내 주세요");
+    const own = { ...(J.id != null ? { id: J.id } : {}), by: ME }, stop = (code, text, more, iff) => out({ action: "merge", key: "misPush", patch: { ...stopped(code, text), ...more }, if: { ...own, ...iff } }), NIL = "MIS 창이 닫힘 · MIS에 아무것도 안 넣었어요 → 다시 보내 주세요";
+    if (J.kn) out({ action: "set", key: "misKnown", value: J.kn });
+    if (!J.any) {
+      if (J.cancel) return stop("cancel", CANCEL0);
+      if (!window.__gwMark) stop("closed", NIL, null, { status: "running" });
+      else { if (J.st === "fill") { filled = null; LS.set("gwFilled", null); } out({ action: "merge", key: "misPush", patch: { status: "pending", by: null, startAt: null }, if: { ...own, status: "running" } }); }
+      if (J.id != null) stop("closed", NIL, null, { status: "error", ext: 1 }); return;
+    }
     const o = Object.keys(J.open || {}), n = J.total || J.n || 0, miss = o.map((c) => `${J.names[c] || c} ${J.open[c]} 저장 확인 못 함`);
     stop(J.cancel ? "cancel" : "closed", `${J.cancel ? "⏹ 전송 취소함 · 멈추는 중에" : "⚠ 확인 필요\n넣는 중에"} MIS 창이 닫힘 · ${n ? `전체 ${n}개 중 ` : ""}${J.saved || 0}개 저장 확인${o.length ? `\n저장을 눌렀지만 확인하지 못한 품목 ${o.length}개: ${miss.map((x) => x.replace(" 저장 확인 못 함", "")).join(", ")}` : ""}\n다시 보내면 MIS 값을 읽고 모자란 것만 넣어요`,
-      { saved: J.saved || 0, total: n || null, res: { ...GWC.resCut({ miss }), print: null }, ...(o.length ? { unsure: 1 } : {}) });
-    if (J.kn) out({ action: "set", key: "misKnown", value: J.kn });
+      { saved: J.saved || (J.cancel && o.length ? null : 0), total: n || null, res: { ...GWC.resCut({ miss }), print: null }, ...(o.length ? { unsure: 1 } : {}) }); /* 취소했는데 눌러 놓고 확인 못 한 것이 있으면 0개라고 안 함: 앱이 0 을 'MIS는 그대로'로 말함 */
   };
 
   // ---------- 이 PC 등록 (보내기 잠금) ----------

@@ -142,6 +142,9 @@ for (const face of ["next", "now"]) { // 넣는 중에 새 전송이 옴 → 앞
 }
 for (const blind of [false, true]) { // 닫힌다고 적은 뒤 화면이 되살아남(뒤로 가기) → 이미 '멈춤'이라고 알렸으므로 더 넣지 않음. blind = 그때 시트 상태도 못 읽음
   const w = mk({ misOpt: REAL }); w.send(); const pg = w.open(); await w.clk.until(() => pg.log.includes("open 46492"), 60e3); if (blind) w.fault = (c) => (c.p.status ? { http: 500 } : null); pg.onhide.forEach((f) => f({ persisted: true })); await w.clk.run(30e3); ok(`닫힘을 적은 뒤 되살아난 화면은 더 넣지 않음${blind ? " (시트 상태를 못 읽어도)" : ""}`, w.mis.saves.length === 0 && w.p().status === "error" && w.p().code === "closed" && !/취소함/.test(w.p().text), [w.mis.saves.length, w.p().status, w.p().code, w.p().text]); }
+for (const [when, re] of [["첫 그룹을 여는 중", /^open 46492/], ["저장을 누른 뒤", /^save 46492/]]) { // 새 확장이 연 창: 아직 한 번도 저장을 안 눌렀으면 놓아 줌 → 되살아나면 이 창이 다시 맡아 처음부터 (한 번씩만 넣음). 눌렀으면 멈춘 채로 둠
+  const w = mk({ misOpt: REAL }), v = w.send(), pg = w.open({ mark: "o" + v.id }), press = /save/.test(re.source); await w.clk.until(() => pg.log.some((x) => re.test(x)), 60e3); pg.onhide.forEach((f) => f({ persisted: true })); await w.clk.run(60e3); const p = w.p();
+  ok(`새 확장 창 · ${when} 닫히려다 되살아남 → ${press ? "저절로 다시 넣지 않음" : "다시 맡아 한 번씩만 넣음"}`, press ? p.status === "error" && w.mis.saves.length === 1 : p.status === "done" && w.mis.saves.length === 2 && all(w) === "5,2,3,0", [p.status, p.text, w.mis.saves.length, all(w)]); }
 for (const face of ["next", "now"]) { // 옛 폰의 전송에는 앞 전송의 결과 칸이 남아 있음 → 안 넣고 끝날 때 지움
   const w = mk({ face }); w.send(); w.open(); await w.end(); await w.clk.run(60e3); w.type({ 가: "6" }); w.send({ old: 1 }); await w.clk.run(50); w.cancel(); const p = await w.end(60e3); ok(`${face}: 안 넣고 끝난 전송에 앞 전송의 '3개 저장'이 남지 않음`, p.status === "error" && ["saved", "total", "res", "tm", "adopt", "chk"].every((k) => p[k] == null), [p.status, p.saved, p.total, Object.keys(p.res || {}).length, p.tm]); }
 done("자동 대기(mis-agent.js)");

@@ -25,7 +25,9 @@ const settle = async (w) => { await until(async () => { await w.snap(); return !
   ok(known && known.date === T && known.q["900001"] === 3 && known.q["900011"] === 4, "지난 대조값(misKnown)을 남김", known);
   const posts = w.gas.log.filter((l) => l.m === "POST");
   ok(P.tm && P.tm.v === 7 && P.tm.srv === 1 && posts.some((l) => l.a === "claim") && sawRunning, `새 서버 길로 돎: 한 번에 맡기(claim) · tm ${JSON.stringify(P.tm)}`, posts);
-  ok(!posts.some((l) => l.k === "misPush" && l.a === "set" && l.st === "running") && posts.filter((l) => l.k === "misPush" && l.a === "merge" && /done|error/.test(l.st)).length === 1 && !posts.some((l) => l.a !== "claim" && l.a !== "prog" && (l.k === "misKnown" || l.k === "input." + T)), "결과는 한 요청으로 (발주칸·지난 대조값을 따로 쓰지 않음)", posts.map((l) => l.a + ":" + l.k + ":" + l.st));
+  // 12/31 바뀜: MIS를 따라간 발주칸은 찾은 자리에서 바로 적음(그룹마다 많아야 한 번 · 넣는 일과 나란히 가서 안 기다림) — 앱 칸이 정말 그 값이 된 것을 보고서야 '맞춰진 값'으로 적으려고 (예전엔 넣는 사이 앱에서 고친 칸도 맞춰진 것으로 적어, 다음 전송이 사람이 MIS에서 고친 값을 덮었음). 결과와 지난 대조값은 그대로 한 요청
+  const iEnd = posts.findIndex((l) => l.k === "misPush" && l.a === "merge" && /done|error/.test(l.st)), took = posts.map((l, i) => (l.k === "input." + T && l.a !== "claim" && l.a !== "prog" ? i : -1)).filter((i) => i >= 0);
+  ok(!posts.some((l) => l.k === "misPush" && l.a === "set" && l.st === "running") && posts.filter((l) => l.k === "misPush" && l.a === "merge" && /done|error/.test(l.st)).length === 1 && !posts.some((l) => l.a !== "claim" && l.a !== "prog" && l.k === "misKnown") && took.length <= 2 && took.every((i) => posts[i].a === "merge" && i < iEnd), "결과는 한 요청으로 (지난 대조값을 따로 쓰지 않음) · MIS를 따라간 발주칸은 그 앞에 그룹마다 한 번", posts.map((l) => l.a + ":" + l.k + ":" + l.st));
   ok(posts.some((l) => l.a === "prog") && !posts.some((l) => l.a === "merge" && l.k === "misPush" && !l.st), "단계 글은 캐시로만(action prog) — 시트 쓰기 줄을 안 탐");
   ok(seenProg.some((x) => /넣는 중|저장 중|저장 확인|저장됨/.test(x)), `폰(status)에 단계 글이 보임: ${seenProg.join(" → ")}`);
   const gl = w.state.gridLog || [], searches = gl.filter((x) => x.f === "search");

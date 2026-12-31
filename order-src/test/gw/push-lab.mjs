@@ -112,7 +112,7 @@ export function screen(clk, mis, o = {}) {
     if (s && s.textContent && !s.id && s.src) { if (o.csp) return; doc.currentScript = s; try { vm.runInContext(s.textContent, ctx); pg.log.push("inline " + s.src.split("/").pop().split("?")[0]); } catch (e) { pg.log.push("inline-err"); } finally { doc.currentScript = null; } return; }
     if (s && /\.js(\?|$)/.test(s.src || "") && o.net) o.net(s.src, { tag: 1 }, pg).then(async (r) => { if (pg.dead) return; if (!r.ok) { if (s.onerror) s.onerror(); return; } try { pg.exec(await r.text(), s.src); pg.log.push("tag " + s.src.split("/").pop().split("?")[0]); } catch (e) { pg.log.push("tag-err"); } if (s.onload) s.onload(); }, () => { if (!pg.dead && s.onerror) s.onerror(); });
   } };
-  pg.close = (hide = true) => { if (pg.dead) return; pg.hiding = true; if (hide) pg.onhide.forEach((f) => { try { f({ persisted: false }); } catch (e) { pg.log.push("hide-err " + e.message); } }); pg.dead = true; };
+  pg.close = (hide = true) => { if (pg.dead) return; pg.hiding = true; if (hide) pg.onhide.forEach((f) => { try { f({ persisted: false }); } catch (e) { pg.log.push("hide-err " + e.message); } }); pg.dead = true; pg.deadAt = clk.now(); };
   return pg;
 }
 // 서버의 '도장 보고 합치기'(진짜 Code.gs 의 merge_)
