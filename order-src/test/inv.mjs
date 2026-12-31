@@ -9,17 +9,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const html = path.resolve(here, "../../order.html");
 if (!process.argv[2]) { console.log("사용: node inv.mjs <kv.json>"); process.exit(2); }
 /* 12/3: 매장에서 프랩마다 팬을 골라 둔 뒤로(prepCfg.pan 26개) 'X 단위로 넣는다'는 시험 전제가 깨졌다 → 시험에서는 팬을 고르지 않은 상태에서 시작 */
-const kv = (() => { const o = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), d = o.data || o; let pc = d.prepCfg; const str = typeof pc === "string"; if (str) pc = JSON.parse(pc); for (const k in pc || {}) if (pc[k] && typeof pc[k] === "object") delete pc[k].pan; if (pc) d.prepCfg = str ? JSON.stringify(pc) : pc; return JSON.stringify(o); })();
+let kv = (() => { const o = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), d = o.data || o; let pc = d.prepCfg; const str = typeof pc === "string"; if (str) pc = JSON.parse(pc); for (const k in pc || {}) if (pc[k] && typeof pc[k] === "object") delete pc[k].pan; if (pc) d.prepCfg = str ? JSON.stringify(pc) : pc; return JSON.stringify(o); })();
 let pass = 0, fail = 0;
 const ok = (c, m) => { console.log((c ? "통과 " : "실패 ") + m); if (c) pass++; else fail++; };
 const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined });
 const p = await b.newPage({ viewport: { width: 390, height: 844 } });
 const errs = [];
 p.on("pageerror", (e) => errs.push(e.message));
-const posts = [];
+const posts = []; let phAns = "", phFail = false;
 await p.route("https://script.google.com/**", (r) => {
   if (r.request().method() !== "GET") posts.push(r.request().postData());
-  r.fulfill({ status: 200, contentType: "application/json", body: r.request().method() === "GET" ? kv : '{"ok":true,"data":{}}' });
+  if (/"action":"invphoto"/.test(r.request().postData() || "")) return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(phFail ? { ok: false, error: "Claude 서버가 바빠요 · 잠시 뒤 다시" } : { ok: true, data: { text: phAns, cut: 0 } }) });
+  r.fulfill({ status: 200, contentType: "application/json", body: r.request().method() === "GET" ? kv : (() => { const b = JSON.parse(r.request().postData() || "{}"); return JSON.stringify({ ok: true, data: b.action === "set" && /^(invPush|salesPush)$/.test(b.key) ? { [b.key]: b.value } : {} }); })() });
 });
 await p.addInitScript(() => { try { localStorage.clear(); } catch {} });
 await p.goto("file://" + html);
@@ -77,6 +78,51 @@ ok(!(await p.$eval("#v-inv", (v) => v.hidden)) && (await p.$$("#invBody input[da
   await p.fill(q("[data-part=raw]"), ""); await p.keyboard.press("Enter"); await p.waitForTimeout(80);
 }
 
+// 12/31 KM "프랩탭 누르면 사진 전송 - 인식 - 환산 - 아래 환산량 나오고 합계로 계산 · 확인 필요한 건 카드에 수기 입력" (가짜 답 · 지어낸 양)
+{
+  const L = await p.evaluate(() => window.__orderCalc.phList()), no = (re) => L.findIndex(([, t]) => re.test(t)) + 1, conv = (r) => p.evaluate((x) => window.__orderCalc.phConv(x), r), key = (re) => L[no(re) - 1][0];
+  const say = [
+    ["시즐링소스", no(/^시즐링 소스$/), "1/9 1 팬", "확실"], // 2X = 1/9 팬 1개 → 굴소스 200g · 데리야끼 400g
+    ["모짜", no(/모짜렐라슈레드/), "1/3 6인치 1396 g", "확실"], // 1396 − 396 = 1,000g / 2.5kg = 0.4
+    ["체다", no(/숙성체다/), "기타 300 g", "확실"], // 모르는 그릇 → 확인
+    ["소스", no(/^머쉬룸 소스$/), "2 X", "소스가 두 가지"], // 애매 → 확인
+    ["뭔지모름", 0, "3 EA", "확실"], ["빈 팬", no(/모짜렐라슈레드/), "1/6 6인치 200 g", "확실"]];
+  phAns = say.map((a) => a.join("\t")).join("\n");
+  await p.click("#invSeg [data-iv=prep]"); if (await p.$("[data-phman][aria-expanded=true]")) await p.click("[data-phman]");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"), send = async () => { await p.setInputFiles("#phFile", { name: "a.png", mimeType: "image/png", buffer: png }); await p.waitForFunction(() => !document.querySelector(".ph-cta.busy")); await p.waitForTimeout(150); };
+  await send();
+  const st = () => p.evaluate(() => ({ card: [...document.querySelectorAll(".ph-card")].map((c) => c.querySelector("b").textContent + ":" + c.querySelector(".ph-why").textContent), row: [...document.querySelectorAll(".ph-row")].map((c) => c.textContent) }));
+  let s = await st(); const sent = JSON.parse(posts.find((x) => /invphoto/.test(x || "")));
+  ok(sent.imgs.length === 1 && sent.list.length === L.length && /^(프랩|원자재) /.test(sent.list[0]), `사진 1장 + 품목 이름 ${L.length}개만 보냄`);
+  ok(s.row.length === 2 && s.card.length === 4, `분명한 2줄은 바로 환산 · 애매한 4줄은 카드 (${s.card.join(" | ")})`);
+  ok(/굴소스\S* 0\.1EA/.test(s.row[0]) && /데리야끼\S* 0\.2EA/.test(s.row[0]) && /600g|/.test(s.row[0]), "시즐링 소스 1/9 팬 1개 → 굴소스 0.1 · 데리야끼 0.2: " + s.row[0]);
+  ok(/1,000g/.test(s.row[1]) && /0\.4PK/.test(s.row[1]), "1/3 팬 396g 빼고 1,000g → 0.4PK: " + s.row[1]);
+  ok(/그릇 무게를 몰라요/.test(s.card[0]) && /두 가지/.test(s.card[1]) && /골라/.test(s.card[2]) && /가벼워/.test(s.card[3]), "카드마다 까닭");
+  const php = JSON.parse(posts.filter((x) => /"key":"invPh\./.test(x || "")).pop()); ok(JSON.stringify(php).includes("모짜") && !JSON.stringify(php).includes("iVBOR"), "시트 invPh.날짜에 줄만 저장(사진은 저장 안 함)");
+  // 카드에서 고쳐 넣기: 그릇 뺀 300g → 숙성체다 0.15
+  const c0 = ".ph-card:nth-of-type(1)"; await p.locator(".ph-card").first().locator("[data-phf=c]").selectOption(""); await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(150); s = await st();
+  ok(s.card.length === 3 && s.row.some((x) => /숙성체다/.test(x) && /0\.15EA/.test(x)), "그릇을 고쳐 넣으면 환산한 것으로");
+  await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(150); s = await st(); ok(s.card.length === 2 && s.row.some((x) => /머쉬룸 소스/.test(x) && /1,?600g|0\.64|머쉬룸페이스트/.test(x)), "애매했던 줄도 넣기만 누르면 됨");
+  await p.locator(".ph-card").first().locator("[data-phf=to]").selectOption(key(/^감자크림스프/)); await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(150); s = await st();
+  ok(s.row.some((x) => /감자크림스프/.test(x) && /3EA/.test(x)) && (await p.evaluate(() => window.__orderCalc.db().invNames["뭔지모름"].to)) === key(/^감자크림스프/), "품목을 고르면 들어가고 그 이름을 기억");
+  await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(100); ok((await st()).card.length === 1, "빈 그릇보다 가벼우면 눌러도 안 들어감");
+  await p.click("#invSeg [data-iv=sum]"); await p.waitForTimeout(200);
+  const tot = await p.evaluate(() => [...document.querySelectorAll(".inv-t tbody tr")].map((r) => [...r.children].map((c) => c.textContent))), g = (re) => tot.find((r) => re.test(r[0]));
+  ok(g(/모짜렐라슈레드/)[2] === "0.4" && g(/숙성체다/)[2] === "0.15", "합계에 사진 몫이 들어감 " + JSON.stringify(g(/모짜렐라슈레드/)));
+  ok(/사진에서 확인할 것 1개/.test(await p.textContent(".inv-issues")), "합계 탭에 아직 안 넣은 줄 1개 알림");
+  await p.click("#invSeg [data-iv=prep]"); await send(); s = await st();
+  ok(s.card.filter((x) => /이미 있어요/.test(x)).length >= 2 && s.row.filter((x) => /모짜렐라/.test(x)).length === 1, "같은 사진을 또 보내도 두 번 안 더함(카드로)");
+  await p.locator(".ph-row").first().click(); const v = p.locator(".ph-card [data-phf=v]").first(); ok(await v.isVisible(), "환산한 줄을 누르면 고치는 카드");
+  phFail = true; await send(); ok(/바빠요/.test(await p.textContent(".ph-err")), "읽기 실패는 까닭을 보여 줌"); phFail = false;
+  const w = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); ok(w <= 0, "390px 옆으로 안 넘침");
+  const pz = await p.evaluate(() => window.__orderCalc.phParse(["1/9 4인치 드레인 175 g", "1/9 2인치 275 g", "1/3 드레인 614 g", "1/6 메탈 500 g", "2 PK + 1/3 4인치 1,233 g", "Full 4인치 드레인 2.5 kg", "이상"].map((x) => "가\t1\t" + x + "\t확실").join("\n")).map((r) => [r.q.map((a) => a.c + ":" + a.v + a.u).join("+"), !!r.why]));
+  ok(JSON.stringify(pz) === JSON.stringify([["94d:175g", false], ["?:275g", true], ["?:614g", true], ["6m:500g", false], [":2PK+34:1233g", false], ["F4d:2.5kg", false], [":g", true]].map(([a, b]) => [a, b || pz[0][1]])), "팬 · 깊이 · 드레인 · 메탈 읽기, 표에 없는 2인치와 깊이 없는 1/3은 확인으로 " + JSON.stringify(pz));
+  ok((await conv({ to: key(/^판도우/), q: [{ c: "", v: "30", u: "EA" }] })).m[0][1] === 0.5, "낱개 30개 → 0.5BOX");
+  while (await p.$(".ph-card [data-phdel]")) await p.locator(".ph-card [data-phdel]").first().click();
+  while (await p.$(".ph-row")) { await p.locator(".ph-row").first().click(); await p.locator(".ph-card [data-phdel]").first().click(); }
+  ok((await st()).row.length === 0, "× 로 다 지움"); await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200);
+}
+
 // 프랩 연결: 11/25 새 레시피에서 번호가 바뀌어도 이름으로 (매시드 포테이토 → Mashed Potato)
 const map = Object.fromEntries((await p.evaluate(() => window.__orderCalc.invPreps())).map((x) => [x.name, x.pdf]));
 ok(map["매시드 포테이토"] === "Mashed Potato" && map["소테 새우"] === "Saute Shrimp" && map["갈릭 어니언 크럼블"] === "Garlic Onion Crumble", "프랩 이름 연결 (번호가 바뀐 프랩)");
@@ -88,7 +134,7 @@ ok(map["매시드 포테이토"] === "Mashed Potato" && map["소테 새우"] ===
 
 // 매시드 포테이토 1X = 루토사 매쉬 1PK + 매드크림 900g(2.5kg 통의 0.36) + 버터 80g (레시피)
 await p.click("#invSeg [data-iv=prep]");
-await p.waitForTimeout(200);
+await p.waitForTimeout(200); await p.click("[data-phman]"); /* 12/31: 프랩 목록은 접혀 있음 */
 await p.evaluate(() => {
   const i = [...document.querySelectorAll("#invBody input[data-part=prep]")].find((x) => x.getAttribute("aria-label") === "매시드 포테이토 재고");
   i.value = "2"; i.dispatchEvent(new Event("change", { bubbles: true }));
@@ -119,20 +165,20 @@ ok(bmp.join("|") === "BMP 작은 것 370g|BMP 큰 것 590g", "매드 오일·매
   ok(closed.open === 0 && closed.cards === 0 && closed.folds === closed.rows && closed.rows > 20, `프랩 줄은 접힌 상태가 기본 (${closed.rows}줄 · 펼친 줄 0 · 카드 0)`);
   await p.click('#invBody [data-fold$="갈릭 크림 치즈"]'); await p.waitForTimeout(250);
   const lab = await p.evaluate(() => ({ t: [...document.querySelectorAll("#invBody .inv-row.prep.open .pan-card")].map((c) => c.querySelector(".pan-t").textContent + " " + c.querySelector(".pan-w").textContent), inputs: document.querySelectorAll("#invBody .pan-card input").length, cols: getComputedStyle(document.querySelector(".pan-grid")).gridTemplateColumns.split(" ").length }));
-  ok(lab.t.join("|") === "서드팬 388g|식스팬 213g|나인팬 96g|서드 + 드레인 473g|식스 + 드레인 245g|나인 + 드레인 117g" && lab.inputs === 0 && lab.cols === 3, "펼치면 고르는 카드 6개(3 × 2, 칸 없음) · 팬 무게는 KM이 잰 값 고정: " + lab.t.join(" | "));
+  ok(lab.t.join("|") === "서드팬 396g|식스팬 246g|나인팬 110g|서드 + 드레인 472g|식스 + 드레인 280g|나인 + 드레인 132g" && lab.inputs === 0 && lab.cols === 3, "펼치면 고르는 카드 6개(3 × 2, 칸 없음) · 팬 무게는 KM이 잰 값 고정: " + lab.t.join(" | "));
   await p.click('#invBody [data-pansel$="갈릭 크림 치즈|t"]'); await p.waitForTimeout(300); // 서드팬 고름
   const s1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"), C = window.__orderCalc; return { pressed: [...r.querySelectorAll(".pan-card[aria-pressed=true]")].map((c) => c.querySelector(".pan-t").textContent), unit: (r.querySelector(".inv-u.pan-u") || {}).textContent, small: r.querySelector(".inv-n small").textContent, cfg: ((C.db().prepCfg || {})["Garlic Cream Cheese"] || {}).pan }; });
   ok(s1.pressed.join() === "서드팬" && s1.unit === "g" && /서드팬/.test(s1.small) && s1.cfg === "t", `서드팬을 고르면 체크 · 칸 단위 "g"(팬째 무게) · 줄에 "${s1.small}" · 그 프랩에 기억(prepCfg.pan ${s1.cfg})`);
-  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "1888+1388"); // (1888−388) + (1388−388) = 2,500g
+  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "1896+1396"); // (1896−396) + (1396−396) = 2,500g
   const a1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { eq: (r.querySelector(".inv-eq") || {}).textContent, small: r.querySelector(".inv-n small").textContent, conv: (r.querySelector(".inv-conv") || {}).textContent || "", done: r.classList.contains("done") }; });
   ok(a1.eq === "팬 빼고 2,500g" && /× 2/.test(a1.small) && a1.done, `칸 하나에 팬째 무게 두 개 → 팬 두 번 빼고 2,500g (${a1.small})`);
   ok(/크림치즈/.test(a1.conv) && !/못 바꾼|못 바꿈/.test(a1.conv), `2,500g → 원재료: ${a1.conv}`);
   await p.click('#invBody [data-pansel$="갈릭 크림 치즈|sd"]'); await p.waitForTimeout(300); // 식스 + 드레인으로 바꿈 (하나만)
   const a2 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { pressed: [...r.querySelectorAll(".pan-card[aria-pressed=true]")].map((c) => c.querySelector(".pan-t").textContent), eq: (r.querySelector(".inv-eq") || {}).textContent }; });
-  ok(a2.pressed.join() === "식스 + 드레인" && a2.eq === "팬 빼고 2,786g", `다른 카드를 누르면 그것 하나만 · 같은 무게에서 식스+드레인 245g × 2를 뺌 (${a2.eq})`);
+  ok(a2.pressed.join() === "식스 + 드레인" && a2.eq === "팬 빼고 2,732g", `다른 카드를 누르면 그것 하나만 · 같은 무게에서 식스+드레인 280g × 2를 뺌 (${a2.eq})`);
   await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "200");
   const a3 = await p.evaluate(() => ({ conv: (document.querySelector("#invBody .inv-row.prep.open .inv-conv") || {}).textContent || "", chk: document.querySelector("#invFilt").textContent }));
-  ok(/가벼운 값/.test(a3.conv) && /확인 필요 1/.test(a3.chk), `팬보다 가벼운 무게(200g < 245g)는 빼지 않고 알림 · ${a3.chk}`);
+  ok(/가벼운 값/.test(a3.conv) && /확인 필요 1/.test(a3.chk), `팬보다 가벼운 무게(200g < 280g)는 빼지 않고 알림 · ${a3.chk}`);
   await p.click('#invBody [data-pansel$="갈릭 크림 치즈|sd"]'); await p.waitForTimeout(300); // 다시 누르면 풂 → 예전처럼 X 단위
   const a4 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"), C = window.__orderCalc; return { pressed: r.querySelectorAll(".pan-card[aria-pressed=true]").length, sel: !!r.querySelector("select.inv-u"), cfg: ((C.db().prepCfg || {})["Garlic Cream Cheese"] || {}).pan }; });
   ok(a4.pressed === 0 && a4.sel && a4.cfg === undefined, "같은 카드를 다시 누르면 풀리고 단위 고르기(X·g)로 돌아감");
@@ -142,16 +188,16 @@ ok(bmp.join("|") === "BMP 작은 것 370g|BMP 큰 것 590g", "매드 오일·매
   // 11/30 KM "라인에 세팅된 거는?" → "하나 더 항목을 만들게 해 줘야지": [+ 항목 추가]로 같은 프랩에 줄을 더(라인 나인팬 등)
   await p.click('#invBody [data-fold$="갈릭 크림 치즈"]'); await p.waitForTimeout(250);
   await p.click('#invBody [data-pansel$="갈릭 크림 치즈|t"]'); await p.waitForTimeout(300);
-  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "2388"); // 워크인 서드팬: 2,000g
+  await setV('input[data-part=prep][data-id$="갈릭 크림 치즈"]', "2396"); // 워크인 서드팬: 2,000g
   await p.click('#invBody [data-xadd$="갈릭 크림 치즈"]'); await p.waitForTimeout(350);
   const xf = await p.evaluate(() => { const a = document.activeElement; return { part: a && a.dataset.part, sel: (document.querySelector("#invBody .inv-x select") || {}).value }; });
-  await p.keyboard.type("396"); await p.evaluate(() => document.activeElement.blur()); await p.waitForTimeout(350); // 라인 나인팬 96g: 300g
+  await p.keyboard.type("410"); await p.evaluate(() => document.activeElement.blur()); await p.waitForTimeout(350); // 라인 나인팬 110g: 300g
   const x1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { eq: (r.querySelector(".inv-eq") || {}).textContent, xe: [...r.querySelectorAll(".inv-xeq")].map((e) => e.textContent).join(), small: r.querySelector(".inv-n small").textContent, conv: (r.querySelector(".inv-pans .inv-conv") || {}).textContent || "" }; });
   ok(xf.part === "xw" && xf.sel === "n" && x1.eq === "팬 빼고 2,300g" && x1.xe === "300g" && /서드팬 \+ 나인팬/.test(x1.small) && /크림치즈/.test(x1.conv), `항목 추가 → 커서가 새 줄 무게 칸 · 그릇 기본 나인팬 · 서드팬 2,000g + 나인팬 300g = ${x1.eq} (${x1.small})`);
-  await p.selectOption('#invBody .inv-x select', "sd"); await p.waitForTimeout(350); // 식스 + 드레인 245g → 151g
+  await p.selectOption('#invBody .inv-x select', "sd"); await p.waitForTimeout(350); // 식스 + 드레인 280g → 130g
   const x2 = await p.evaluate(() => (document.querySelector("#invBody .inv-row.prep.open .inv-eq") || {}).textContent);
-  ok(x2 === "팬 빼고 2,151g", `더한 줄 그릇을 바꾸면 그 무게로 다시 뺌: ${x2}`);
-  ok(posts.some((x) => /"prepX":\{"[^"]*갈릭 크림 치즈":\[\{"c":"sd","w":"396"\}\]/.test(x || "")), "더한 줄은 시트 inv.날짜의 prepX에 저장");
+  ok(x2 === "팬 빼고 2,130g", `더한 줄 그릇을 바꾸면 그 무게로 다시 뺌: ${x2}`);
+  ok(posts.some((x) => /"prepX":\{"[^"]*갈릭 크림 치즈":\[\{"c":"sd","w":"410"\}\]/.test(x || "")), "더한 줄은 시트 inv.날짜의 prepX에 저장");
   await p.click('#invBody [data-xdel$="갈릭 크림 치즈|0"]'); await p.waitForTimeout(350);
   const x3 = await p.evaluate(() => ({ eq: (document.querySelector("#invBody .inv-row.prep.open .inv-eq") || {}).textContent, n: document.querySelectorAll("#invBody .inv-x").length }));
   ok(x3.n === 0 && x3.eq === "팬 빼고 2,000g", `× 로 더한 줄 지우기 → ${x3.eq}`);
@@ -182,15 +228,9 @@ ok(bmp.join("|") === "BMP 작은 것 370g|BMP 큰 것 590g", "매드 오일·매
   ok(mk && (await p.evaluate((k) => document.querySelector(`#invBody input[data-part=raw][data-id="${CSS.escape(k)}"]`).value, mk)) === "3", `예전 'MIS에만' 줄에 넣은 값(mis:코드)이 제 줄(${mk})에 그대로 보임`);
   await p.evaluate((n) => { delete window.__orderCalc.db().itemCfg[n].invAdd; }, cand); await p.click("#invSeg [data-iv=prep]"); await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200); } // 뒤 시험(FOH 빼기)을 위해 되돌림
 
-// 소분(KM: 감자튀김 등): 원자재 줄에 포션 칸이 처음부터 열림, 1포션 g = 레시피(감자튀김 200g) → 10포션 = 2kg = 1PK
-await p.click("#invSeg [data-iv=raw]");
-await p.waitForTimeout(200);
-const fries = await p.evaluate(() => { const r = [...document.querySelectorAll("#invBody .inv-row")].find((x) => /냉동감자튀김/.test(x.textContent)); return r && r.querySelector("input[data-part=subg]") ? r.querySelector("input[data-part=subg]").value : null; });
-ok(fries === "200", "감자튀김 소분 칸 · 1포션 200g (레시피)");
-await p.evaluate(() => { const i = [...document.querySelectorAll("#invBody input[data-part=sub]")].find((x) => /냉동감자튀김/.test(x.getAttribute("aria-label"))); i.value = "10"; i.dispatchEvent(new Event("change", { bubbles: true })); });
-await p.waitForTimeout(200);
-const fsub = await p.evaluate(() => [...document.querySelectorAll("#invBody .inv-row")].find((x) => /냉동감자튀김/.test(x.textContent)).querySelector(".inv-sub").textContent);
-ok(/= 1PK/.test(fsub), "감자튀김 소분 10포션 = 1PK: " + fsub.replace(/\s+/g, " "));
+// 12/31 KM "소분 이런 건 제외하자"
+await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200);
+ok(!(await p.evaluate(() => /소분/.test(document.querySelector("#v-inv").textContent))), "원자재에 소분 칸·단추 없음");
 await p.evaluate(() => {
   const i = [...document.querySelectorAll("#invBody input[data-part=raw]")].find((x) => /매드크림소스/.test(x.getAttribute("aria-label")));
   i.value = "3"; i.dispatchEvent(new Event("change", { bubbles: true }));
@@ -199,9 +239,7 @@ await p.click("#invSeg [data-iv=sum]");
 await p.waitForTimeout(200);
 const sum = await p.evaluate(() => [...document.querySelectorAll(".inv-t tbody tr")].map((r) => [...r.children].map((c) => c.textContent)));
 const cream = sum.find((r) => /매드크림소스/.test(r[0]));
-ok(cream && cream[1] === "3" && cream[3] === "0.72" && /^3\.72/.test(cream[4]), "합계: 원자재 3 + 프랩 0.72 = 3.72 " + JSON.stringify(cream));
-const fr = sum.find((r) => /냉동감자튀김/.test(r[0]));
-ok(fr && fr[2] === "1" && /^1PK/.test(fr[4]), "합계: 감자튀김 소분 1PK " + JSON.stringify(fr));
+ok(cream && cream[1] === "3" && cream[2] === "0.72" && /^3\.72/.test(cream[3]), "합계: 원자재 3 + 프랩 0.72 = 3.72 " + JSON.stringify(cream));
 ok(posts.some((x) => /"key":"inv\./.test(x || "")), "넣은 값은 시트 inv.날짜에 저장");
 const fohIn = await p.evaluate(() => { const M = window.__orderCalc.model(); const foh = new Set(M.items.filter((i) => i.foh).map((i) => i.key)); return [...document.querySelectorAll("#invBody .inv-t tbody tr, #invBody .inv-row")].length >= 0 && foh.size; });
 await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200);
@@ -226,7 +264,23 @@ ok(!todoHasEgg, "안 센 것: 센 품목(계란)은 안 보임");
 await p.click("#invFilt [data-f=all]");
 await p.click("#invSeg [data-iv=sum]"); await p.waitForTimeout(200);
 const eggSum = await p.evaluate(() => { const r = [...document.querySelectorAll(".inv-t tbody tr")].find((x) => /계란/.test(x.textContent)); return r && [...r.children].map((c) => c.textContent); });
-ok(eggSum && /^3판/.test(eggSum[4]), "합계: 계란 2+1판 = MIS 3판 " + JSON.stringify(eggSum));
+ok(eggSum && /^3판/.test(eggSum[3]), "합계: 계란 2+1판 = MIS 3판 " + JSON.stringify(eggSum));
+// 12/31 KM "MIS 입력용 복사 말고 MIS 전송하면 GW 에이전트를 통해 … 재고수량에 입력 후 저장 / 0이거나 입력 없는 품목 체크"
+{
+  let asked = ""; const day = await p.inputValue("#invDate"), kvSet = (f) => { const o = JSON.parse(kv), d = o.data || o; f(d); kv = JSON.stringify(o); }, sent = (k) => posts.filter((x) => (x || "").includes(`"action":"set","key":"${k}"`)).map((x) => JSON.parse(x).value);
+  kvSet((d) => { delete d.salesPush; d.misPush = { status: "done" }; d.misAgent = { at: 1000, mode: "ondemand" }; }); posts.length = 0;
+  await p.evaluate(() => { const d = window.__orderCalc.db(); d.btnLock = d.btnLock || { salt: "t", hash: "t" }; localStorage.setItem("order-calc-pin", d.btnLock.hash); }); /* 버튼 비밀번호를 이미 넣은 폰 */ kvSet((d) => { d.btnLock = d.btnLock || { salt: "t", hash: "t" }; });
+  ok(!(await p.$("#invCopy")) && /실사재고 · \d+품목 저장/.test(await p.textContent("#invSend")), "합계: [MIS 전송] 하나 " + (await p.textContent("#invSend")));
+  p.once("dialog", (d) => { asked = d.message(); d.dismiss(); }); await p.click("#invSend"); await p.waitForTimeout(300);
+  ok(/실사재고에 \d+품목을 넣고 저장할까요/.test(asked) && /MIS를 그대로 둬요/.test(asked) && !sent("invPush").length && !sent("salesPush").length, "먼저 물어보고, 취소하면 안 보냄: " + asked.replace(/\n+/g, " / ").slice(0, 200));
+  p.once("dialog", (d) => d.accept()); await p.click("#invSend"); await p.waitForTimeout(700); ok(!sent("salesPush").length, "매장 PC가 꺼져 있으면 안 보냄(나중에 몰래 들어가지 않게)");
+  kvSet((d) => { d.misAgent = { at: Date.now(), mode: "ondemand" }; }); p.once("dialog", (d) => d.accept()); await p.click("#invSend"); await p.waitForTimeout(900);
+  const V = sent("invPush")[0], J = sent("salesPush")[0]; ok(V && J && V.id === J.id && J.kind === "stockreg" && V.ym === day.slice(0, 7) && V.rows.some((r) => /계란/.test(r[3]) && r[1] === 3 && r[2] === "판") && V.rows.every((r) => /^\d+$/.test(r[0]) && r[1] >= 0), `값(${V && V.rows.length}품목)과 요청을 같은 번호로 보냄 · ${V && V.ym}`);
+  ok(await p.evaluate(() => document.querySelector("#invSend").disabled), "보내는 동안 단추 잠김");
+  await p.evaluate(([v, j]) => { const d = window.__orderCalc.db(); d.salesPush = { ...j, status: "error", doneAt: Date.now(), parts: { stockreg: { status: "error", doneAt: Date.now(), text: "x" } } }; d.invPushRes = { id: v.id, ym: v.ym, at: Date.now(), n: 5, saved: 3, bad: [["1", "가짜감자", 3, 5]], skip: [["2", "가짜쌀", "단위가 다름"]], over: [], zero: [["3", "가짜밀가루", 0, "공산"], ["4", "가짜와인", "", "주류"]], msgs: [] }; document.querySelector("#invSeg [data-iv=raw]").click(); document.querySelector("#invSeg [data-iv=sum]").click(); }, [V, J]);
+  const res = await p.textContent(".reg-res"); ok(/3\/5품목 저장 확인/.test(res) && /가짜감자 3 \(MIS 5\)/.test(res) && /0이거나 입력 없는 품목 1 가짜밀가루\(0\)/.test(res) && /주류·음료 1/.test(res) && !(await p.evaluate(() => document.querySelector("#invSend").disabled)), "결과: 안 들어간 품목 · 0이거나 빈 품목 · 주류는 따로");
+  ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, "결과 카드 옆으로 안 넘침"); await p.screenshot({ path: process.env.SHOT || "/dev/null", type: "png" }).catch(() => {});
+}
 // 엔터 = 저장하고 다음 품목 셈 칸으로 (11/26 KM)
 await p.click("#invSeg [data-iv=raw]"); await p.waitForTimeout(200);
 const ids0 = await p.$$eval("#invBody input[data-part=raw]", (a) => { const k = a.findIndex((x, i) => i >= 5 && !x.value && a[i + 1] && !a[i + 1].value); return a.slice(k, k + 2).map((x) => x.dataset.id); }); // 앞 시험이 채운 칸은 피함(품목이 늘면 자리가 밀림)

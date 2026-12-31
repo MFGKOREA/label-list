@@ -71,7 +71,7 @@ await p.fill("#locQ", "샐러드믹스"); await p.waitForTimeout(400);
 ok((await p.locator("#locList .lrow [data-item]").count()) >= 1, "발주 품목 설정 목록에 [설정] 단추");
 await p.click("#locList .lrow [data-item]"); await p.waitForTimeout(400);
 ok(!(await p.$eval("#v-item", (v) => v.hidden)) && (await p.textContent("#itemTitle")) === NAME, "[설정] → 품목 설정 화면: " + (await p.textContent("#itemTitle")));
-ok((await p.locator("#itemBody .sw").count()) === 3 && (await p.locator("#ssRange").count()) === 1 && (await p.locator("#itemLoc").count()) === 1 && (await p.locator("#itemBody details.adv").count()) === 1, "스위치 3 · 여유분 슬라이더 · 보관 위치 · 고급 설정");
+ok((await p.locator("#itemBody .sw").count()) === 2 && (await p.locator("#ssRange").count()) === 1 && (await p.locator("#itemLoc").count()) === 1 && (await p.locator("#itemBody details.adv").count()) === 1, "스위치 2 · 여유분 슬라이더 · 보관 위치 · 고급 설정");
 
 // 2) 여유분 슬라이더: 없음(ssCap 0) → 보통 → 넉넉히(1.5배) → 조금(절반)
 const s0 = await ssOf();
@@ -163,9 +163,6 @@ ok(/시험 알림을 보낼까요/.test(asked) && tp.store === "suwon" && /^라�
 p.once("dialog", (d) => d.dismiss()); posts.length = 0;
 await p.click(A + ' [data-act="lcTest"]'); await p.waitForTimeout(600);
 ok(!posts.some((x) => x.action === "push_notice"), "[시험 알림]에서 취소하면 안 보냄");
-await p.check('input[name="misMode"][value="fill"]'); await p.waitForTimeout(300);
-ok(JSON.stringify(postOf("invCfg") || {}).includes('"misMode":"fill"') && /아직 만들지 않았어요/.test(await p.textContent(A)), "MIS 방식 고름 → 적어 두고 '준비 중' 안내");
-await p.check('input[name="misMode"][value="copy"]'); await p.waitForTimeout(300);
 ok(/매장 PC 자동 수집/.test(await p.textContent(A)) && (await p.locator(A + " .set-state").count()) === 1, "매장 PC 자동 수집 상태 표시: " + (await p.textContent(A + " .set-state")));
 ok(!errs.length, "화면 오류 없음 " + errs.join(" / "));
 console.log(`설정 화면 시험 통과 ${pass} · 실패 ${fail}`);

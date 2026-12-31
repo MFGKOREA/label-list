@@ -369,6 +369,8 @@ KM에게 먼저 묻는다:
   원자재 소분: 줄마다 [소분] → 포션 수 × 1포션 g(itemCfg.subG, 없으면 라인 레시피에서 가장 많이 쓰는 g, 자기 자신이 원재료인 포션 프랩) ÷ 1재고단위 g. 감자튀김·고르곤졸라·마늘쫑은 처음부터 펼침(itemCfg.sub 0이면 닫음).
 - MIS 재고마감 화면(11/26 gwScout): 경영정보 › 재고마감관리 › 1.실사재고등록 · 2.재고마감 · 8.실사재고조회. GW Agent kind "stockscout"(mis-sales.js runStockScout)가 1·8만 열어 [조회]만 하고
   조회 조건·버튼·표 열([입력:…] 표시)·단위 값·품목 코드/이름/규격/단위를 시트 stockProbe에 남김. 2.재고마감은 안 엶. 수량·금액·등록자 칸은 저장 안 함. (어사이드 크레딧 소진으로 대신)
+- 12/31 KM 재고표 사진(프랩 탭 [재고표 사진 넣기]): 서버 `invphoto`는 글자 읽기와 품목 번호만(쿠리 질문 수와 따로 하루 INV_PHOTO_MAX 30장), 팬 무게·레시피 환산·합계는 앱 `phConv`. 저장 `invPh.<날짜>`(사진은 저장 안 함), 고친 이름은 `invNames`. 소분 칸은 없앰(KM). 팬 무게는 `PH_PANS`·`PAN_TARE`(12/31 KM 표).
+- 12/31 KM [MIS 전송](합계 탭): `invPush`(값) + `salesPush` kind "stockreg" → mis-sales.js `runStockReg`가 1.실사재고등록에 넣고 저장. 한 품목 먼저 저장·확인한 뒤 나머지, 다시 조회해 대조, 결과 `invPushRes`(넣기 전 값 prev 포함). 시험 `order-src/test/gw/stockreg.mjs`. 시험에서 가로채기 주소는 `"**/*"`로(`"https://**"`는 안 잡혀 실제 서버로 나감).
 - 11/26 KM "인벤토리 최첨단으로": 목록 = MIS 실사재고등록 품목(stockProbe, BOH 165) ∪ 앱 BOH 식자재. 주류·음료(MIS 중분류)·FOH·소모품·세제·영문 이름 와인은 뺌.
   MIS에만 있는 품목(23)은 MIS 단위로 셈, MIS 목록에 없는 앱 품목(깻잎·바질 등)은 "MIS 목록에 없음" 표시.
   MIS 단위 환산 misFactor: 단위 이름 같으면 1, 다르면 MIS 규격 글자(specContent: "30ea/판" "1kg/ea" "1kg*10ea/box")와 앱 1단위 g로(계란 EA→판 1/30, 루토사 PK→EA 1). 모르면 합계 표에 "앱 1 = MIS ?" 칸(itemCfg.misF).

@@ -229,7 +229,7 @@
     if (/^soldout\./.test(key)) return; // 품절 기록(11/15)은 계산에 안 씀
     if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm|boardMemo|boardChat|orderKBInfo)$/.test(key)) { if (/^board/.test(key)) setTimeout(renderMemo, 0); if (key === "boardChat") setTimeout(renderChat, 0); /* 12/13 클로드 답이 동기화로 와도 채팅창을 다시 그림(메모 고치는 중에도) */ return; } /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
     if (/^(prepOnhand\.|prepLog$)/.test(key)) { if (cache) cache.plan = null; return; }
-    if (/^(inv\.|lineCheckCfg$|invCfg$|misKnown$)/.test(key)) return; // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
+    if (/^(inv\.|lineCheckCfg$|invCfg$|invPush(Res)?$|invPh\.|misKnown$)/.test(key)) return; // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
     if (/^(input\.|onhand$)/.test(key) && cache) { if (!cache.scoresStale) { cache.scoresStale = true; queueMicrotask(() => model()); } return; } /* 12/3 렉: 재고 한 칸 저장에 input·onhand 두 번 채점하던 것을 한 번으로 (다음 model() 때, 늦어도 이 일이 끝난 바로 뒤) */
     invalidate();
   }
@@ -252,7 +252,7 @@
     if (key !== "learnlog" && key !== "learnsnap" && key !== "misWarm" && !/^soldout\./.test(key)) { clearTimeout(trackT); trackT = setTimeout(() => learnTrack(), 1500); }
     if (API) { if (!(key in pend.base) && isObj(syncBase[key])) pend.base[key] = clone(syncBase[key]); pend.set[key] = 1; (pend.at = pend.at || {})[key] = Date.now(); savePend(); send(key); }
     if (key === "input." + TODAY || key === "misPush") setTimeout(renderMis, 0);
-    if (key === "salesPush") setTimeout(renderSales, 0);
+    if (key === "salesPush") setTimeout(renderSales, 0); if (key === "salesPush" || key === "invPushRes") setTimeout(() => { if (!$("v-inv").hidden && invTab === "sum") renderInv(); }, 0);
   }
   // 같은 키는 한 번에 하나씩 보냄 (먼저 보낸 옛 값이 늦게 도착해 새 값을 덮는 일 방지)
   const inflight = {};
@@ -2890,11 +2890,11 @@
   // 12/12 KM 화면(사진 보내고 이어 물으니 "사진은 제 쪽에 오지 않았어요"): 사진은 서버에 안 남겨서 다음 질문엔 안 붙었음 → 이 폰이 방금 보낸 사진을 20분 · 뒤 질문 6번까지 다시 붙여 보냄(reimg, 대화 기록에는 처음 한 번만 '사진 N장')
   let chatKeep = null;
   const chatThumbs = new Map();
-  async function chatShrink(file) {
+  async function chatShrink(file, max = 1568) {
     let src;
     try { src = await createImageBitmap(file, { imageOrientation: "from-image" }); }
     catch (e) { src = await new Promise((ok, no) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); no(new Error("decode")); }; im.src = u; }); }
-    const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight, k = Math.min(1, 1568 / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+    const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight, k = Math.min(1, max / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
     const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(src, 0, 0, w, h);
     try { src.close && src.close(); } catch (e) { /* */ }
     const url = cv.toDataURL("image/jpeg", 0.85), tk = Math.min(1, 160 / Math.max(w, h)), tc = document.createElement("canvas"); tc.width = Math.round(w * tk); tc.height = Math.round(h * tk); tc.getContext("2d").drawImage(cv, 0, 0, tc.width, tc.height);
@@ -3215,12 +3215,12 @@
 
     // ⑩ 알림 · 자동 실행
     sec("알림 · 자동 실행", () => {
-      const c = lcCfg(), run = lcRunAt(c.time), days = lcDays(), last = days[0], lc = last ? db[last] : null, ag = db.misAgent || {}, mode = ((db.invCfg || {}).misMode) || "copy";
+      const c = lcCfg(), run = lcRunAt(c.time), days = lcDays(), last = days[0], lc = last ? db[last] : null, ag = db.misAgent || {};
       const a = [`[알림 · 자동 실행 화면(설정 › 매장 PC · 알림 › 라인체크 알림)]`,
         `라인체크 알림 ${c.on ? "켬" : "끔"} · 마지막 확인 시각 ${c.time}${run == null ? "(20시 뒤라 매장 PC가 확인 못 함)" : `(매장 PC가 도는 12·16·20시 중 ${run}:00에 확인)`} · 런치 먼저 확인 ${c.lunch || "안 함"} · 볼 구역 ${Object.keys(c.secs).filter((k) => c.secs[k]).join("·") || "없음"} · 알릴 것 ${[c.x ? "X" : "", c.kinds.chk ? "체크 빠짐" : "", c.kinds.inp ? "온도·입력 빠짐" : "", c.kinds.pic ? "사진 빠짐" : ""].filter(Boolean).join("·")} · 빠짐 ${c.min}개부터 알림 · 제외 낱말 ${c.skip || "없음"} · 일요일 쉬기 ${c.skipSun ? "켬" : "끔"}`];
       if (lc) a.push(`마지막 확인 ${last.slice(15).replace("-", "/")} ${lc.at ? hm(lc.at) : ""}${lc.phase === "lunch" ? "(런치만)" : ""} · ${lcMarks(lc.status) || "표시 없음"}${(lc.x || []).length ? ` · X ${lc.x.length}` : ""}${Object.keys(lc.why || {}).map((k) => ` · ${k} 빠짐 ${lc.why[k].items != null ? lc.why[k].items : lcUniq(lc.why[k].miss).length}(${lcUniq(lc.why[k].miss).slice(0, 4).join(", ")})`).join("")}${lc.sent ? ` · 보낸 알림: ${String(lc.sent).slice(0, 80)}` : lc.say ? ` · 알림 안 보냄: ${String(lc.say).slice(0, 60)}` : ""}`);
       else a.push("라인체크를 확인한 기록이 아직 없음");
-      a.push(`인벤토리 → MIS 실사재고: ${{ copy: "복사해서 직접 입력(지금 방식)", fill: "PC가 채워만 두기(준비 중)", save: "PC가 저장까지(준비 중)" }[mode] || mode} · 매장 PC 자동 수집 ${ag.auto === 0 ? "꺼짐" : ag.auto == null ? "모름" : "켜짐"}(매장 PC 크롬의 GW Agent 확장에서 켜고 끔)`);
+      a.push(`매장 PC 자동 수집 ${ag.auto === 0 ? "꺼짐" : ag.auto == null ? "모름" : "켜짐"}(매장 PC 크롬의 GW Agent 확장에서 켜고 끔)`);
       return a;
     });
 
@@ -4920,7 +4920,7 @@
     return out;
   }
   // 11/29 KM "인벤토리 프랩 탭은 프랩 레시피 품목으로 · 원자재 포션류 프랩은 제외하고 진짜 프랩류들"
-  //  진짜 프랩 = 지금 파는 메뉴가 쓰는 프랩 레시피 중 재료가 2가지 이상(물 포함)이고 이름이 Portion·Thawing이 아닌 것. 원자재 하나를 썰거나 나눠 담거나 녹인 것(포션·슬라이스·찹·또잉)은 원자재 탭의 [소분]으로 셈
+  //  진짜 프랩 = 지금 파는 메뉴가 쓰는 프랩 레시피 중 재료가 2가지 이상(물 포함)이고 이름이 Portion·Thawing이 아닌 것. 원자재 하나를 썰거나 나눠 담거나 녹인 것(포션·슬라이스·찹·또잉)은 원자재로 셈
   //  매장이 따로 정하면 그대로: prepCfg[레시피 이름].inv = true(넣기) / false(빼기)
   function invPrepReal(p) { const c = ((db.prepCfg || {})[p.name] || {}).inv; return c === true || c === false ? c : p.ing.length >= 2 && !/portion|thawing/i.test(p.name); }
   function invPreps(M) {
@@ -4953,7 +4953,7 @@
   //  팬을 고르면 그 줄 칸 하나에 팬째 저울 무게(g)를 넣음 → 팬 무게를 빼고 프랩 g → 레시피 일드로 원재료. 같은 팬 여러 개면 "1250+980"(개수만큼 뺌).
   //  고른 팬은 그 프랩에 기억(prepCfg[레시피].pan) → 다음 인벤토리에도 그대로. 그날 기록은 inv.<날짜>.panSel = { 프랩id: 카드 }
   //  11/30 KM "BMP 작은 거 370g · BMP 큰 거 590g · 매드오일 매드스탁 갈릭브이용 해당" → 이 셋은 BMP 두 가지만, 나머지 프랩은 호텔팬 6가지
-  const PAN_TARE = { t: 388, s: 213, n: 96, td: 473, sd: 245, nd: 117, bs: 370, bl: 590 }; // g, KM이 11/30 매장 팬을 직접 잼 (환산 시트 표의 6인치 값과 조금 다름: 서드 396·식스 246·나인 110)
+  const PAN_TARE = { t: 396, s: 246, n: 110, td: 472, sd: 280, nd: 132, bs: 370, bl: 590 }; // g, 12/31 KM이 준 팬 무게표(1/3·1/6 = 6인치, 1/9 = 4인치). 그 전엔 11/30에 잰 값 388·213·96·473·245·117
   const PAN_CARDS = [["t", "서드팬"], ["s", "식스팬"], ["n", "나인팬"], ["td", "서드 + 드레인"], ["sd", "식스 + 드레인"], ["nd", "나인 + 드레인"]], BMP_CARDS = [["bs", "BMP 작은 것"], ["bl", "BMP 큰 것"]];
   const BMP_PREPS = new Set(["Mad Oil", "Mad Stock", "Garlic Bouillon"]);
   const panCardsOf = (x) => (x.pdf && BMP_PREPS.has(x.pdf.name) ? BMP_CARDS : PAN_CARDS);
@@ -5003,13 +5003,7 @@
     if ((!top || (topEa && topEa[1] > top[1])) && it.pk.ea > 1) return { ea: 1, src: "낱개" };
     return top ? { g: top[0], src: "레시피" } : null;
   }
-  // 처음부터 소분 칸을 펼치는 품목 (11/26 KM이 짚은 감자튀김·고르곤졸라·마늘쫑 + 레시피에서 찾은 "원자재를 포션·낱개로 나눠 쓰는" 품목). 매장이 닫으면 itemCfg.sub = 0
-  //  무게 포션: 감자튀김 200g · 고르곤졸라 45/23g · 마늘쫑 40g · 핑거립 200g · 모짜렐라 슈레드 100g · 그릴마크 옥수수 30/60g · 숙성체다 60g · 리코타 50g · 냉동 블루베리 40g
-  //  낱개: 판도우 · 홀새우 20미 · 베이크드 통감자 · 스마일감자 · 미니잠봉 · 하몽 · 감말랭이 · 미니부라타 · 유린기 · 떡갈비 · 구운 통마늘 · 수란 · 자숙홍합
-  const INV_SUB = /감자튀김|고르곤졸라|마늘쫑|핑거립|모짜렐라슈레드|그릴마크절단옥수수|숙성체다|리코타치즈|냉동블루베리|판도우|홀새우|베이크드통감자|스마일감자|미니잠봉|하몽|감말랭이|미니부라타|유린기|떡갈비|구운통마늘|수란|자숙홍합/;
-  const invSubOn = (it) => { const c = (db.itemCfg || {})[it.key] || {}; return c.sub === 1 || (c.sub !== 0 && (num(c.subG) > 0 || INV_SUB.test(it.name))); };
   const invPer = (it) => it.pk.g || it.pk.ml || num(((db.itemCfg || {})[it.key] || {}).unitG) || null; // 재고단위 1개 g (앱에 없으면 매장이 넣은 itemCfg.unitG)
-  const invSubQty = (M, it, n) => { const s = invSubG(M, it); if (!s || !(n > 0)) return null; if (s.ea) return it.pk.ea > 1 ? n / it.pk.ea : null; const per = invPer(it); return per ? (n * s.g) / per : null; };
   // 앱 예상 재고(발주 계산과 같은 estStock): 센 값이 예상과 크게 다르면 "확인"(44↔4 같은 오타·단위 착오 잡기). 오늘 세는 것만
   const invExpMemo = new WeakMap();
   function invExpected(M) {
@@ -5028,7 +5022,158 @@
   const invParts = (key) => { const o = invRec().raw || {}, v = String(o[key] ?? o[invAlias.get(key)] ?? ""), d = invDraft.get(invDay() + "|" + key); return d && invJoin(d) === v ? d.slice() : v.split(" + "); };
   const invPartsSave = (key, a) => { invDraft.set(invDay() + "|" + key, a); const v = invJoin(a), o = invRec().raw || {}; if (String(o[key] ?? o[invAlias.get(key)] ?? "") !== v) invSave("raw", key, v); };
   const invRawOf = (rec, r) => { const o = rec.raw || {}; return o[r.key] ?? (r.it && r.code ? o["mis:" + r.code] : undefined); };
-  // 합계: 행마다 셈(통) + 소분 + 프랩 환산 (앱 단위) → MIS 단위
+  // ---- 12/31 KM "프랩탭 누르면 사진 전송 - 인식 - 환산 - 아래 환산량 나오고 합계로 계산 · 인식이나 확인 필요한 건 아래 카드에 수기 입력" ----
+  //  사진(손으로 적은 재고표) → 서버 invphoto: 클로드는 글자를 읽고 품목 번호만 고름. 팬 무게 빼기 · 레시피 환산 · 합계는 아래 코드.
+  //  저장: 시트 invPh.<날짜> = { 줄id: { n: 적힌 이름, to: 대상, q: [{ c: 그릇, v: 수, u: 단위 }], ok: 1(합계에 넣음), why: AI가 못 정한 까닭 } }. 사진은 저장 안 함
+  //  대상: "p:프랩id" · "x:레시피 이름"(인벤토리 목록 밖 프랩) · "r:원자재 키". KM이 카드에서 고친 이름은 invNames 에 기억 → 다음 사진부터 그대로
+  //  그릇 무게: 12/31 KM이 준 팬 무게표 그대로(BMP만 11/30 KM 값). 표에 없는 것(1/9 2인치 등)이나 깊이를 안 적은 것은 카드로 묻는다
+  const PH_PANS = [["", "그릇 없음", 0], ["94", "1/9 4인치", 110], ["94d", "1/9 4인치 드레인", 132], ["9m", "1/9 메탈", 168], ["66", "1/6 6인치", 246], ["66d", "1/6 6인치 드레인", 280], ["64", "1/6 4인치", 152], ["64d", "1/6 4인치 드레인", 184], ["6m", "1/6 메탈", 308], ["36", "1/3 6인치", 396], ["36d", "1/3 6인치 드레인", 472], ["34", "1/3 4인치", 300], ["34d", "1/3 4인치 드레인", 378], ["3m", "1/3 메탈", 478], ["26", "1/2 6인치", 568], ["26d", "1/2 6인치 드레인", 724], ["24", "1/2 4인치", 476], ["24d", "1/2 4인치 드레인", 630], ["2m", "1/2 메탈", 670], ["F6", "Full 6인치", 1192], ["F6d", "Full 6인치 드레인", 1566], ["F4", "Full 4인치", 916], ["F4d", "Full 4인치 드레인", 1288], ["bs", "BMP 작은 것", 370], ["bl", "BMP 큰 것", 590], ["?", "모르는 그릇", 0]];
+  const PH_UNITS = [["g", "g"], ["kg", "kg"], ["PK", "PK·통"], ["EA", "낱개"], ["X", "X"], ["포션", "포션"], ["팬", "팬(개)"]];
+  const phKey = () => "invPh." + invDay(), phRows = () => Object.entries(db[phKey()] || {}).filter(([k, r]) => k !== "_at" && r && Array.isArray(r.q)).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const phDraft = new Map(); /* 고치는 중인 줄: id → { to, q } (이 폰에서만) */
+  let phBusy = false, phErr = "", phMan = false;
+  const phNorm = (t) => String(t || "").replace(/[^가-힣a-z0-9]/gi, "").toLowerCase();
+  const phTMemo = new WeakMap();
+  function phTargets(M) {
+    if (phTMemo.has(M)) return phTMemo.get(M);
+    const T = new Map(), inv = invPreps(M), seen = new Set(inv.map((x) => x.pdf && x.pdf.name));
+    inv.forEach((x) => { if (x.pdf) T.set("p:" + x.id, { t: x.name, x, g: "프랩" }); });
+    M.livePrep.forEach((p) => { if (seen.has(p.name)) return; const o = invRecipeUnits(M, p); if (o.length) T.set("x:" + p.name, { t: PREP_KO[p.name.toLowerCase()] || p.short || p.name, x: { pdf: p, opts: o }, g: "프랩" }); });
+    invRows(M).forEach((r) => T.set("r:" + r.key, { t: r.name, r, g: "원자재" }));
+    phTMemo.set(M, T); return T;
+  }
+  // 줄 → 원자재 양: { m: Map(원자재 키 → 재고단위), g: 순 무게 합, bad: 못 바꾼 까닭, miss: 빠진 재료 }
+  function phConv(M, row) {
+    const tg = phTargets(M).get(row.to), m = new Map(), miss = new Set(); let g = 0, bad = "";
+    if (!tg) return { m, g, bad: "어느 품목인지 골라 주세요", miss: [] };
+    const no = (t) => { bad = bad || t; }, add = (q) => { if (!q) return no("레시피로 바꾸지 못해요 · 원자재를 골라 주세요"); q.forEach((v, k) => m.set(k, (m.get(k) || 0) + v)); (q.miss || []).forEach((x) => miss.add(x)); if (!q.size) no("레시피로 바꾸지 못해요 · 원자재를 골라 주세요"); };
+    if (!row.q.length) no("양을 적어 주세요");
+    row.q.forEach((a) => {
+      const v = Number(a.v), u = a.u, pan = PH_PANS.find((x) => x[0] === (a.c || ""));
+      if (String(a.v ?? "").trim() === "" || !isFinite(v) || v < 0) return no("양을 적어 주세요");
+      if (u === "g" || u === "kg") {
+        if (a.c === "?" || !pan) return no("그릇 무게를 몰라요 · 그릇을 고르거나 그릇 뺀 g으로");
+        const w = u === "kg" ? v * 1000 : v; if (pan[0] && w <= pan[2]) return no(`빈 그릇(${pan[2]}g)보다 가벼워요`);
+        const n = w - pan[2]; g += n;
+        if (tg.x) return add(invPrepRaw(M, tg.x, n, "g"));
+        const per = tg.r.it ? invPer(tg.r.it) : 0; if (!per) return no(`1${tg.r.unit || "개"} 무게를 몰라요 · PK나 낱개로`);
+        return m.set(tg.r.key, (m.get(tg.r.key) || 0) + n / per);
+      }
+      if (tg.x) {
+        if (u === "X") return add(invPrepRaw(M, tg.x, v, "X"));
+        if (u === "포션" || u === "EA") return tg.x.opts.some((o) => o.u === "포션") ? add(invPrepRaw(M, tg.x, v, "포션")) : no("1포션 g을 몰라요 · g이나 X로");
+        if (u === "팬") { const k = /([\d.]+)\s*X\s*=\s*1\/([369])\s*팬\s*(?:([\d.]+)\s*개|(절반))/.exec(((db.prepCfg || {})[tg.x.pdf.name] || {}).memo || ""), want = k && k[2]; if (!k || (a.c || "")[0] !== want) return no("팬 하나에 몇 g인지 몰라요 · 무게나 X로"); return add(invPrepRaw(M, tg.x, (v * Number(k[1])) / (k[4] ? 0.5 : Number(k[3])), "X")); }
+        return no("프랩은 g · X · 포션으로");
+      }
+      const U = String(tg.r.unit || "").toUpperCase(), ea = tg.r.it ? num(tg.r.it.pk.ea) : 0, put = (n) => m.set(tg.r.key, (m.get(tg.r.key) || 0) + n);
+      if (u === "PK") return /^(PK|EA|CAN|BTL|단)$/.test(U) ? put(v) : no(`${tg.r.unit || "이 단위"}로 세는 품목 · g이나 낱개로`);
+      if (u === "EA") return ea > 1 ? put(v / ea) : /^(EA|CAN|BTL)$/.test(U) ? put(v) : no("한 팩에 몇 개인지 몰라요 · PK나 g으로");
+      if (u === "포션") { const s = tg.r.it && invSubG(M, tg.r.it), per = tg.r.it && invPer(tg.r.it); return s && s.g && per ? put((v * s.g) / per) : no("1포션 g을 몰라요 · g으로"); }
+      no("원자재는 g · PK · 낱개로");
+    });
+    return { m, g, bad, miss: [...miss] };
+  }
+  const phIn = (M, r) => { const c = phConv(M, r); return r.ok && !c.bad ? c : null; };
+  // 서버가 준 글(줄마다 "적힌 글<탭>번호<탭>양<탭>확실|까닭") → 줄
+  function phParse(text, keys) {
+    return String(text || "").split("\n").map((l) => l.split("\t").map((x) => x.trim())).filter((a) => a.length >= 3 && a[0]).map(([n, no, amt, sure]) => {
+      let bad = "";
+      const q = String(amt).split(/\s\+\s/).map((t) => {
+        const k = /^(?:(1\/[2369]|Full|BMP작은것|BMP큰것|기타)(?:\s+(\d+)인치)?(\s+드레인)?(\s+메탈)?\s+)?([\d.,]+)\s*(g|kg|ml|l|pk|ea|x|포션|팬)$/i.exec(t.trim());
+        if (!k || !isFinite(Number(k[5].replace(/,/g, "")))) { bad = "양을 또렷이 못 읽었어요"; return { c: "", v: "", u: "g" }; }
+        const f = k[1] && /^(1\/|full)/i.test(k[1]) ? k[1].replace("1/", "").replace(/full/i, "F") : "", dep = k[4] ? "m" : (k[2] || (f === "9" ? "4" : "")) + (k[3] ? "d" : "");
+        let c = !k[1] ? "" : f ? f + dep : k[1] === "BMP작은것" ? "bs" : k[1] === "BMP큰것" ? "bl" : "?";
+        if (f && !PH_PANS.some((x) => x[0] === c)) { /* 표에 없는 깊이 · 깊이를 안 적음. 팬 개수(팬 단위)는 무게를 안 빼니 깊이가 없어도 됨 */
+          if (/^팬$/.test(k[6])) c = f + "6"; else { bad = bad || (k[2] ? `${k[1]} ${k[2]}인치 팬 무게를 몰라요 · 그릇을 고르거나 그릇 뺀 g으로` : "팬 깊이(4 · 6인치)를 골라 주세요"); c = "?"; }
+        }
+        const u = { ml: "g", l: "kg", pk: "PK", ea: "EA", x: "X" }[k[6].toLowerCase()] || k[6].toLowerCase();
+        return { c, v: k[5].replace(/,/g, ""), u };
+      });
+      const known = (db.invNames || {})[phNorm(n)], to = (known && known.to) || keys[Number(no) - 1] || "", why = bad || (known || sure === "확실" ? "" : String(sure || "").slice(0, 60) || "이름을 확인해 주세요");
+      return { n: n.slice(0, 40), to, q, why };
+    });
+  }
+  async function phSend(files) {
+    const fs = [...(files || [])].filter((f) => /^image\//.test(f.type) || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name || "")); if (!fs.length || phBusy) return;
+    const key = phKey(), M = model(), T = phTargets(M), keys = [...T.keys()]; phBusy = true; phErr = ""; renderInv();
+    try {
+      if (fs.length > 3) throw new Error("사진은 한 번에 3장까지예요");
+      const pics = []; for (const f of fs) { try { pics.push(await chatShrink(f, 2400)); } catch (e) { throw new Error("이 사진은 열 수 없어요 · 화면 캡처로 보내 주세요"); } }
+      const list = keys.map((k) => { const t = T.get(k); return (t.x ? "프랩 " : "원자재 ") + t.t; });
+      for (let i = 0; i < pics.length; i++) { // 한 장씩(답이 길어 끊기지 않게). 앞 장은 바로 저장
+        const d = await apiCall({ action: "invphoto", imgs: [{ t: pics[i].t, d: pics[i].d }], list }), rows = phParse(d.text, keys);
+        if (!rows.length) { phErr = `${fs.length > 1 ? i + 1 + "번째 " : ""}사진에서 재고 줄을 못 찾았어요 · 밝은 곳에서 다시 찍어 주세요`; continue; }
+        if (d.cut) phErr = "줄이 많아 끝까지 못 읽었어요 · 나눠 찍어 주세요";
+        const cur = { ...(db[key] || {}) }, sig = (r) => r.to + JSON.stringify(r.q), old = new Set(Object.values(cur).filter((r) => r && r.q).map(sig)), id = Date.now().toString(36);
+        rows.forEach((r, j) => { const dup = r.to && old.has(sig(r)), c = phConv(M, r), tg = T.get(r.to); if (dup) r.why = "똑같은 줄이 이미 있어요 · 다른 것이면 넣기"; else if (!r.why && tg && tg.r && tg.r.it && num(tg.r.it.pk.ea) > 1 && /^EA$/i.test(tg.r.unit || "") && r.q.some((a) => a.u === "EA")) r.why = "통 수인지 낱개인지 골라 주세요"; cur[`${id}-${String(j).padStart(3, "0")}`] = { ...r, ...(r.why || c.bad ? {} : { ok: 1 }) }; });
+        setKey(key, cur);
+      }
+    } catch (e) { phErr = String((e && e.message) || "사진을 보내지 못했어요 · 다시 눌러 주세요"); }
+    phBusy = false; if (!$("v-inv").hidden && invTab === "prep") renderInv();
+  }
+  function phOptions(M) { const T = phTargets(M), by = (g) => [...T].filter(([, t]) => t.g === g).sort((a, b) => a[1].t.localeCompare(b[1].t, "ko")).map(([k, t]) => `<option value="${esc(k)}">${esc(t.t)}</option>`).join(""); return `<option value="">품목 고르기</option><optgroup label="프랩">${by("프랩")}</optgroup><optgroup label="원자재">${by("원자재")}</optgroup>`; }
+  const phOutTxt = (M, m) => [...m].map(([k, v]) => { const it = M.items.find((i) => i.key === k), r = it ? null : (phTargets(M).get("r:" + k) || {}).r; return `${esc(it ? it.name : r ? r.name : k)} <b>${invF(v)}${esc(it ? invUnitName(it) : r ? r.unit : "")}</b>`; }).join(" · ");
+  const phAmtTxt = (r) => r.q.map((a) => { const p = PH_PANS.find((x) => x[0] === (a.c || "")); return `${a.c && p ? p[1] + " " : ""}${a.v}${a.u === "EA" ? "개" : a.u}`; }).join(" + ");
+  function phHtml(M) {
+    const rows = phRows(), T = phTargets(M), todo = [], done = [];
+    rows.forEach(([id, r]) => { const c = phIn(M, r); (c && !phDraft.has(id) ? done : todo).push([id, r, c]); });
+    const card = ([id, r]) => {
+      const d = phDraft.get(id) || { to: r.to, q: r.q }, c = phConv(M, d), why = phDraft.has(id) ? c.bad : r.why || c.bad;
+      const sel = (list, v) => list.map((x) => `<option value="${esc(x[0])}"${x[0] === v ? " selected" : ""}>${esc(x[1])}</option>`).join("");
+      return `<div class="ph-card" data-ph="${esc(id)}"><div class="ph-top"><b>${esc(r.n || "직접 추가")}</b><button type="button" class="inv-xdel" data-phdel aria-label="${esc(r.n)} 줄 지우기">×</button></div><p class="ph-why">${why ? esc(why) : c.m.size ? phOutTxt(M, c.m) : ""}</p>` +
+        `<select class="ph-to" data-phf="to" data-v="${esc(d.to || "")}" aria-label="품목"></select>` +
+        d.q.map((a, i) => `<div class="ph-q"><select data-phf="c" data-i="${i}" aria-label="그릇">${sel(PH_PANS, a.c || "")}</select><input type="text" inputmode="decimal" autocomplete="off" placeholder="양" data-phf="v" data-i="${i}" value="${esc(String(a.v ?? ""))}" aria-label="양"><select data-phf="u" data-i="${i}" aria-label="단위">${sel(PH_UNITS, a.u)}</select></div>`).join("") +
+        `<div class="ph-act"><button type="button" data-phmore>+ 한 줄 더</button><button type="button" class="on" data-phok>합계에 넣기</button></div></div>`;
+    };
+    const line = ([id, r, c]) => { const t = (T.get(r.to) || {}).t || ""; return `<button type="button" class="ph-row" data-phedit="${esc(id)}"><span class="ph-n">${esc(t)}<small>${esc([phNorm(t) === phNorm(r.n) ? "" : r.n, phAmtTxt(r)].filter(Boolean).join(" · "))}</small></span><span class="ph-g">${c.g ? won(Math.round(c.g)) + "g" : ""}</span><span class="ph-out">${phOutTxt(M, c.m)}${c.miss.length ? ` <b class="inv-bad">빠진 재료: ${c.miss.map(esc).join(", ")}</b>` : ""}</span></button>`; };
+    return `<label class="inv-cta ph-cta${phBusy ? " busy" : ""}">${phBusy ? "사진 읽는 중…" : "재고표 사진 넣기"}<small>${phBusy ? "앱을 켜 두세요" : "읽고 원자재로 바꿔 합계에 더해요"}</small><input type="file" id="phFile" accept="image/*" multiple${phBusy ? " disabled" : ""}></label>` +
+      (phErr ? `<p class="ph-err" role="alert">${esc(phErr)}</p>` : "") +
+      (todo.length ? `<div class="inv-h"><span>확인할 것</span><small>${todo.length}</small></div>${todo.map(card).join("")}` : "") +
+      (done.length ? `<div class="inv-h"><span>환산한 것</span><small>${done.length}</small></div>${done.map(line).join("")}` : "") +
+      `<div class="ph-foot"><button type="button" class="inv-xadd" data-phnew>+ 손으로 한 줄 추가</button><button type="button" class="ph-man" data-phman aria-expanded="${phMan}">프랩 목록에 직접 적기 ${phMan ? "닫기" : "열기"}</button></div>`;
+  }
+  function phWire(M) { const o = phOptions(M); $("invBody").querySelectorAll(".ph-to").forEach((s) => { s.innerHTML = o; s.value = s.dataset.v; if (s.selectedIndex < 0) s.value = ""; }); }
+  // 12/31 KM "MIS 입력용 복사 말고 MIS 전송하면 GW 에이전트를 통해 … 재고수량에 입력 후 저장 / 0이거나 입력 없는 품목 체크"
+  //  값은 시트 invPush, 요청은 salesPush kind "stockreg"(mis-sales.js runStockReg). 결과는 invPushRes. 안 센 품목은 MIS에 손대지 않음
+  let regBusy = false, regSoon = 0;
+  const regYm = () => invDay().slice(0, 7);
+  function regHtml(n) {
+    const s = salesState("stockreg"), P = db.invPush || {}, R = db.invPushRes, m = +regYm().slice(5), mine = P.ym === regYm(), run = regBusy || (mine && /run|wait/.test(s.st));
+    clearTimeout(regSoon); if (run) regSoon = setTimeout(() => { const a = document.activeElement; if (!$("v-inv").hidden && invTab === "sum" && !document.hidden && !(a && a.matches && a.matches("[data-fx]"))) renderInv(); }, 5000);
+    const p = db.salesPush || {}, text = s.st === "wait" ? s.text : (p.cur || p.kind) === "stockreg" && p.status === "running" ? p.prog || "MIS에 넣는 중" : "매장 PC로 보냄 · MIS 여는 중";
+    let h = `<button type="button" class="inv-cta" id="invSend"${run ? " disabled" : ""}>${run ? "MIS에 보내는 중…" : "MIS 전송"} <small>${run ? esc(text) : `${m}월 실사재고 · ${n}품목 저장`}</small></button>`;
+    if (run || !mine) return h;
+    if (s.st === "bad" && (!R || String(R.id) !== String(P.id))) h += `<p class="ph-err" role="alert">${esc(s.text || "못 보냈어요")}</p>`;
+    if (!R || R.ym !== regYm()) return h;
+    const li = (t, a) => (a && a.length ? `<li><b>${t} ${a.length}</b> ${a.map(esc).join(" · ")}</li>` : ""), foh = (z) => MIS_FOH.test(z[3] || ""), z = R.zero || [], t = new Date(R.at), nm = (x) => x[1] + (x[2] === "" ? "(빈칸)" : "(0)");
+    const bad = R.stop || (R.bad || []).length || (R.skip || []).length || !R.zero;
+    h += `<div class="reg-res${bad ? " bad" : ""}"><p><b>${R.saved}/${R.n}품목 저장 확인</b><small>${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</small></p><ul>` +
+      (R.stop ? `<li>${esc(R.stop)}${(R.msgs || [])[0] ? ` — MIS 안내: ${esc(R.msgs[0])}` : ""}</li>` : "") + (R.zero ? "" : "<li>저장 뒤 다시 조회가 안 됐어요 · MIS에서 확인해 주세요</li>") +
+      li("안 들어간 품목", (R.bad || []).map((x) => `${x[1]} ${x[2]} (MIS ${x[3] == null ? "빈칸" : x[3]})`)) + li("못 넣은 품목", (R.skip || []).map((x) => `${x[1]}: ${x[2]}`)) + li("MIS에 있던 값을 바꾼 품목", (R.over || []).map((x) => `${x[1]} ${x[2]} → ${x[3]}`)) +
+      li("0이거나 입력 없는 품목", z.filter((x) => !foh(x)).map(nm)) + `</ul>${z.some(foh) ? `<details><summary>주류·음료 ${z.filter(foh).length}</summary><p>${z.filter(foh).map((x) => esc(nm(x))).join(" · ")}</p></details>` : ""}</div>`;
+    return h;
+  }
+  async function regSend(inMis, todo, T) {
+    if (regBusy || !API) { if (!API) toast("구글 시트에 연결돼 있지 않아요"); return; }
+    const ym = regYm(), rows = inMis.filter((r) => r.fx && r.misQ != null).map((r) => [r.code, Math.round(r.misQ * 100) / 100, r.mis.unit, r.name]), noFx = inMis.filter((r) => !r.fx), half = inMis.filter((r) => r.fx && r.a == null && !r.stop), few = (a) => a.slice(0, 8).join(", ") + (a.length > 8 ? ` 외 ${a.length - 8}` : "");
+    if (!rows.length) { toast("보낼 재고가 없어요"); return; }
+    const msg = [`${ym.slice(0, 4)}년 ${+ym.slice(5)}월 실사재고에 ${rows.length}품목을 넣고 저장할까요?`, +invDay().slice(8) <= 5 ? "지난달 마감이면 취소하고 위 날짜를 지난달 말일로 바꿔 주세요." : "",
+      half.length ? `프랩에 든 양만 있고 원자재는 안 센 ${half.length}품목: ${few(half.map((r) => r.name))}` : "",
+      todo.length ? `안 센 ${todo.length}품목은 MIS를 그대로 둬요: ${few(todo.map((r) => r.name))}` : "", noFx.length ? `단위를 몰라 못 넣는 ${noFx.length}품목: ${few(noFx.map((r) => r.name))}` : "", T.phTodo ? `사진에서 확인할 것 ${T.phTodo}개는 합계에 없어요.` : ""].filter(Boolean).join("\n\n");
+    if (!(await unlock()) || !confirm(msg)) return;
+    regBusy = true; renderInv();
+    try {
+      await pull(true).catch(() => {});
+      const p = db.salesPush; if (p && spLive(p)) { toast(p.kind === "stockreg" ? "이미 보내는 중이에요" : "매장 PC가 다른 일을 하는 중이에요 · 끝나면 다시 눌러 주세요"); return; }
+      const mp = db.misPush || {}; if (/pending|running/.test(mp.status || "") && Date.now() - (mp.at || 0) < 15 * 60e3) { toast("발주 전송 중이에요 · 끝나면 다시 눌러 주세요"); return; }
+      if (!agAlive()) { toast("매장 PC가 꺼져 있어요 · 크롬을 켜고 다시 눌러 주세요"); return; }
+      const id = Date.now(), v = { id, at: id, ym, rows };
+      try { const d = await apiCall({ action: "set", key: "invPush", value: v }); db.invPush = d.invPush || v; syncBase.invPush = clone(db.invPush); } catch (e) { toast("시트에 못 적었어요 · 다시 눌러 주세요"); return; }
+      const keep = {}; Object.keys((p || {}).parts || {}).forEach((k) => { if (k !== "stockreg" && p.parts[k] && Date.now() - p.parts[k].doneAt < 12 * 3600e3) keep[k] = p.parts[k]; });
+      if (await salesSend({ set: { id, at: id, status: "pending", kind: "stockreg", ym, to: TODAY, ...(Object.keys(keep).length ? { parts: keep } : {}) } })) { misFastUntil = Date.now() + 13 * 60e3; toast("매장 PC로 보냈어요 · 2~3분 걸려요"); }
+    } finally { regBusy = false; renderInv(); }
+  }
+  // 합계: 행마다 셈 + 프랩 환산(직접 적은 프랩 + 재고표 사진) (앱 단위) → MIS 단위. 소분 칸은 12/31 KM "소분 이런 건 제외하자"로 없앰
   function invTotals(M) {
     const rec = invRec(), rows = invRows(M), byKey = new Map(rows.map((r) => [r.key, r])), fromPrep = new Map(), bad = [], part = [];
     invPreps(M).forEach((x) => {
@@ -5038,15 +5183,16 @@
       if (m.miss && m.miss.length) part.push(`${x.name}(${m.miss.join("·")})`);
       m.forEach((q, k) => fromPrep.set(k, (fromPrep.get(k) || 0) + q));
     });
+    let phN = 0, phTodo = 0;
+    phRows().forEach(([, r]) => { const c = phIn(M, r); if (!c) { phTodo++; return; } phN++; if (c.miss.length) part.push(`${(phTargets(M).get(r.to) || {}).t}(${c.miss.join("·")})`); c.m.forEach((q, k) => fromPrep.set(k, (fromPrep.get(k) || 0) + q)); });
     const out = rows.map((r) => {
-      const a = invVal(invRawOf(rec, r)), sn = r.it && invSubOn(r.it) ? invVal((rec.sub || {})[r.key]) : null, s = r.it && sn ? invSubQty(M, r.it, sn) : null, b = fromPrep.get(r.key) || 0; // 소분 칸을 닫으면 그 값은 안 셈
-      if (sn > 0 && s == null) bad.push(`${r.name} 소분(${invSubG(M, r.it) ? `1${r.unit} 무게 모름` : "1포션 g 모름"})`);
-      const counted = a != null || sn != null || b > 0, tot = (a || 0) + (s || 0) + b, fx = r.misOnly ? { f: 1, how: "" } : misFactor(r.it, r.mis);
-      return { ...r, a, s, b, counted, tot, fx, misQ: fx ? tot * fx.f : null };
+      const a = invVal(invRawOf(rec, r)), b = fromPrep.get(r.key) || 0;
+      const counted = a != null || b > 0, tot = (a || 0) + b, fx = r.misOnly ? { f: 1, how: "" } : misFactor(r.it, r.mis);
+      return { ...r, a, b, counted, tot, fx, misQ: fx ? tot * fx.f : null };
     });
     // 프랩 환산이 목록 밖 품목(숨김·FOH 등)으로 간 것도 빠뜨리지 않음
     const extra = [...fromPrep].filter(([k]) => !byKey.has(k)).map(([k, v]) => { const it = M.items.find((i) => i.key === k); return { name: it ? it.name : k, v, unit: it ? invUnitName(it) : "" }; });
-    return { rows: out, fromPrep, bad, part, extra };
+    return { rows: out, fromPrep, bad, part, extra, phN, phTodo };
   }
   /* 인벤토리 진행(원자재·프랩 센 수 · 예상과 차이 큰 수) — 화면과 쿠리 자료가 같이 씀 */
   function invProg(M) {
@@ -5060,11 +5206,12 @@
     if (!$("invDate").value) $("invDate").value = TODAY;
     document.querySelectorAll("#invSeg [data-iv]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.iv === invTab)));
 
-    $("invSearch").hidden = invTab === "sum";
+    const shut = invTab === "sum" || (invTab === "prep" && !phMan); /* 프랩 탭은 사진이 먼저 — 목록을 펼쳤을 때만 검색·거르기 */
+    $("invSearch").hidden = shut;
     const rec = invRec(), box = $("invBody"), q = invQ.trim();
     const hit = (...t) => !q || t.some((x) => x && (String(x).replace(/\s/g, "").toLowerCase().includes(q.replace(/\s/g, "").toLowerCase()) || dice(q, x) > 0.5));
     const { T, EXP, preps, PS, pc, rc, need, offN } = invProg(M);
-    const done = Math.min(1, (rc + pc) / Math.max(1, need + preps.length));
+    const byPic = T.phN + T.phTodo > 0, done = Math.min(1, (rc + (byPic ? 0 : pc)) / Math.max(1, need + (byPic ? 0 : preps.length))); /* 프랩을 사진으로 넣는 날은 프랩 목록 36개를 진행에 안 셈 */
     // 선택지 줄이기(11/26 KM 공유 "선택지를 줄이는 규칙"): 거르기는 해당 품목이 있을 때만, 숫자와 함께. 확인 필요만 색으로
     const lname = invLoc && !q ? (LOCS.find((x) => x[0] === invLoc) || ["", ""])[1] : "", RL = lname ? T.rows.filter((r) => r.g === lname) : T.rows;
     $("invLocs").hidden = invTab !== "raw";
@@ -5075,8 +5222,8 @@
     $("invFilt").innerHTML = (todoN || chkN || invFilter !== "all" ? `<button type="button" data-f="all" aria-pressed="${invFilter === "all"}">전체</button>` : "") +
       (todoN && todoN < need + preps.length ? `<button type="button" data-f="todo" aria-pressed="${invFilter === "todo"}">안 센 것 ${todoN}</button>` : "") +
       (chkN ? `<button type="button" class="chk" data-f="chk" aria-pressed="${invFilter === "chk"}">확인 필요 ${chkN}</button>` : "");
-    $("invFilt").hidden = invTab === "sum" || !$("invFilt").innerHTML;
-    $("invSum").innerHTML = `<span>원자재 <b>${rc}</b>/${need} · 프랩 <b>${pc}</b>/${preps.length}</span><span class="inv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done * 100)}"><i style="width:${(done * 100).toFixed(1)}%"></i></span>`;
+    $("invFilt").hidden = shut || !$("invFilt").innerHTML;
+    $("invSum").innerHTML = `<span>원자재 <b>${rc}</b>/${need} · 프랩 ${byPic ? `<b>${T.phN + pc}</b>줄${T.phTodo ? ` · 확인할 것 <b>${T.phTodo}</b>` : ""}` : `<b>${pc}</b>/${preps.length}`}</span><span class="inv-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(done * 100)}"><i style="width:${(done * 100).toFixed(1)}%"></i></span>`;
     const fmtRaw = (m) => [...m].map(([k, v]) => { const it = M.items.find((i) => i.key === k); return `${esc(it ? it.name : k)} ${invF(v)}${esc(it ? invUnitName(it) : "")}`; }).join(" · ");
     // 11/29 KM "입력하고 엔터 아래로 내려가게": 아이폰 숫자 키패드(inputmode=decimal)엔 엔터 키가 없음 → 칸 옆 [다음] 단추가 엔터와 같은 일(저장하고 다음 품목 칸으로)
     const plusBtn = (part, id) => `<button type="button" class="inv-plus" data-plus="${part}" data-pid="${esc(id)}" aria-label="더하기" tabindex="-1">+</button>` + (part === "raw" || part === "prep" || part === "pan" ? `<button type="button" class="inv-plus inv-next" data-next="${part}" data-pid="${esc(id)}" aria-label="저장하고 다음 품목" tabindex="-1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>` : "");
@@ -5088,22 +5235,15 @@
         if (invFilter === "todo" && (r.counted || r.stop)) return;
         if (invFilter === "chk" && !off && !(r.counted && r.fx && r.fx.soft) && !(r.counted && !r.fx)) return;
         if (r.g !== last) { const g = groups.get(r.g); h += `<div class="inv-h"><span>${esc(r.g)}</span><small>${g.c}/${g.n}</small></div>`; last = r.g; }
-        const v = invRawOf(rec, r) ?? "", on = r.it && invSubOn(r.it); if (r.it && r.code) invAlias.set(r.key, "mis:" + r.code);
+        const v = invRawOf(rec, r) ?? ""; if (r.it && r.code) invAlias.set(r.key, "mis:" + r.code);
         const ps = invParts(r.key), lines = ps.slice(1).map((x, k) => `<div class="inv-ln"><button type="button" class="inv-lndel" data-lndel="${esc(r.key + "|" + (k + 1))}" aria-label="${esc(r.name)} ${k + 2}번째 줄 지우기">×</button><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="rawx" data-id="${esc(r.key + "|" + (k + 1))}" value="${esc(x)}" aria-label="${esc(r.name)} 재고 ${k + 2}번째 위치"><span class="inv-u">${esc(r.unit)}</span></div>`).join("");
         // 11/30 KM "인벤토리 탭 전체 UI 정렬 · 쓸데없는 설명 안 보이게": 줄 = 이름 | 칸 | 단위 세 칸 고정(칸·단위가 줄마다 같은 자리), 코드·MIS 안내는 합계 탭에만.
         //  칸에 커서가 있을 때만 그 아래 [소분][+][다음 ↓] (예전엔 칸 옆에 붙어 칸이 왼쪽으로 밀렸음)
-        let sub = "";
-        if (on) {
-          const s = invSubG(M, r.it), per = invPer(r.it), own = !(r.it.pk.g || r.it.pk.ml), res = r.s != null ? `<b class="inv-res">= ${invF(r.s)}${esc(r.unit)}</b>` : "";
-          const close = `<button type="button" class="inv-subx" data-subtg="${esc(r.key)}" aria-label="소분 닫기">닫기</button>`;
-          if (s && s.ea) sub = `<div class="inv-sub"><span>낱개</span><input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="sub" data-id="${esc(r.key)}" value="${esc((rec.sub || {})[r.key] ?? "")}" aria-label="${esc(r.name)} 낱개 수">${plusBtn("sub", r.key)}<span>개</span>${res}${close}</div>`;
-          else sub = `<div class="inv-sub"><span>소분</span><input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="sub" data-id="${esc(r.key)}" value="${esc((rec.sub || {})[r.key] ?? "")}" aria-label="${esc(r.name)} 소분 포션 수">${plusBtn("sub", r.key)}<span>×</span><input class="g" type="number" inputmode="decimal" step="any" min="0" data-part="subg" data-id="${esc(r.key)}" value="${s ? esc(String(Math.round(s.g * 10) / 10)) : ""}" placeholder="g" aria-label="${esc(r.name)} 1포션 g"><span>g</span>${per && !own ? "" : `<span class="inv-subu">1${esc(r.unit)}</span><input class="g" type="number" inputmode="decimal" step="any" min="0" data-part="unitg" data-id="${esc(r.key)}" value="${own && per ? esc(String(per)) : ""}" placeholder="?" aria-label="${esc(r.name)} 1${esc(r.unit)} 무게 g"><span>g</span>`}${res}${close}</div>`;
-        }
         const meta = [e != null ? `예상 ${invF(Math.round(e * 10) / 10)}` : "", r.b ? `프랩 +${invF(r.b)}` : ""].filter(Boolean).join(" · ");
         const sumLine = String(v).includes("+") && invVal(v) != null ? `<span class="inv-eq">= ${invF(invVal(v))}</span>` : "";
         const warn = invBad(v) ? '<div class="inv-note bad">숫자와 +만</div>' : off ? '<div class="inv-note">예상과 차이 큼 · 다시 확인</div>' : "";
-        const acts = `<span class="inv-acts">${r.it && !on ? `<button type="button" class="inv-plus inv-subbtn" data-subtg="${esc(r.key)}" aria-pressed="false" tabindex="-1">소분</button>` : ""}${plusBtn("raw", r.key)}</span>`;
-        h += `<div class="inv-row${r.counted ? " done" : ""}${off ? " off" : ""}${r.stop ? " stop" : ""}" data-key="${esc(r.key)}"><span class="inv-n">${esc(r.name)}<span class="inv-nx"><button type="button" class="inv-addln" data-addln="${esc(r.key)}" aria-label="${esc(r.name)} 다른 위치 한 줄 더">+</button>${meta ? `<small>${meta}</small>` : ""}</span></span><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="raw" data-id="${esc(r.key)}" value="${esc(ps[0])}" aria-label="${esc(r.name)} 재고"><span class="inv-u">${esc(r.unit)}</span>${lines}${sumLine}${acts}${sub}${warn}</div>`;
+        const acts = `<span class="inv-acts">${plusBtn("raw", r.key)}</span>`;
+        h += `<div class="inv-row${r.counted ? " done" : ""}${off ? " off" : ""}${r.stop ? " stop" : ""}" data-key="${esc(r.key)}"><span class="inv-n">${esc(r.name)}<span class="inv-nx"><button type="button" class="inv-addln" data-addln="${esc(r.key)}" aria-label="${esc(r.name)} 다른 위치 한 줄 더">+</button>${meta ? `<small>${meta}</small>` : ""}</span></span><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="raw" data-id="${esc(r.key)}" value="${esc(ps[0])}" aria-label="${esc(r.name)} 재고"><span class="inv-u">${esc(r.unit)}</span>${lines}${sumLine}${acts}${warn}</div>`;
       });
       // 목록에 없는 품목 추가(11/30 KM "하나 더 항목을 만들게"): 검색어가 있으면 목록 밖 품목(FOH·소모품·숨김 등)을 아래에 [추가]로
       let more = "";
@@ -5130,29 +5270,30 @@
         const lines = [x.opts.length ? "" : '<span class="inv-bad">레시피 없음 · 원자재 칸에 직접</span>', (!m && S.pos) || partial ? (open ? "" : conv) : "", invBad(raw) ? '<b class="inv-bad">숫자와 +만</b>' : "", pan.light ? `<b class="inv-bad">${esc(pan.t)}(${pan.tare}g)보다 가벼운 값 · 그릇째 무게인지 확인</b>` : ""].filter(Boolean).join("<br>");
         h += `<div class="inv-row prep${S.has ? " done" : ""}${open ? " open" : ""}"><span class="inv-n">${fold}${meta ? `<small>${meta}</small>` : ""}</span><input class="inv-v" id="iv-${esc(x.id)}" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="prep" data-id="${esc(x.id)}" value="${esc(raw)}" aria-label="${esc(x.name)} 재고"${x.opts.length ? "" : " disabled"}>${x.opts.length ? unitSel : '<span class="inv-u"></span>'}${sumLine}${x.opts.length ? `<span class="inv-acts">${plusBtn("prep", x.id)}</span>` : ""}${lines ? `<div class="inv-conv inv-note">${lines}</div>` : ""}${cards}</div>`;
       });
-      box.innerHTML = h || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 프랩이 없어요" : "프랩 목록이 없어요"}</div>`;
+      box.innerHTML = phHtml(M) + (!phMan ? "" : h || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 프랩이 없어요" : "프랩 목록이 없어요"}</div>`); phWire(M);
     } else {
       // MIS 실사재고등록 화면 순서(품목명순)·MIS 재고단위로: 그 화면을 위에서부터 내리며 그대로 넣으면 됨
       const cnt = T.rows.filter((r) => r.counted).sort((a, b) => (a.mis ? a.mis.i : 1e6) - (b.mis ? b.mis.i : 1e6) || a.name.localeCompare(b.name, "ko"));
       const inMis = cnt.filter((r) => r.mis), notMis = cnt.filter((r) => !r.mis), noFx = inMis.filter((r) => !r.fx), soft = inMis.filter((r) => r.fx && r.fx.soft);
       const todo = T.rows.filter((r) => r.mis && !r.counted && !r.stop);
       const hasMis = misStockList().length > 0;
-      // 메인 버튼 하나(MIS 입력용 복사), 경고는 "확인할 것" 하나로 접음 — 단위를 못 맞춘 품목(합계가 틀림)만 펼쳐서
+      // 메인 버튼 하나(MIS 전송), 경고는 "확인할 것" 하나로 접음 — 단위를 못 맞춘 품목(합계가 틀림)만 펼쳐서
       const issues = [
         !hasMis ? "MIS 실사재고 품목을 아직 못 읽었어요 — 앱 단위로만 보여요." : "",
         noFx.length ? `단위를 못 맞춘 품목 ${noFx.length}개 — 아래 표의 빨간 줄에 "앱 1 = MIS ?"를 넣어 주세요.` : "",
         T.part.length ? `일부 재료를 못 바꾼 프랩 ${T.part.length}개: ${T.part.map(esc).join(", ")} — 그 재료는 원자재 칸에 직접 더해 주세요.` : "",
+        T.phTodo ? `사진에서 확인할 것 ${T.phTodo}개가 아직 합계에 안 들어갔어요 — 프랩 탭에서 넣어 주세요.` : "",
         T.bad.length ? `원재료로 못 바꾼 것 ${T.bad.length}개: ${T.bad.map(esc).join(", ")} — 원자재 칸에 직접 넣어 주세요.` : "",
         T.extra.length ? `목록 밖 품목으로 환산된 프랩 재료: ${T.extra.map((x) => `${esc(x.name)} ${invF(x.v)}${esc(x.unit)}`).join(", ")}` : "",
         todo.length ? `아직 안 센 MIS 품목 ${todo.length}개: ${todo.map((r) => esc(r.name)).join(" · ")}` : "",
       ].filter(Boolean);
-      let h = `<button type="button" class="inv-cta" id="invCopy">MIS 입력용 복사 <small>${inMis.length}품목</small></button>`;
+      let h = regHtml(inMis.length - noFx.length);
       if (issues.length) h += `<details class="inv-issues"${noFx.length || !hasMis ? " open" : ""}><summary>확인할 것 ${issues.length}</summary><ul>${issues.map((x) => `<li>${x}</li>`).join("")}</ul></details>`;
-      const tr = (r) => `<tr${!r.fx ? ' class="nofx"' : ""}><td>${esc(r.name)}<small>${esc(r.code)}${!r.fx || (r.fx && r.fx.soft) ? ` · 앱 1${esc(r.unit)} = MIS <input class="inv-fx" type="number" inputmode="decimal" step="any" min="0" data-fx="${esc(r.key)}" value="${r.fx ? esc(String(r.fx.f)) : ""}" aria-label="${esc(r.name)} 앱 1${esc(r.unit)}이 MIS 몇 ${esc(r.mis ? r.mis.unit : "")}"> ${esc(r.mis ? r.mis.unit : "")}` : ""}</small></td><td>${r.a != null ? invF(r.a) : ""}</td><td>${r.s ? invF(r.s) : ""}</td><td>${r.b ? invF(r.b) : ""}</td><td><b>${r.misQ != null ? invF(r.misQ) : "?"}</b><small>${esc(r.mis ? r.mis.unit : r.unit)}</small></td></tr>`;
-      h += `<table class="inv-t"><thead><tr><th>품목</th><th>셈</th><th>소분</th><th>프랩</th><th>MIS 재고</th></tr></thead><tbody>${inMis.map(tr).join("")}</tbody></table>`;
+      const tr = (r) => `<tr${!r.fx ? ' class="nofx"' : ""}><td>${esc(r.name)}<small>${esc(r.code)}${!r.fx || (r.fx && r.fx.soft) ? ` · 앱 1${esc(r.unit)} = MIS <input class="inv-fx" type="number" inputmode="decimal" step="any" min="0" data-fx="${esc(r.key)}" value="${r.fx ? esc(String(r.fx.f)) : ""}" aria-label="${esc(r.name)} 앱 1${esc(r.unit)}이 MIS 몇 ${esc(r.mis ? r.mis.unit : "")}"> ${esc(r.mis ? r.mis.unit : "")}` : ""}</small></td><td>${r.a != null ? invF(r.a) : ""}</td><td>${r.b ? invF(r.b) : ""}</td><td><b>${r.misQ != null ? invF(r.misQ) : "?"}</b><small>${esc(r.mis ? r.mis.unit : r.unit)}</small></td></tr>`;
+      h += `<table class="inv-t"><thead><tr><th>품목</th><th>셈</th><th>프랩</th><th>MIS 재고</th></tr></thead><tbody>${inMis.map(tr).join("")}</tbody></table>`;
       if (notMis.length) h += `<h3 class="inv-h"><span>MIS 실사 목록에 없는 품목 ${notMis.length}개</span><small>MIS에 넣을 칸이 없음</small></h3><table class="inv-t"><tbody>${notMis.map(tr).join("")}</tbody></table>`;
       box.innerHTML = cnt.length ? h : '<div class="empty"><b>아직 넣은 재고가 없어요</b></div>';
-      const cp = $("invCopy"); if (cp) cp.onclick = () => { const t = inMis.map((r) => [r.code, r.name, r.misQ != null ? invF(r.misQ) : "", r.mis.unit].join("\t")).join("\n"); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(`${inMis.length}품목 복사 · 엑셀이나 메모에 붙여 넣기`), () => toast("복사가 안 돼요")); };
+      const sb = $("invSend"); if (sb) sb.onclick = () => regSend(inMis, todo, T);
     }
   }
   // 다시 그려도 화면 위치와 지금 커서가 있는 칸을 그대로 (엔터로 다음 칸에 간 뒤 앞 칸의 change가 와도 다음 칸에 머묾)
@@ -5203,14 +5344,7 @@
     invSave("panSel", id, nx || "-"); if (x.pdf) cfgSet("prepCfg", x.pdf.name, { pan: nx || undefined });
     invKeep(`#invBody [data-pansel="${CSS.escape(pid)}"]`);
   });
-  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-subtg], [data-pansel], [data-xadd], [data-xdel], [data-addln], [data-lndel]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
-  $("invBody").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-subtg]"); if (!b) return;
-    e.preventDefault();
-    const it = model().items.find((i) => i.key === b.dataset.subtg); if (!it) return;
-    cfgSet("itemCfg", it.key, { sub: invSubOn(it) ? 0 : 1 });
-    invKeep(invSubOn(it) ? `input[data-part=sub][data-id="${CSS.escape(it.key)}"]` : null);
-  });
+  $("invBody").addEventListener("pointerdown", (e) => { if (e.target.closest("[data-pansel], [data-xadd], [data-xdel], [data-addln], [data-lndel]")) e.preventDefault(); }); // 칸에서 커서가 빠져 소분 단추가 숨기 전에
   // 한 줄 더(+) · 줄 지우기(×): 쓰던 칸부터 저장하고, 새 줄이면 그 칸으로 커서
   $("invBody").addEventListener("click", (e) => {
     const a = e.target.closest("[data-addln]"), d = e.target.closest("[data-lndel]"); if (!a && !d) return;
@@ -5221,13 +5355,34 @@
     const y = window.scrollY; renderInv(); window.scrollTo(0, y);
     const n = a ? $("invBody").querySelector(`input[data-part=rawx][data-id="${CSS.escape(key + "|" + (ps.length - 1))}"]`) : null; if (n) n.focus({ preventScroll: true });
   });
+  // 재고표 사진 · 확인할 것 카드 (초안은 phDraft, [합계에 넣기]를 눌러야 저장)
+  const phAt = (el) => { const c = el.closest("[data-ph]"), id = c && c.dataset.ph, r = id && (db[phKey()] || {})[id]; if (!r) return null; if (!phDraft.has(id)) phDraft.set(id, { to: r.to || "", q: r.q.map((a) => ({ ...a })) }); return { id, r, d: phDraft.get(id) }; };
+  const phDraw = () => { const y = window.scrollY; renderInv(); window.scrollTo(0, y); };
+  const phSet = (e) => { const f = e.target.dataset && e.target.dataset.phf; if (!f) return false; const a = phAt(e.target); if (!a) return true; if (f === "to") a.d.to = e.target.value; else a.d.q[+e.target.dataset.i][f] = e.target.value.trim(); return true; };
+  $("invBody").addEventListener("input", phSet);
+  $("invBody").addEventListener("change", (e) => {
+    if (e.target.id === "phFile") { const fs = [...e.target.files]; phSend(fs); return; }
+    if (phSet(e)) { const p = e.target.closest(".ph-card").querySelector(".ph-why"), a = phAt(e.target), M = model(), c = phConv(M, a.d); if (c.bad) p.textContent = c.bad; else p.innerHTML = phOutTxt(M, c.m); }
+  });
+  $("invBody").addEventListener("click", (e) => {
+    const on = (s) => e.target.closest(s);
+    if (on("[data-phman]")) { phMan = !phMan; phDraw(); return; }
+    if (on("[data-phnew]")) { const id = Date.now().toString(36) + "-new"; setKey(phKey(), { ...(db[phKey()] || {}), [id]: { n: "", to: "", q: [{ c: "", v: "", u: "g" }], why: "" } }); phDraft.set(id, { to: "", q: [{ c: "", v: "", u: "g" }] }); phDraw(); const c = $("invBody").querySelector(`[data-ph="${id}"]`); if (c) c.scrollIntoView({ block: "center" }); return; }
+    const ed = on("[data-phedit]"); if (ed) { const id = ed.dataset.phedit, r = (db[phKey()] || {})[id]; if (!r) return; phDraft.set(id, { to: r.to, q: r.q.map((a) => ({ ...a })) }); renderInv(); const c = $("invBody").querySelector(`[data-ph="${CSS.escape(id)}"]`); if (c) c.scrollIntoView({ block: "center" }); return; }
+    const del = on("[data-phdel]"), more = on("[data-phmore]"), okb = on("[data-phok]"); if (!del && !more && !okb) return;
+    const a = phAt(e.target); if (!a) return;
+    if (more) { a.d.q.push({ c: "", v: "", u: "g" }); phDraw(); return; }
+    if (del) { const all = { ...(db[phKey()] || {}) }; delete all[a.id]; phDraft.delete(a.id); setKey(phKey(), all); phDraw(); return; }
+    const q = a.d.q.filter((x, i) => x.v !== "" || !i), M = model(), row = { ...a.r, to: a.d.to, q, ok: 1, why: "" }, c = phConv(M, row);
+    if (c.bad) { a.d.q = q; phDraw(); toast(c.bad); return; }
+    if (a.r.n && a.d.to !== a.r.to) cfgSet("invNames", phNorm(a.r.n), { to: a.d.to }); /* 고친 이름은 다음 사진부터 그대로 */
+    phDraft.delete(a.id); setKey(phKey(), { ...(db[phKey()] || {}), [a.id]: row }); phDraw();
+  });
   // 칸 값 저장 (change·엔터 둘 다). 이미 같은 값이면 아무것도 안 함 → 엔터로 저장한 뒤 커서가 빠지며 오는 change가 두 번 저장하지 않음
   function invCommit(i) {
     const part = i.dataset.part, id = i.dataset.id, v = i.value.trim().replace(/\+$/, "");
     if (part === "xc" || part === "xw") { const cut = id.lastIndexOf("|"), pid = id.slice(0, cut), k = +id.slice(cut + 1), arr = (((invRec().prepX || {})[pid]) || []).map((e) => ({ ...e })); if (!arr[k]) return; const f = part === "xc" ? "c" : "w"; if (String(arr[k][f] ?? "") === v) return; arr[k][f] = v; invSave("prepX", pid, arr); return; }
     if (part === "raw" || part === "rawx") { const cut = part === "raw" ? id.length : id.lastIndexOf("|"), key = id.slice(0, cut), k = part === "raw" ? 0 : +id.slice(cut + 1), ps = invParts(key); while (ps.length <= k) ps.push(""); if (ps[k] === v) return; ps[k] = v; invPartsSave(key, ps); return; }
-    if (part === "subg") { cfgSet("itemCfg", id, { subG: num(v) > 0 ? num(v) : undefined }); return; }
-    if (part === "unitg") { cfgSet("itemCfg", id, { unitG: num(v) > 0 ? num(v) : undefined }); return; }
     if (part === "pu") { const x = invPreps(model()).find((p) => p.id === id); if (x && x.pdf) cfgSet("prepCfg", x.pdf.name, { invU: v }); invSave("prepU", id, v); return; }
     if (String((invRec()[part] || {})[id] ?? "") === v) return;
     invSave(part, id, v);
@@ -5280,8 +5435,6 @@
     $("itemTitle").textContent = it.name;
     const LS = it.foh ? LOCS_FOH : LOCS, L = locOf(it);
     const sw = (id, on, t, sub) => `<div class="set-row"><span class="set-t">${t}<small>${sub}</small></span><button type="button" class="sw" role="switch" aria-checked="${!!on}" data-sw="${id}" aria-label="${t}"><i></i></button></div>`;
-    const sg = invSubG(M, it), subOn = invSubOn(it);
-    const subTxt = sg ? (sg.ea ? `낱개로 셈 · 1${esc(u)} = ${it.pk.ea}개` : `1포션 ${Math.round(sg.g * 10) / 10}g${per ? ` · 1${esc(u)} = ${invF(per / sg.g)}포션` : ""}`) : "1포션 g은 인벤토리 소분 칸에서 넣어요";
     const lv = ssLvOf(it);
     let ssLine = "";
     if (!it.hidden && !it.foh) { try { const w = orderWindowFor(it, TODAY), r = calc(it, w, 0, 0); if (!r.none) ssLine = `${w.days}일 사용 ${invF(r.use)}${esc(u)} + 여유 ${invF(r.ss)} = 필요 ${invF(r.need)}${esc(u)}`; } catch (e) {} }
@@ -5290,7 +5443,6 @@
       `<p class="set-meta">${esc(String(it.code || ""))}${per ? ` · 1${esc(u)} ${won(per)}g` : u ? ` · ${esc(u)}` : ""} · ${it.foh ? "FOH" : "BOH"} ${esc((LS.find(([k]) => k === L) || [, L])[1])}</p>` +
       `<div class="set-card">` +
         sw("show", !it.hidden, "발주 목록에 보이기", "끄면 추천·86 알림에서 빠져요") +
-        (it.foh ? "" : sw("sub", subOn, "인벤토리에서 소분으로 셈", subTxt)) +
         (it.foh ? "" : sw("ro", !!c.recipeOnly, "레시피로만 계산", "수불현황 대신 메뉴 판매 × 레시피")) +
       `</div>` +
       (it.foh ? "" : `<div class="set-card pad"><div class="set-head"><label for="ssRange">여유분</label><b id="ssNow">${SS_LV[lv][0]} · ${SS_LV[lv][1]}</b></div>` +
@@ -5311,7 +5463,6 @@
     const it = model().items.find((i) => i.key === itemEditKey); if (!it) return;
     const on = b.getAttribute("aria-checked") !== "true", id = b.dataset.sw;
     if (id === "show") saveLoc(it.key, on ? (it.sheetHide ? { show: 1, hide: null } : { hide: null }) : { hide: 1, show: null });
-    else if (id === "sub") saveLoc(it.key, { sub: on ? 1 : 0 });
     else if (id === "ro") saveLoc(it.key, { recipeOnly: on ? true : null });
     renderItem(); toast("저장했어요");
   });
@@ -5328,7 +5479,6 @@
   // ---------- 알림 · 자동 실행 (11/28 KM 시안 5번) ----------
   //  라인체크: 확인 시각·볼 구역·일요일 쉬기 → 시트 lineCheckCfg = { time: "20:00", secs: { FOH: 1, BOH2: 1, BOH: 0 }, skipSun: 1 } (mis-sales.js가 읽음).
   //   매장 PC는 12·16·20시에만 도니(gw-plan 당일 되풀이), 고른 시각 뒤 첫 번째 도는 때에 확인함 — 화면에 그 시각을 그대로 보여 줌
-  //  인벤토리 → MIS: 지금은 복사만. 채워 두기·저장까지는 KM이 고르면 그 방식으로 만듦(invCfg.misMode에 고른 값만 적어 둠)
   //  매장 PC 자동 수집: 확장 설정이라 여기서 못 켬 → 상태만 (misAgent.auto, 마지막 신호)
   const LC_RUNS = [12, 16, 20]; // gw-plan.json 당일 되풀이(now): 12:00부터 4시간마다, 21시 전까지
   const LABEL_HUB = "https://script.google.com/macros/s/AKfycbzEZuoBNiHYs_kkxODw3WEqmLALuTG4mpvzgncyehOkNQ2v-a4qusrm-dPH2iNne77LKw/exec"; // 한글표시사항 앱 매장모음 — 시험 알림(store suwon)만 보냄
@@ -5363,8 +5513,6 @@
       return `<details class="lc-day"><summary><b>${day.slice(5).replace("-", "/")} ${"일월화수목금토"[dow(day)]}</b><span>${esc(lcMarks(r.status))}${r.phase === "lunch" ? " · 런치만" : ""}</span><em class="${bad ? "bad" : "ok"}">${(r.x || []).length ? "X " + r.x.length : n ? "빠짐 " + n : "이상 없음"}</em></summary>` +
         (Object.entries(r.why || {}).map(([sec, w]) => { const u = lcUniq(w.miss); return u.length ? `<ul><li class="h">${esc(sec)}${w.ask ? ` · 확인만 ${w.ask}줄` : ""}</li>${u.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>` : ""; }).join("") || "") +
         `<p class="set-note">${r.sent ? "보낸 알림: " + esc(r.sent) : r.say ? "알림 안 보냄: " + esc(r.say) : "알림 없음"}</p></details>`; }).join("");
-    const mode = ((db.invCfg || {}).misMode) || "copy";
-    const rad = (k, t, sub) => `<label class="set-radio${mode === k ? " on" : ""}"><input type="radio" name="misMode" value="${k}"${mode === k ? " checked" : ""}><span><b>${t}</b><small>${sub}</small></span></label>`;
     const ag = db.misAgent || {}, ago = ag.at ? Math.round((Date.now() - ag.at) / 60e3) : null, autoOff = ag.auto === 0, autoUnk = ag.auto == null; /* 11/29: 확장이 일하는 동안 보내는 신호(beat)에는 auto 칸이 없음 → '켜짐'으로 보이지 않게 */
     box.innerHTML =
       `<div class="set-card pad${c.on ? "" : " lc-off"}">` +
@@ -5384,11 +5532,6 @@
       `<details class="set-card adv" id="lcHist"${lcHistOpen ? " open" : ""}><summary>최근 기록${days.length ? ` <small>${Math.min(7, days.length)}일</small>` : ""}</summary>` +
         (often.length ? `<p class="set-note pad"><b>자주 빠짐</b> · ${often.map((f) => `${esc(f.name)} ${f.n}번`).join(" · ")}</p>` : "") +
         (hist || '<p class="set-note pad">아직 기록이 없어요</p>') + `</details>` +
-      `<fieldset class="set-card pad"><legend class="set-head">인벤토리 → MIS 실사재고</legend>` +
-        rad("copy", "복사해서 직접 입력", "합계를 MIS 순서로 복사 (지금 방식)") +
-        rad("fill", "PC가 채워만 두기", "재고수량 칸만 채우고 [저장]은 내가 누름 · 준비 중") +
-        rad("save", "PC가 저장까지", "저장 뒤 다시 읽어 대조하고 결과를 알림 · 준비 중") +
-        (mode === "copy" ? "" : '<p class="set-note">이 방식은 아직 만들지 않았어요. 고른 방식으로 만들고, 다 되면 여기서 바로 쓰여요. 그때까지는 복사로 넣어 주세요.</p>') + `</fieldset>` +
       `<div class="set-card"><div class="set-row"><span class="set-t">매장 PC 자동 수집<small>${ago == null ? "매장 PC 신호 없음" : autoOff ? '<b class="inv-bad">꺼져 있음 · 매출·라인체크를 스스로 안 받아요</b>' : autoUnk ? `일하는 중${ag.step ? " · " + esc(String(ag.step).slice(0, 30)) : ""} · 켜졌는지는 다음 신호 때` : "켜져 있음"}${ago != null ? ` · 마지막 신호 ${ago < 60 ? ago + "분" : Math.round(ago / 60) + "시간"} 전` : ""}</small></span><span class="set-state${autoOff || ago == null ? " off" : ""}">${ago == null || autoUnk ? "모름" : autoOff ? "꺼짐" : "켜짐"}</span></div>` +
         `<p class="set-note pad">매장 PC 크롬의 GW Agent 확장에서 켜고 끕니다 (여기서는 못 바꿔요)${autoOff ? " · 꺼져 있는 동안은 [지금 확인]으로만 볼 수 있어요" : ""}</p></div>`;
   }
@@ -5438,7 +5581,6 @@
     if (t.id === "lcSun") { lcSave({ skipSun: t.checked ? 1 : 0 }); return; }
     if (ds.sec) { lcSave({ secs: { [ds.sec]: t.checked ? 1 : 0 } }); return; }
     if (ds.kind) { lcSave(ds.kind === "x" ? { x: t.checked ? 1 : 0 } : { kinds: { [ds.kind]: t.checked ? 1 : 0 } }); return; }
-    if (t.name === "misMode") { setKey("invCfg", { ...(db.invCfg || {}), misMode: t.value, at: Date.now() }); renderAlerts(); toast(t.value === "copy" ? "복사 방식" : "고른 방식을 적어 뒀어요 (준비 중)"); }
   });
   $("vegTable").addEventListener("change", (e) => { const i = e.target.closest("input.vegd"); if (!i) return; const n = num(i.value); db.itemCfg = { ...(db.itemCfg || {}) }; const c = { ...(db.itemCfg[i.dataset.key] || {}) }; if (n > 0) c.vegDays = n; else delete c.vegDays; db.itemCfg[i.dataset.key] = c; setKey("itemCfg", db.itemCfg); renderVeg(); });
   $("vegPrint").addEventListener("click", () => { const t0 = document.title; document.body.classList.add("veg-print"); document.title = `야채 입고일 ${TODAY}`; window.print(); setTimeout(() => { document.body.classList.remove("veg-print"); document.title = t0; }, 800); });
@@ -7152,7 +7294,7 @@
   // 지금 보이는 화면을 새 데이터로 다시 그림 (입력 중인 칸이 있으면 그 화면은 건드리지 않음)
   function refreshVisible(soft) {
     // soft(10초 확인): 바뀐 키가 모두 가벼운 것(재고·발주 입력, 재고 기록, 학습 기록·PC 신호 등)이면 계산 전체를 다시 하지 않고 그 키만 반영
-    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$|boardMemo$|boardChat$|orderKBInfo$)/;
+    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|invPush(Res)?$|invPh\.|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$|boardMemo$|boardChat$|orderKBInfo$)/;
     if (soft === true && Array.isArray(pullKeys) && pullKeys.every((k) => LIGHT.test(k))) { if (pullKeys.some((k) => /^(input\.|onhand$|prepOnhand\.|prepLog$)/.test(k))) { imDrop(true); markDirty(true); } pullKeys.forEach((k) => light(k)); } else invalidate();
     pullKeys = null;
     const typing = (id) => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $(id).contains(a); };
@@ -7235,5 +7377,5 @@
       health: { bad: hl.filter((x) => x.s === "bad").map((x) => x.k), warn: hl.filter((x) => x.s === "warn").map((x) => x.k) },
     };
   }
-  window.__orderCalc = { qtyChk: (k, o, rec) => { const it = model().items.find((i) => i.key === k); return it ? qtyChk(it, { ...(todayInput()[k] || {}), o: String(o) }, rec ?? null) : null; }, ordHist, chatCtx, chatFind: (q) => { const F = chatFind(q, model()); return { items: F.items.map((i) => i.key), recs: F.recs.map((x) => `${x.kind}:${x.ko || x.r.short || x.r.name}`) }; }, bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, sub: r.it && invSubOn(r.it) ? invSubG(model(), r.it) || "?" : null, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
+  window.__orderCalc = { phParse: (t) => phParse(t, [...phTargets(model()).keys()]), phList: () => [...phTargets(model())].map(([k, t]) => [k, t.t]), phConv: (r) => { const c = phConv(model(), r); return { ...c, m: [...c.m] }; }, qtyChk: (k, o, rec) => { const it = model().items.find((i) => i.key === k); return it ? qtyChk(it, { ...(todayInput()[k] || {}), o: String(o) }, rec ?? null) : null; }, ordHist, chatCtx, chatFind: (q) => { const F = chatFind(q, model()); return { items: F.items.map((i) => i.key), recs: F.recs.map((x) => `${x.kind}:${x.ko || x.r.short || x.r.name}`) }; }, bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
 })();

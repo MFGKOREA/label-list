@@ -953,6 +953,107 @@
     return finish(true, `재고마감관리 살펴보기 · ${out.screens.map((x) => `${x.label} ${x.err ? "✗ " + x.err : `표 ${(x.grids || []).length}개 · 열 ${((x.grids || [])[0] || { cols: [] }).cols.length} · 줄 ${((x.grids || [])[0] || {}).n ?? 0}`}`).join(" / ")} (조회만, 수량 저장 안 함)`, {});
   }
 
+  // ---------- 실사재고등록 넣기 (12/31 KM "MIS 입력용 복사 말고 MIS 전송하면 GW 에이전트를 통해 1.실사재고등록 · 조회년월 당월 · 조회 후 재고수량에 입력 후 저장 / 0이거나 입력 없는 품목 체크") ----------
+  //  폰 [MIS 전송]을 눌렀을 때만(kind "stockreg"). 넣을 값은 시트 invPush = { id(요청과 같음), ym, rows: [[품목코드, 수량, MIS 단위, 이름]] }
+  //  ① 매장·년월·단위가 모두 맞는지 보고 ② 한 품목만 먼저 저장 → 다시 조회해 들어갔는지 확인한 뒤 ③ 나머지를 넣고 저장 ④ 다시 조회해 한 줄씩 대조
+  //  앱에서 안 센 품목은 건드리지 않음(0으로 만들지 않음). 결과 invPushRes = { …, bad, skip, over(MIS에 있던 다른 값), prev(넣기 전 값 — 되돌릴 때), zero(0이거나 빈 품목) }
+  //  ⚠ 2.재고마감 화면은 열지 않음. 삭제·라인삭제·초기화·엑셀은 누르지 않음
+  async function runStockReg() {
+    const STORE_CD = "1345090", F = "STOCK_QTY", now0 = Date.now();
+    if (now0 - (base.at || 0) > (T.regMax || 30 * 60e3)) return finish(false, "보낸 지 30분이 넘어 넣지 않았어요 · 다시 눌러 주세요", {}, true);
+    const P = (await getK("invPush")).invPush || {}, ym = String(P.ym || "");
+    if (String(P.id) !== String(base.id) || !/^20\d\d-(0[1-9]|1[0-2])$/.test(ym) || !Array.isArray(P.rows) || !P.rows.length) return finish(false, "넣을 재고를 시트에서 못 찾았어요 · 다시 눌러 주세요", {}, true);
+    const want = P.rows.map(([code, q, unit, name]) => ({ code: String(code), q: Math.round(Number(q) * 100) / 100, unit: String(unit || ""), name: String(name || code) })).filter((w) => /^\d+$/.test(w.code) && isFinite(w.q) && w.q >= 0);
+    const isMenu = (w) => { try { return !!w.document.querySelector(".tree-title") || /LeftFrame/i.test(w.location.href); } catch (e) { return true; } };
+    const waitFor = async (fn, ms) => { for (let k = 0; k < ms / 200; k++) { const r = fn(); if (r) return r; await sleep(200); } return null; };
+    const RE = /^1\.\s*실사재고등록$/;
+    let W = null, oA, oC; const notes = [];
+    try {
+      step = "실사재고등록 메뉴";
+      for (let round = 0; round < 6 && !byText(RE, ".tree-title"); round++) { let did = 0; for (const w of frames()) { let hits = []; try { hits = [...w.document.querySelectorAll(".tree-hit.tree-collapsed")]; } catch (e) {} for (const h of hits) { try { h.click(); did++; } catch (e) {} } } if (!did) break; await sleep(400); }
+      const hit = byText(RE, ".tree-title"); if (!hit) return finish(false, "1.실사재고등록 메뉴를 못 찾았어요");
+      const before = new Set(frames());
+      hit.el.click(); hit.el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      W = await waitFor(() => frames().filter((w) => w !== window.top && !isMenu(w) && !before.has(w)).find((w) => { try { return !!w.jQuery && w.document.body && w.document.body.innerText.length > 20; } catch (e) { return false; } }), 10000);
+      if (!W) return finish(false, "실사재고등록 화면이 안 열렸어요");
+      await sleep(1500);
+      const $ = W.jQuery, d = W.document, L = loader($, d);
+      step = "조회년월·매장 확인";
+      const wid = [...d.querySelectorAll("input, select")].map((i) => [i, ["datebox", "combobox", "textbox", "numberbox"].find((k) => $(i).data(k))]).filter(([, k]) => k), val = ([i, k]) => { try { return String($(i)[k]("getValue") ?? ""); } catch (e) { return String(i.value || ""); } };
+      const mon = wid.filter((x) => /^20\d\d-?(0[1-9]|1[0-2])$/.test(val(x)));
+      if (mon.length !== 1) return finish(false, "조회년월 칸을 못 찾았어요");
+      const nv = val(mon[0]).includes("-") ? ym : ym.replace("-", "");
+      if (val(mon[0]) !== nv) { $(mon[0][0])[mon[0][1]]("setValue", nv); await sleep(200); if (val(mon[0]) !== nv) return finish(false, "조회년월을 " + ym + "로 못 바꿨어요"); }
+      if (![...d.querySelectorAll("input")].some((i) => String(i.value).includes(STORE_CD))) return finish(false, "이 매장(1345090) 화면이 아니에요");
+      const btnOf = (re) => { const b = [...d.querySelectorAll("a, button, input[type=button], span.l-btn-text")].filter((x) => re.test((x.textContent || x.value || "").trim())); return b.length ? b[0].closest("a, button, input") || b[0] : null; };
+      const bQ = btnOf(/^조\s*회$/), bS = btnOf(/^저\s*장$/); if (!bQ || !bS) return finish(false, "조회·저장 단추를 못 찾았어요");
+      // 알림창·확인창: 넣는 동안만 확인은 "예", 글은 모아 둠
+      oA = W.alert; oC = W.confirm; W.alert = (m) => { notes.push(String(m)); }; W.confirm = (m) => { notes.push("확인: " + m); return true; };
+      const clickBox = () => { let n = 0; $(".messager-window:visible, .panel.window:visible").each(function () { const b = $(this).find(".messager-body"); if (!b.length) return; notes.push(b.text().trim()); const ok = $(this).find(".messager-button .l-btn, .dialog-button .l-btn").first(); if (ok.length) { ok[0].click(); n++; } }); return n; };
+      const colsOf = (g) => { const o = $(g).datagrid("options"); return [].concat(...(o.frozenColumns || []), ...(o.columns || [])).filter((c) => c.field); };
+      const G = L.grids().find((g) => { const cs = colsOf(g); return cs.some((c) => c.field === F && c.editor) && cs.some((c) => c.field === "CD_ITEM"); });
+      if (!G) return finish(false, "재고수량 칸이 있는 표를 못 찾았어요");
+      // 조회: 줄 묶음이 새것으로 바뀐 것을 본 때만 믿음 (방금 화면에 넣은 값을 저장된 값으로 읽지 않게)
+      const query = async () => {
+        for (let t = 0; t < 2; t++) {
+          await L.idle(T.q); clickBox(); const prev = L.raw(G), refs = L.refs(); press(W, bQ);
+          await L.awaitLoad(refs, T.q); await L.idle(T.q); clickBox();
+          const rs = L.raw(G); if (rs && rs !== prev && rs.length) return rs;
+        }
+        return null;
+      };
+      const blank = (v) => v == null || String(v).trim() === "", qOf = (r) => (blank(r[F]) ? null : num(r[F])), same = (a, b) => a != null && isFinite(a) && Math.abs(a - b) < 0.0051;
+      step = "조회"; prog("실사재고등록 조회 중");
+      let rows = await query(); if (!rows) return finish(false, "조회 결과가 안 나왔어요" + (notes.length ? " · MIS 안내: " + notes.slice(-1)[0].slice(0, 80) : ""));
+      const wrong = rows.find((r) => (!blank(r.CD_STORE) && String(r.CD_STORE) !== STORE_CD) || (!blank(r.STOCK_YM) && String(r.STOCK_YM).replace(/\D/g, "").slice(0, 6) !== ym.replace("-", "")));
+      if (wrong) return finish(false, `조회된 줄이 ${ym} · 이 매장 것이 아니에요 (넣지 않음)`, {}, true);
+      const unit = (r) => String(r.NM_LOGISTICS_UNIT ?? "").trim(), skip = [], todo = [], prev = [], over = [];
+      want.forEach((w) => {
+        const hits = rows.filter((r) => String(r.CD_ITEM) === w.code);
+        if (hits.length !== 1) { skip.push([w.code, w.name, hits.length ? "MIS에 두 줄" : "MIS 이번 달 목록에 없음"]); return; }
+        if (unit(hits[0]).toUpperCase() !== w.unit.trim().toUpperCase()) { skip.push([w.code, w.name, `단위가 다름(앱 ${w.unit || "없음"} · MIS ${unit(hits[0]) || "없음"})`]); return; }
+        const q = qOf(hits[0]); if (same(q, w.q)) return;
+        todo.push(w); prev.push([w.code, q]); if (q) over.push([w.code, w.name, q, w.q]);
+      });
+      const put = (list) => list.forEach((w) => {
+        const rs = L.raw(G), i = rs.findIndex((r) => String(r.CD_ITEM) === w.code);
+        W.__regPut = () => {
+          $(G).datagrid("beginEdit", i); const e = $(G).datagrid("getEditor", { index: i, field: F });
+          if (!e) { $(G).datagrid("cancelEdit", i); return false; }
+          e.actions.setValue(e.target, w.q); $(G).datagrid("endEdit", i); return true;
+        };
+        const ok = new W.Function("return window.__regPut();")(); delete W.__regPut;
+        if (!ok || !same(qOf(L.raw(G)[i]), w.q)) throw new Error(`${w.name} 재고수량 칸에 값이 안 들어감 (저장 안 함)`);
+      });
+      const save = async () => { // 저장 요청이 끝나고 조용해질 때까지 (안 보이면 3초)
+        press(W, bS); const t = Date.now(); let saw = false, quiet = 0;
+        for (;;) { await sleep(80); const a = ($.active || 0) > 0, c = clickBox() > 0, el = Date.now() - t; if (a) saw = true; if (a || c) quiet = 0; else if (!quiet) quiet = Date.now(); if (quiet && Date.now() - quiet >= (saw ? 500 : 2500)) break; if (el > 60e3) break; }
+      };
+      const missOf = (list) => (rows ? list.filter((w) => { const r = rows.find((x) => String(x.CD_ITEM) === w.code); return !r || !same(qOf(r), w.q); }) : list);
+      let bad = [], tried = 0, stop = "";
+      // 폰에서 다시 눌러 요청이 바뀌었으면 저장하지 않음 (옛 값과 새 값이 섞이지 않게)
+      const mine = async () => { const q = (await getK("salesPush")).salesPush || {}; if (String(q.id) !== String(base.id)) { replaced = true; return false; } return true; };
+      for (const list of [todo.slice(0, 1), todo.slice(1)]) { // 한 품목 먼저 → 저장된 것을 보고 나머지
+        if (!list.length) continue;
+        if (!(await mine())) return finish(false, "새 요청이 들어와 멈춤", {}, true);
+        step = `${list.length}품목 넣기`; progAt = 0; prog(`${tried + 1} ~ ${tried + list.length} / ${todo.length}품목 넣는 중`);
+        put(list); step = "저장"; await save(); tried += list.length;
+        step = "저장 확인"; rows = await query();
+        const miss = missOf(list); bad = bad.concat(miss.map((w) => { const r = rows && rows.find((x) => String(x.CD_ITEM) === w.code); return [w.code, w.name, w.q, rows ? (r ? qOf(r) : null) : "확인 못 함"]; }));
+        if (miss.length && list.length < todo.length && tried === 1) { stop = "첫 품목이 MIS에 저장되지 않아 나머지는 넣지 않았어요"; break; }
+      }
+      const okN = want.length - skip.length - bad.length - (stop ? todo.length - tried : 0);
+      const zero = (rows || []).filter((r) => !blank(r.CD_ITEM) && !qOf(r)).map((r) => [String(r.CD_ITEM), String(r.NM_ITEM || "").trim().slice(0, 40), blank(r[F]) ? "" : 0, String(r.NM_MCODE || "").trim().slice(0, 10)]);
+      const msgs = [...new Set(notes.filter((x) => x && !/^확인: /.test(x)))].slice(0, 5).map((x) => x.slice(0, 100));
+      if (stop) { try { diag.code = [W.fn_Save, W.fn_GridAfterEdit].map((f) => String(f || "").replace(/\d{5,}/g, "#").slice(0, 3000)); } catch (e) {} } /* 저장이 안 되면 화면 코드(글자만)를 남겨 고칠 수 있게 */
+      await set("invPushRes", { id: base.id, ym, at: Date.now(), n: want.length, saved: okN, same: want.length - skip.length - todo.length, bad, skip, over, prev, zero: rows ? zero : null, all: rows ? rows.length : 0, msgs, stop });
+      const good = !bad.length && !stop && !!rows;
+      return finish(good, `${+ym.slice(5)}월 실사재고 ${okN}/${want.length}품목 저장 확인${bad.length ? ` · 안 들어감 ${bad.length}` : ""}${skip.length ? ` · 못 넣음 ${skip.length}` : ""}${rows ? ` · 0이거나 빈 품목 ${zero.length}` : ""}${stop ? "\n" + stop : ""}${msgs.length && !good ? "\nMIS 안내: " + msgs[0] : ""}`, {}, !stop);
+    } catch (e) {
+      return finish(false, `${step}에서 멈춤: ${e && e.message ? e.message : e}`);
+    } finally { if (W && oA) { W.alert = oA; W.confirm = oC; } }
+  }
+
   // ---------- 비교수불부(월) · 수불현황 (12/1 KM "GW 상황판은 너 스스로 계속 데이터를 수집해야 해, 내가 넣어 주는 방식이 아닌") ----------
   //  경영정보 › 재고마감관리 › 5.비교수불부(월)(없으면 3.수불현황)을 열어 그 달(job.ym, 없으면 지난달)로 [조회]만 하고 품목별 사용량을 읽음 → 시트 ledgerMis.YYYY-MM
   //  KM이 올리던 '품목별비교수불부' 엑셀과 같은 자료. job.scout = 1 이면 화면 모양만(입력칸·버튼·표 열·앞 몇 줄의 코드·이름, 수량 없음) ledgerProbe 에
@@ -1408,9 +1509,9 @@
   //  예전엔 두 버튼이 한 칸(salesPush)을 서로 덮어써서, 하나가 도는 중에 다른 걸 누르면 둘 다 꼬였음
   const base = job, k0 = base.kind || "gross", done = {};
   const closeRedo = []; // 1.18.0: 밤에 읽은 날의 확정 Gross가 달랐던 날 → 그날 메뉴·Set을 다시 읽음 (runGross가 채움)
-  const labelOf = { gross: "Gross", menu: "메뉴 판매", now: "지금 Gross", scout: "MIS 메뉴 살펴보기", hour: "시간대별 매출", orders: "주문현황", ordtoday: "오늘 주문현황(마감 뒤)", recv: "입고현황", sets: "Set판매현황", xfer: "매장간재고이동", linecheck: "LineCheck현황", ledger: "비교수불부", stockscout: "재고마감관리 살펴보기" };
+  const labelOf = { gross: "Gross", menu: "메뉴 판매", now: "지금 Gross", scout: "MIS 메뉴 살펴보기", hour: "시간대별 매출", orders: "주문현황", ordtoday: "오늘 주문현황(마감 뒤)", recv: "입고현황", sets: "Set판매현황", xfer: "매장간재고이동", linecheck: "LineCheck현황", ledger: "비교수불부", stockscout: "재고마감관리 살펴보기", stockreg: "실사재고 넣기" };
   // 종류별 할 일 (11/13): 새 종류는 여기에 더하면 확장을 다시 깔지 않아도 됨. 모르는 종류는 하지 않고 그렇게 적음
-  const RUN = { gross: () => runGross(), now: () => runGross(), menu: () => runMenu(), scout: () => runScout(), hour: () => runHour(), orders: () => runOrders(), ordtoday: () => runOrders(), recv: () => runRecv(), sets: () => runSets(), xfer: () => runXfer(), linecheck: () => runLineCheck(), stockscout: () => runStockScout(), ledger: () => runLedger() };
+  const RUN = { gross: () => runGross(), now: () => runGross(), menu: () => runMenu(), scout: () => runScout(), hour: () => runHour(), orders: () => runOrders(), ordtoday: () => runOrders(), recv: () => runRecv(), sets: () => runSets(), xfer: () => runXfer(), linecheck: () => runLineCheck(), stockscout: () => runStockScout(), stockreg: () => runStockReg(), ledger: () => runLedger() };
   const needRange = (k) => /^(gross|menu)$/.test(k);
   //  1.17.0: today(오늘 중간값)도 종류마다 같이 넘겨야 함. 예전엔 also로 덧붙인 sets의 today:1이 job을 만들 때 빠져서
   //   오늘 중간값이 완결된 하루 기록(setDay.날짜)에 섞였음(매시간 :40 수집). 지금은 req.today → job.today로 그대로 전달
