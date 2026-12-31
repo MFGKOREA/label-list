@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 이 저장소의 시험을 한 명령으로 모두 돌림 — 배포 앞에, 그리고 여럿이 고친 것을 합친 뒤에.
 //  사용: node tools/test_all.mjs [--quick | --gw | --gas | --app | --tools] [--jobs 2] [--kv <시트 사본 kv.json>] [--only 글자] [--list]
-//    --quick 크롬을 안 띄우는 것만(약 2분) · --gw 확장·GW·MIS·수집 · --gas 발주 시트 서버 · --app 앱 화면 · --tools 라벨 앱 도구 (여럿을 같이 써도 됨, 없으면 전부)
+//    --quick 크롬을 안 띄우는 것만(약 3분) · --gw 확장·GW·MIS·수집 · --gas 발주 시트 서버 · --app 앱 화면 · --tools 라벨 앱 도구 (여럿을 같이 써도 됨, 없으면 전부)
 //    --kv 시트 사본이 있어야 도는 시험까지 (사본은 매장 자료 → 저장소에 넣지 않음). 없으면 '사본 없음'으로 따로 셈
 //  규칙: 시험은 파일을 찾아 저절로 돌림(새 시험을 더하면 그대로 돎) · 모든 시험에 덮개(order-src/test/hermetic.mjs)를 씌워 바깥 주소를 막음 · 크롬 시험은 한꺼번에 --jobs 개까지
 //        건너뛴 시험·아무것도 안 보고 끝난 시험·바깥으로 나가려 한 시험은 실패 · 실패한 것은 마지막에 혼자 한 번 더 돌려 '느려서 흔들린 것'과 가림
@@ -20,7 +20,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "order-test-")), read = (f) =>
 
 // 시험이 아닌 것 (까닭과 함께 표에 남김)
 const NOT = [
-  [/^order-src\/test\/(hermetic\.mjs|gas\/sim\.mjs|gw\/(gas-srv|fast-world)\.mjs|.*\/_[^/]*\.mjs|.*\/mock\/.*)$/, ""],
+  [/^order-src\/test\/(hermetic\.mjs|.*\/_[^/]*\.mjs|.*\/mock\/.*)$/, ""],
   [/^order-src\/test\/bt\//, "백테스트 도구 (옛 화면·시트 사본으로 숫자를 잼. 통과·실패가 없음)"],
   [/^order-src\/test\/regress\.mjs$/, "옛 화면과 견주는 도구 (--save 로 저장한 것이 있어야 함)"],
   [/-bench\.mjs$/, "걸린 시간을 재는 도구 (통과·실패가 없음, 5~10분)"],
@@ -32,9 +32,12 @@ const walk = (d) => (fs.existsSync(path.join(ROOT, d)) ? fs.readdirSync(path.joi
 const groupOf = (f) => (/^order-src\/test\/gas\//.test(f) ? "gas" : /^order-src\/(test\/gw|auto|gw)\//.test(f) ? "gw" : /^order-src\//.test(f) ? "app" : "tools");
 
 // ---------- 무엇을 돌리나 ----------
+// 내보내는 것(export)이 있고 다른 시험이 가져다 쓰는 파일은 시험이 아니라 틀. 말없이 빠지지 않게 '안 돌림' 줄에 보임
+const every = walk("order-src/test").filter((f) => f.endsWith(".mjs")), lent = new Set(every.flatMap((f) => [...read(f).matchAll(/(?:from|import\()\s*["'](\.{1,2}\/[^"']+)["']/g)].map((m) => path.posix.join(path.posix.dirname(f), m[1]))));
+const frame = (f) => lent.has(f) && /^export\s/m.test(read(f));
 const all = [], off = [];
 [...walk("order-src/test"), ...walk("order-src/auto").filter((f) => /\/test_[^/]*\.(py|mjs)$/.test(f)), ...walk("order-src/kuri").filter((f) => /\.test\.mjs$/.test(f)), ...walk("tools").filter((f) => /\.test\.mjs$|\/test_(?!all\.)[^/]*\.(py|mjs)$/.test(f))].filter((f) => /\.(mjs|py)$/.test(f)).sort().forEach((f) => {
-  const no = NOT.find((x) => x[0].test(f)); if (no) { if (no[1]) off.push({ f, group: groupOf(f), why: no[1] }); return; }
+  const no = NOT.find((x) => x[0].test(f)) || (frame(f) && [0, "다른 시험이 가져다 쓰는 틀"]); if (no) { if (no[1]) off.push({ f, group: groupOf(f), why: no[1] }); return; }
   const t = read(f), kv = f.endsWith(".mjs") ? kvWant(t) : "", args = kv === "file" ? [KV] : kv === "dir" ? [path.dirname(KV)] : [];
   all.push({ f, group: groupOf(f), kv, chrome: f.endsWith(".mjs") && uses(f), cmd: f.endsWith(".py") ? ["python3", f, ...args] : ["node", "--import", COVER, f, ...args] });
 });

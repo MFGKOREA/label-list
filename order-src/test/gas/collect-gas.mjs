@@ -64,6 +64,7 @@ const empty = (D, { T }) => { const t = at(T, "09:23"), z = (x) => ({ status: "d
   D.salesPush = { id: t - 40e3, at: t - 40e3, startAt: t - 35e3, doneAt: t, status: "done", kind: "recv", src: "pc", text: "읽음", parts: { recv: z("입고현황"), orders: z("주문현황"), xfer: z("매장간재고이동"), gross: { status: "done", doneAt: at(T, "08:52"), text: "읽음" } } }; };
 const six = (D) => { empty(D, { T: "2026-12-31" }); D.salesPush = { id: 5, at: at(Y, "10:00"), status: "done", doneAt: at(Y, "10:02"), kind: "gross" }; delete D.misXferScan; D.forecast[Y] = { fc: "100" }; delete D["menuDay." + Y]; delete D["setDay." + Y]; };
 
+ok("클라우드가 쓰는 칸은 보내기 잠금 밖 (예약 작업에는 표가 없음)", [["set", "salesPush"], ["merge", "salesPush"], ["set", "collectLog"], ["set", "schoolEv"], ["set", "promoEv"], ["append", "learnlog"]].every(([action, key]) => !G.lockNeed({ action, key }, null).length) && !G.salesBad(G.healReq([{ k: "recv", from: Y, to: Y }, { k: "orders", from: Y, to: Y }], null, N, "auto"), N));
 for (const [name, code] of [["옛 서버", OLD], ["지금 서버", path.join(ROOT, "apps-script/order/Code.gs")], ...process.argv.slice(2).map((p) => [p.split("/").slice(-4)[0], p])]) {
   const neu = /function gwTick_/.test(fs.readFileSync(code, "utf8")), who = neu ? "srv-heal" : "auto"; console.log(`— ${name}${neu ? " (스스로 채우는 새 판)" : " (스스로 못 채우는 판)"}`);
   let r = await day(code, N, () => {}); ok("빠진 것 없음 → 창 0, 기록 최신", r.code === 0 && !r.wins.length && r.log.r === "fresh", r);
@@ -74,6 +75,6 @@ for (const [name, code] of [["옛 서버", OLD], ["지금 서버", path.join(ROO
     r.wins.every((w) => w.ks.length <= 3) && r.st("recv") === "final" && r.st("orders") === "final" && (neu ? r.code === 2 && r.wins.length === 1 && r.log.r === "skip" : r.code === 0 && r.wins.length === 2 && r.all() && r.log.r === "ok"), { code: r.code, wins: r.wins, log: r.log, out: r.out });
   r = await day(code, N, (D, x) => { empty(D, x); D.misAgent.at = N - 3600e3; }, { pcOff: 1 }); ok("PC 꺼짐 → 요청 없음, 기록 pc_off", r.code === 2 && r.log.why === "pc_off" && r.D.salesPush.src !== "auto", { code: r.code, log: r.log, out: r.out });
   r = await day(code, N, (D, x) => { empty(D, x); D.misPush = { id: N - 20e3, at: N - 20e3, date: x.T, status: "running", by: "tab0", startAt: N - 15e3, n: 3 }; }, { wait: 4 }); ok("발주 전송 중 → 수집 창 0, 기록 ordering", r.code === 2 && !r.wins.length && r.log.why === "ordering", { code: r.code, wins: r.wins, log: r.log, out: r.out });
-  if (neu) { r = await day(code, N, empty, { props: { GW_HEAL: "off" } }); ok("새 서버의 스스로 채우기를 끄면 → 예전처럼 여기서 부탁", r.code === 0 && r.wins.length === 1 && r.wins[0].src === "auto" && r.all(), { code: r.code, wins: r.wins, log: r.log, out: r.out }); }
+  if (neu) { r = await day(code, N, empty, { props: { GW_HEAL: "off", GW_LOCK: "on" } }); ok("새 서버의 스스로 채우기를 끄면 → 예전처럼 여기서 부탁 (보내기 잠금이 켜져 있어도 표 없이)", r.code === 0 && r.wins.length === 1 && r.wins[0].src === "auto" && r.all(), { code: r.code, wins: r.wins, log: r.log, out: r.out }); }
 }
 console.log(bad ? `\n실패 ${bad} / ${n}` : `\n모두 통과: ${n}`); fs.rmSync(TMP, { recursive: true, force: true }); process.exit(bad ? 1 : 0);

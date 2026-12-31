@@ -37,6 +37,9 @@ put("order-src/test/hang.mjs", 'console.log("✓ 하나");setTimeout(() => {}, 3
 r = run("--app", "--only", "hang"); ok("끝나지 않는 시험은 정한 시간에 끊고 실패", r.c === 1 && /hang\.mjs.*안에 못 끝냄/.test(r.o), r.o); del("order-src/test/hang.mjs");
 put("slot.sh", 'sleep 3; "$@"\n'); put("order-src/test/web.mjs", '/* chromium */ console.log("2/2 통과");\n'); env = { TEST_LIMIT: "2", TEST_SLOT: "bash slot.sh" };
 r = run("--app", "--only", "web"); ok("크롬 차례를 기다린 시간은 시험 시간으로 안 셈", r.c === 0 && /✓ web\.mjs {2}2\/2 {2}[01]초/.test(r.o), r.o); del("order-src/test/web.mjs"); env = {};
+put("order-src/test/lab.mjs", "export const two = () => 2;\n"); put("order-src/test/uses.mjs", 'import { two } from "./lab.mjs";\nconsole.log(two() === 2 ? "통과 틀을 씀" : "실패");\n');
+r = run("--app"); ok("다른 시험이 가져다 쓰는 틀은 시험으로 안 돌리되 '안 돌림' 줄에 보임", r.c === 0 && !line(r.o, "lab.mjs") && /✓ uses\.mjs/.test(r.o) && / - .*lab\.mjs.*틀/.test(r.o), r.o); del("order-src/test/uses.mjs");
+r = run("--app"); ok("아무도 안 쓰는 파일은 내보내는 것이 있어도 시험으로 봄(말없이 빠지지 않음)", r.c === 1 && /lab\.mjs.*아무것도 보지 않고/.test(r.o), r.o); del("order-src/test/lab.mjs");
 r = run("--quik"); ok("잘못 친 말이면 쓰는 법만 보이고 안 돎", r.c === 2 && /--quick/.test(r.o) && !/✓ good/.test(r.o), r.o);
 r = run("--app", "--only", "없는시험"); ok("고른 시험이 하나도 없으면 통과가 아니라 끝값 2", r.c === 2, r.o);
 fs.rmSync(D, { recursive: true, force: true });

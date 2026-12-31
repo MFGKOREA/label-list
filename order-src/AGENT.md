@@ -86,18 +86,18 @@
 
 **배포 차례** (12:30~14:45 발주 · 21:00~21:40 마감에는 하지 않는다)
 1. 서버 먼저: `node tools/test_all.mjs --gas` → main → `self_update` → `?api=1&status=1`의 `build`가 새것인지
-2. 솜씨·앱: `python3 tools/gw_core.py` → `python3 order-src/build.py` → `python3 tools/gw_release.py`(새 판 이름 · 지문 `gw-rel.json`) → `node tools/test_all.mjs` → `python3 tools/guard.py --staged` → main 푸시 → 1~2분 뒤 실제 주소의 `gw-rel.json`에서 `v` 확인 → 다음 실제 전송의 `misPush.sv`·`tm`을 봄
+2. 솜씨·앱: `python3 tools/gw_core.py` → `python3 order-src/build.py` → `python3 tools/gw_release.py`(새 판 이름 · 지문 `gw-rel.json`) → `python3 tools/gw_zip.py` ※(확장에 든 같은 묶음과 예비 솜씨 `kit/`을 맞춤 · 늘 마지막) → `node tools/test_all.mjs` → `python3 tools/guard.py --staged` → main 푸시 → 1~2분 뒤 실제 주소의 `gw-rel.json`에서 `v` 확인 → 다음 실제 전송의 `misPush.sv`·`tm`을 봄
    - 솜씨 네 파일을 한 글자라도 고치고 `gw_release.py`를 안 돌리면 매장 PC가 '지문이 다름'으로 새 글을 안 쓰고 지난 정상본을 쓴다(`mis.js`는 `mis-agent.js` 2.0이, 세 파일 모두는 확장 2.0 ※이 봄 · `test_all`이 먼저 잡음)
-   - 처음 한 번: 판 1.0.0 목록(지금 매장에서 도는 글의 지문)을 **따로 한 커밋**으로 먼저 올린 뒤 2.0.0을 올린다(한 커밋으로 합치면 `--rollback 1.0.0`이 안 됨)
-3. 확장 zip은 KM이 매장 PC에 깔 때만(`python3 tools/gw_zip.py` ※). `gw-ver.json`의 `minVer`는 새 확장이 **깔린 것을 확인한 뒤**, 솜씨가 그 기능을 꼭 쓸 때만 올린다(먼저 올리면 "확장이 낮아요" 헛알림)
+   - 처음 한 번: 2.0 앞의 글(지금 매장에서 도는 것)로 만든 목록 1.0.1을 **따로 한 커밋**으로 먼저 올린 뒤 2.0.0을 올린다(커밋을 하나로 합치면(squash) `--rollback`이 앞 판을 git 기록에서 못 찾음)
+3. 확장: zip은 만들어 두기만 하고 까는 것은 KM. `gw-ver.json`의 `minVer`는 새 확장이 **깔린 것을 확인한 뒤**, 솜씨가 그 기능을 꼭 쓸 때만 올린다(먼저 올리면 "확장이 낮아요" 헛알림)
 
-**되돌리기**: 솜씨 `python3 tools/gw_release.py --rollback [판]` → `node tools/test_all.mjs --gw --quick` → 커밋·푸시(발주 시간에도 됨, 다음 실행부터 앞 판) · 서버가 하는 일만 끄기 = 위 속성을 off · 서버 코드 = Apps Script 배포 관리에서 이전 버전(새 솜씨 + 옛 서버도 돌아감) · 발주가 급하면 폰의 [MIS 목록 복사]로 직접 넣기.
+**되돌리기**: 솜씨 `python3 tools/gw_release.py --rollback [판]` → `--check`가 ✓면 바로 커밋·푸시(발주 시간에도 됨, 다음 실행부터 앞 판. 그때 매장에서 돌던 글 그대로인지는 도구가 지문으로 봄 · 새 판의 시험이 앞 판에서 실패하는 것은 정상) · 서버가 하는 일만 끄기 = 위 속성을 off · 서버 코드 = Apps Script 배포 관리에서 이전 버전(새 솜씨 + 옛 서버도 돌아감) · 발주가 급하면 폰의 [MIS 목록 복사]로 직접 넣기.
 
 **지킬 것**: 매장 창을 지금보다 자주 띄우지 않는다(11/20 KM) · 창은 화면 왼쪽 절반(12/5 KM) · 새 종류의 알림·창·잠금은 기본 끔으로 만들고 KM이 켠다 · 어느 쪽이 먼저 새 판이 되어도(옛 확장 1.19.2·옛 폰 화면·옛 서버) 돌아가야 한다.
 
 ## 3. 도구
 
-- **시험은 한 명령으로**: `node tools/test_all.mjs` (`--quick` 크롬 없는 것만 약 3분 · 묶음 `--gw` `--gas` `--app` `--tools` · `--only 글자` · `--kv <시트 사본>`이면 사본이 있어야 도는 시험까지). 시험 파일을 찾아 저절로 돌리고, 바깥 주소를 막고(`order-src/test/hermetic.mjs`), 말없이 건너뛴 시험·아무것도 안 본 시험도 실패로 센다. 하나만 돌릴 때는 `node --import ./order-src/test/hermetic.mjs <시험파일>`. 새 시험은 파일만 더하면 된다.
+- **시험은 한 명령으로**: `node tools/test_all.mjs` (`--quick` 크롬 없는 것만 약 3분 · 묶음 `--gw` `--gas` `--app` `--tools` · `--only 글자` · `--kv <시트 사본>`이면 사본이 있어야 도는 시험까지). 시험 파일을 찾아 저절로 돌리고, 바깥 주소를 막고(`order-src/test/hermetic.mjs`), 말없이 건너뛴 시험·아무것도 안 본 시험도 실패로 센다. 하나만 돌릴 때는 `node --import ./order-src/test/hermetic.mjs <시험파일>`. 새 시험은 파일만 더하면 된다(여럿이 가져다 쓰는 틀은 `export`가 있으면 저절로 빠지고 표의 '안 돌림'에 보임). 이 도구가 정말 잡는지는 `node tools/test_runner.mjs`.
 - GW 시험이 있는 곳: 공통 규칙 `test/gw/core/*.mjs` · 지어낸 60일을 시계처럼 돌려 보기 `test/gw/core/world.mjs`(아침 자료가 다 찬 날 비율 · 하루 창 수 · 헛알림과 놓친 알림) · 계획 `test/gw/plan.test.mjs` · 확장의 판단 `auto.test.mjs`(상시)·`periodic.test.mjs`(당일·마감) · 진짜 확장 + 가짜 서버 `test/gw/e2e-*.mjs`.
 - `python3 order-src/auto/collect.py [--dry]` — 아침 뒷받침 수집. 무엇이 빠졌는지는 `auto/gw.mjs` → `GWC`에 물음. 끝 코드 0 최신/받음 · 2 건너뜀 · 3 시트 비정상 · 4 못 받음. 시험 `auto/test_collect.py`(가짜 시트·가짜 PC) · `test/gas/collect-gas.mjs`(진짜 Code.gs에 물려서).
 - `node order-src/auto/learn.mjs [--log] [--final] [--dry]` — 어제 채점(Forecast 오차, 예상 재고 적중·WAPE, 한쪽으로 쏠린 품목). `--log`면 학습 기록에 하루 한 줄.
@@ -213,7 +213,7 @@ KM에게 먼저 묻는다:
 - Forecast를 같은 요일 최근 실제 쪽으로 25% 당기기.
 - 안전재고 바닥 올리기(품절 위험 줄지만 남는 양이 늘어남).
 - 입고 뒤 여유분 상한.
-- **GW Agent 2.0에서 KM이 정할 것**(코드는 있고 기본은 끔): 보내기 잠금 켜기(+비밀번호 바꾸기) · 휴대폰 알림 새 종류와 때 · 아침 세 줄 요약(`alert.mjs --brief`) · 늦은 마감 읽기(`cfg-1`의 `close2`, 밤에 창 하나 더) · 확장 2.0.0 설치와 스스로 갱신 ※ · 처음 보는 확인창·단위 다름·큰 수량에서 멈춤(`…Block`) · 모를 때 AI 진단(`GW_DOC`, 요금) · 올릴 때 자동 시험(GitHub Actions)과 main 보호(초안 `docs/ci/pr-check.yml`).
+- **GW Agent 2.0에서 KM이 정할 것**(코드는 있고 기본은 끔): 보내기 잠금 켜기(+비밀번호 바꾸기) · 휴대폰 알림 새 종류와 때 · 아침 세 줄 요약(`alert.mjs --brief`) · 늦은 마감 읽기(밤에 창 하나 더 · 자리 `cfg-1`의 `close2`만 있고 창을 여는 코드는 아직 없음) · 확장 2.0.0 설치와 스스로 갱신 ※ · 처음 보는 확인창·단위 다름·큰 수량에서 멈춤(`…Block`) · 모를 때 AI 진단(`GW_DOC`, 요금) · 올릴 때 자동 시험(GitHub Actions)과 main 보호(초안 `docs/ci/pr-check.yml`).
 - HR 감시 액션(`boh-schedule-request-watcher`)이 원격 브라우저 대신 시트 `hrStatus`를 보게 바꾸기(11/14에 남긴 일, 됐는지 확인 필요).
 
 - (11/14 검증, 보류 — 11/14 KM "오케이" = 보류 그대로) **포션 프랩 통과 + 메뉴 하나뿐인 카테고리 중복 제거** — 둘 다 맞는 수정이지만 예상 재고 이득이 없어 보류.

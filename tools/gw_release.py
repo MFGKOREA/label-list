@@ -114,8 +114,8 @@ def rollback(to, at):
     for f in FILES:
         (ROOT / f).write_bytes(data[f])
     write(to, at, data, flat(cur))
-    print(f"✓ {cur.get('v')} → {to} 로 되돌림 (파일 {len(FILES)}개). 이제 시험(node tools/test_all.mjs --gw --quick) 뒤 커밋·푸시하면 다음 실행부터 앞 판이 돎")
-    print("  공통 규칙 원본(order-src/gw/core)은 그대로라 gw_core.py --check 는 어긋난다고 나옴 → 원본을 고쳐 새 판을 낼 때 맞춰짐")
+    print(f"✓ {cur.get('v')} → {to} 로 되돌림 (파일 {len(FILES)}개, 그때 매장에서 돌던 글 그대로인 것을 지문으로 확인). --check 가 ✓ 면 바로 커밋·푸시 → 다음 실행부터 앞 판이 돎")
+    print("  새 판의 시험과 gw_core.py --check 는 앞 판과 어긋나는 것이 정상(새 동작을 보는 시험이라). 까닭을 고친 뒤 새 판을 낼 때 모두 통과시킬 것")
     return 0
 
 

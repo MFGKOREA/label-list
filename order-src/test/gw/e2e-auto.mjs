@@ -61,7 +61,7 @@ console.log(`# 확장 ${ver} · 시험 시간대 ${TZ} · 오늘 ${T} · 어제 
 const LIM = { autoEvery: 4000, autoIdle: 4000, autoAnyTime: true }; // 시험: 4초마다 확인, 발주 시간대·밤에도
 
 // 1) 스스로 요청: 어제 매출이 비었고 계획에 메뉴 살펴보기가 있음 → 한 요청에 둘 다, 그리고 창을 열어 일을 시작
-await setSt({ id: "tester", pw: "pw123", on: true, auto: true, tries: [], limits: LIM, autoSt: { next: 0 } });
+await setSt({ id: "tester", pw: "pw123", on: true, auto: true, per: false, tries: [], limits: LIM, autoSt: { next: 0 } }); // per: false = 여기서는 상시 수집만 봄 (짝수 시 정각 무렵에 돌리면 당일 되풀이 요청이 끼어들어 시각에 따라 실패했음 · 12/31 18시 확인, 1.19.2 도 같음)
 const r1 = await until(() => pcReqs()[0], 75000);
 const q1 = r1 && r1.value;
 ok(!!q1 && q1.status === "pending" && q1.to === Y && !q1.kind && q1.also && q1.also.scout && !q1.also.menu, "어제 매출이 비면 PC가 스스로 요청 (매출 + 메뉴 살펴보기를 한 요청에)", JSON.stringify(q1));
