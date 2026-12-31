@@ -72,7 +72,7 @@
 4. **알림** — `GWC.alerts`(전송 멈춤 · PC가 안 받음 · 오래 걸림 · 최종 대조 다름 · 12:05 준비 점검 · 자료 못 읽음 · 마감 못 읽음). 같은 일은 한 번, 하루 6개까지. 기본은 기록만(`GW_ALERT` log). 지금 나가는 폰 알림은 `alert.mjs`의 86 위험·상황판 빨강뿐.
 5. **잠금** — 등록한 폰·승인한 매장 PC·도우미만 발주에 닿는 칸을 쓰게 한다. 기본은 막지 않고 '막았을 것'만 셈(`GW_LOCK` log), 켜는 것은 KM이 폰 설정 › 기기 등록에서 ※(매장 PC가 등록돼 있어야 켜짐). 표(토큰)는 기기에만, 서버에는 지문만.
 
-**켜고 끄는 것**: 서버 스크립트 속성 `GW_HEAL` on|shadow|off · `GW_ALERT` log|on|off · `GW_LOCK` log|on|off · `GW_DOC` off|on(모르는 원인일 때 AI 진단). 맨 앞이 속성이 없을 때 값. 계획의 일 하나를 끄려면 `gw-plan.json` 그 줄에 `"off": 1`. 멈춤 규칙(처음 보는 확인창 `dlgBlock` · 단위가 바뀜 `unitBlock` · 화면 모양이 달라짐 `printBlock` · 평소와 다른 수량 `warnBlock`)은 `cfg-1`에서 0 = 기록만, 1 = 멈춤.
+**켜고 끄는 것**: 서버 스크립트 속성 `GW_HEAL` on|shadow|off · `GW_ALERT` log|on|off · `GW_LOCK` log|on|off · `GW_DOC` off|on(모르는 원인일 때 AI 진단). 맨 앞이 속성이 없을 때 값. 계획의 일 하나를 끄려면 `gw-plan.json`에서 그 줄을 지운다(`"off": 1`은 마감 수집 `close`·미리 준비 창 `warm`에서만 통함. 다른 줄은 확장이 안 봐서 그대로 돎). 멈춤 규칙(처음 보는 확인창 `dlgBlock` · 단위가 바뀜 `unitBlock` · 화면 모양이 달라짐 `printBlock` · 평소와 다른 수량 `warnBlock`)은 `cfg-1`에서 0 = 기록만, 1 = 멈춤.
 
 **고장 났을 때 보는 차례**
 1. 폰 GW 상황판, 또는 `<발주 시트 주소>?api=1&gw=1`의 `health.rows`(까닭 `why`·할 일 `do`) → `heal.stuck`(더 해도 안 되는 것) → `runs`(실행 장부 40줄). 답이 시트 전체로 오면 옛 서버다 → `?api=1&status=1`의 `build`를 본다. 값은 옮겨 적지 않는다.

@@ -28,6 +28,9 @@ eq("이상한 값은 그 칸만 기본값", C({ deadline: "24:99", dlgBlock: "1"
 const ROOT = new URL("../../../", import.meta.url), AG = fs.readFileSync(new URL("order-src/AGENT.md", ROOT), "utf8"), SEC = AG.slice(AG.indexOf("\n## 2-1. "), AG.indexOf("\n## 3. ")), WHO = [...SEC.matchAll(/^ {3}- `(auto|pc|phone|dev)`\(([^)]*)\)/gm)];
 eq("안내의 원인 묶음 = 원인 표(who)", [WHO.map((m) => m[1]).join(), WHO.flatMap((m) => m[2].match(/[a-z]+/g).filter((k) => (G.CODES[k] || {}).who !== m[1]))], ["auto,pc,phone,dev", []]);
 eq("안내에 적은 파일이 있음", [...SEC.matchAll(/((?:order-src|tools|docs|gw-agent|apps-script)\/[\w./-]+\.\w+)(`? ※)?/g)].filter((m) => !m[2] && !fs.existsSync(new URL(m[1], ROOT))).map((m) => m[1]), []);
+// ---------- 끄기: off 는 확장이 마감 수집·미리 준비 창에서만 봄 → 다른 줄에 적으면 껐다고 믿는데 그대로 도는 일이 생김 ----------
+{ const J = (k) => PLAN.map((j) => (j.kind === k ? { ...j, off: 1 } : j)); ok("확장은 off 를 적은 주문현황 줄을 그대로 하고, 마감 수집 줄은 쉼 (그래서 아래 검사가 있음)", [EXT, extOf("")].every((E) => ask(E, J("orders"), "10:13", GROSS_DONE).includes("orders") && !E.closeCfg(J("close")) && E.closeCfg(PLAN))); }
+eq("off 가 적힌 줄은 close·warm(·cfg) 뿐", PLAN.filter((j) => "off" in j && !/^(close|warm|cfg)$/.test(j.kind)).map((j) => j.id), []);
 // ---------- 두 안 견주기 (서버·클라우드·스크립트가 모두 옛 판일 때 60일 × 6번. 새 서버는 스스로 채워 계획 숫자에 덜 매임) ----------
 const SEEDS = [1, 2, 3, 4, 5, 6], av = (plan, o) => { const a = SEEDS.map((seed) => sum(run({ seed, days: 60, plan, server: "old", cloud: "old", script: "old", ...o }))), f = (k) => Math.round((10 * a.reduce((s, x) => s + x[k], 0)) / a.length) / 10; return { f945: f("f945"), f1215: f("f1215"), win: Math.round((100 * a.reduce((s, x) => s + x.win, 0)) / a.length) / 100 }; };
 const R = { "지금까지 2·1": av(OLDP), "1.85·0.85": av(P(1.85, 0.85)), "파일의 값": av(PLAN) }; Object.keys(R).forEach((k) => console.log(`  ${k}: 09:45 앞 다 참 ${R[k].f945}% · 12:15 앞 ${R[k].f1215}% · 창 하루 ${R[k].win}개`)); const [a, b, c] = Object.values(R);
