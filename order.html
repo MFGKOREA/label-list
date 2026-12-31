@@ -8095,7 +8095,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   let regBusy = false, regSoon = 0, regWas = "";
   const regYm = () => invDay().slice(0, 7);
   /* 12/31 KM "합계.MIS 옆에 검증탭 만들어 · 전송하고 특이사항" · "0이거나 입력 없는 품목은 검증탭에 깔끔하게 표시" */
-  function invCheck(M, T, EXP) {
+  /* 12/31 KM "예상재고는 제외": 예상 재고와 견주는 칸은 넣지 않음 (원자재 탭의 확인 필요에만) */
+  function invCheck(T) {
     const R0 = db.invPushRes, P = db.invPush || {}, R = R0 && R0.ym === regYm() ? R0 : null, D = { R, sec: [], n: 0, zero: [], zn: 0, foh: [] };
     const byCode = new Map(T.rows.map((r) => [String(r.code), r])), sent = new Map((R && String(P.id) === String(R.id) ? P.rows || [] : []).map((r) => [String(r[0]), r[1]]));
     const sec = (t, note, a, hot) => { if (a && a.length) { D.sec.push({ t, note, a, hot }); D.n += a.length; } }, u = (c) => { const r = byCode.get(String(c)); return r && r.mis ? r.mis.unit : ""; };
@@ -8106,7 +8107,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       const fail = new Set((R.bad || []).concat(R.skip || []).map((x) => String(x[0]))), r2 = (v) => Math.round(v * 100) / 100;
       sec("보낸 뒤 새로 넣거나 바꾼 품목", "아직 MIS에 없어요. [MIS 전송]을 다시 눌러 주세요.", sent.size ? T.rows.filter((r) => r.mis && r.fx && r.counted && r.misQ != null && !fail.has(String(r.code)) && !(sent.has(String(r.code)) ? Math.abs(sent.get(String(r.code)) - r2(r.misQ)) < 0.0051 : !r.misQ)).map((r) => [r.name, `${sent.has(String(r.code)) ? sent.get(String(r.code)) : "없음"} → ${r2(r.misQ)}${r.mis.unit}`]) : [], true);
     }
-    sec("예상 재고와 차이 큰 품목", "앱 예상과 많이 달라요. 다시 세어 보세요.", T.rows.filter((r) => r.it && r.counted && invOff(r.totE, EXP.get(r.key))).map((r) => [r.name, `${invF(r.totE)}${r.unit}`, `예상 ${invF(EXP.get(r.key))}${r.unit}`]));
     const L = db["ledgerMis." + regYm()]; /* 다음 달 초 비교수불부가 들어오면 실제 사용량과 이론 사용량도 */
     if (R && L && L.at > R.at) sec("이론보다 많이 다르게 쓴 품목", "MIS 비교수불부 기준이에요.", (L.rows || []).filter((r) => r.code && num(r.theo) > 0 && num(r.usage) != null && Math.abs(num(r.usage) - num(r.theo)) > Math.max(2, 0.4 * num(r.theo))).map((r) => [r.name, `${invF(num(r.usage))}${r.unit}`, `이론 ${invF(num(r.theo))}${r.unit}`]));
     if (R && R.zero) {
@@ -8243,7 +8243,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         if (cand.length) more = `<div class="inv-h"><span>목록에 없는 품목</span></div>` + cand.map((it) => `<div class="inv-add"><span class="inv-n">${esc(it.name)}<small>${esc(it.vendor || "")}</small></span><button type="button" class="inv-addbtn" data-invadd="${esc(it.key)}">추가</button></div>`).join(""); }
       box.innerHTML = (h || more ? h + more : "") || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 품목이 없어요" : "품목이 없어요"}</div>`;
     } else if (invTab === "chk") {
-      box.innerHTML = invCheckHtml(invCheck(M, T, EXP));
+      box.innerHTML = invCheckHtml(invCheck(T));
     } else if (invTab === "prep") {
       let h = "";
       preps.filter((x) => hit(x.name, x.pdf && x.pdf.name)).forEach((x) => {
@@ -8281,7 +8281,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         T.extra.length ? `목록 밖 품목으로 환산된 프랩 재료: ${T.extra.map((x) => `${esc(x.name)} ${invF(x.v)}${esc(x.unit)}`).join(", ")}` : "",
         todo.length ? `아직 안 센 MIS 품목 ${todo.length}개: ${todo.map((r) => esc(r.name)).join(" · ")}` : "",
       ].filter(Boolean);
-      let h = regHtml(inMis.length - noFx.length, invCheck(M, T, EXP));
+      let h = regHtml(inMis.length - noFx.length, invCheck(T));
       if (issues.length) h += `<details class="inv-issues"${noFx.length || !hasMis ? " open" : ""}><summary>확인할 것 ${issues.length}</summary><ul>${issues.map((x) => `<li>${x}</li>`).join("")}</ul></details>`;
       const tr = (r) => `<tr${!r.fx ? ' class="nofx"' : ""}><td>${esc(r.name)}<small>${esc(r.code)}${!r.fx || (r.fx && r.fx.soft) ? ` · 앱 1${esc(r.unit)} = MIS <input class="inv-fx" type="number" inputmode="decimal" step="any" min="0" data-fx="${esc(r.key)}" value="${r.fx ? esc(String(r.fx.f)) : ""}" aria-label="${esc(r.name)} 앱 1${esc(r.unit)}이 MIS 몇 ${esc(r.mis ? r.mis.unit : "")}"> ${esc(r.mis ? r.mis.unit : "")}` : ""}</small></td><td>${r.a != null ? invF(r.a) : ""}</td><td>${r.b ? invF(r.b) : ""}</td><td><b>${r.misQ != null ? invF(r.misQ) : "?"}</b><small>${esc(r.mis ? r.mis.unit : r.unit)}</small></td></tr>`;
       h += `<table class="inv-t"><thead><tr><th>품목</th><th>셈</th><th>프랩</th><th>MIS 재고</th></tr></thead><tbody>${inMis.map(tr).join("")}</tbody></table>`;
