@@ -67,7 +67,7 @@ test("C1", async () => {
 });
 const MJ = { from: D, to: D, src: "auto" };
 test("C2", async () => { // 아침: 확정값이 다름 → Gross 를 고친 뒤 창이 닫힘 → 다음 창이 메뉴·Set 을 이어서
-  const night = (await theNight()).d, w = await W.world(DAY(DG, [300, 4, 3, 2, 0], 40), { ...NEW, at: MORN }); carry(night, w); w.put("salesPush", { id: 9, at: w.now(), status: "pending", ...MJ });
+  const night = (await theNight()).d, w = await W.world(DAY(DG, [300, 4, 3, 2, 0], 40), { ...NEW, at: MORN }); carry(night, w); w.put("salesPush", { id: w.now(), at: w.now(), status: "pending", ...MJ });
   const p = await w.page("today-main.html"); await w.go(p); for (let i = 0; i < 240 && ((w.kv().salesPush.parts || {}).gross || {}).status !== "done"; i++) await p.waitForTimeout(100); await p.close(); const a = w.kv();
   ok(a.forecast[D].act === String(DG) && a.closeDay.ok === 1 && a.closeDay.diff === 60727 && same(a.closeDay.redo, { [D]: { menu: 1, sets: 1 } }) && a["menuDay." + D].at === night["menuDay." + D].at, "C2 Gross 가 밤 값과 달라 고쳤고 창이 닫힘 → 다시 읽을 날이 시트(closeDay.redo)에 남음", [a.closeDay, a.salesPush]);
   w.put("salesPush", { ...a.salesPush, status: "error", doneAt: w.now(), text: "창이 닫힘" });
