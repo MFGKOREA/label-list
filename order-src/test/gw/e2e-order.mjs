@@ -74,7 +74,7 @@ let fails = 0, n = 0; const ok = (c, m, extra) => { n++; console.log((c ? "통�
 console.log(`# 확장 ${ver} · 오늘 ${T} · 가짜 서버 127.0.0.1:${port} (진짜 서버로는 안 나감)`);
 
 // 설정: 로그인 정보(가짜)·켜짐, 상시 수집은 끔
-await setSt({ id: "tester", pw: "pw123", on: true, auto: false, tries: [] });
+await setSt({ id: "tester", pw: "pw123", on: true, auto: false, tries: [], closeSt: { day: new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), okAt: Date.now(), off: 1, planDay: "x" } }); // closeSt: 밤 21시대에 돌리면 마감 수집 창이 끼어들어 값이 섞임 → 오늘은 한 것으로
 // 폰에서 [GW 전송]을 누른 것처럼
 const t0 = Date.now();
 store.misPush = { date: T, id: t0, at: t0, status: "pending", n: 3 };

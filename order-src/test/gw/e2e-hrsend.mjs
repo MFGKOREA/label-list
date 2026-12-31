@@ -289,6 +289,14 @@ await spg.check("#weekOk"); await spg.click("#apply");
 await spg.waitForFunction(() => /저장 됨|저장 안 됨/.test(document.getElementById("out").textContent), null, { timeout: 60000 }).catch(() => {});
 const ap = await spg.evaluate(() => document.getElementById("out").textContent);
 ok(/저장 됨/.test(ap) && S.saves.length === 1 && S.week["90000001"].MON.code === "10" && S.week["90000001"].MON.on === "09:00" && S.week["90000002"].WED.code === "18" && S.week["90000002"].TUE.code === "10", "사이드패널 [반영 후 저장]: saveData() 한 번, 9:00→09:00, 시험이 수요일 주휴일 유지", ap.slice(0, 400) + " " + JSON.stringify(S.week["90000002"]));
+// (2.0.0) 공휴일이 낀 주: HR-01 — 근태 코드를 고르는 줄이 // 주석 뒤로 들어가 '공휴일'이 undefined 로 저장되던 것
+reset({ status: { 48: "EDIT" } });
+{
+  const HK = ["출근", "공휴일", "주휴일", "출근", "출근", "출근", "휴무"], r = await send({ employees: [emp("90000001", "시험일", HK), emp("90000002", "시험이"), emp("90000003", "시험삼", HK)] }), w1 = S.week["90000001"] || {}, w3 = S.week["90000003"] || {};
+  ok(r.res && r.res.ok, "공휴일이 낀 주도 저장까지", JSON.stringify(r.res && { ...r.res, log: undefined }));
+  ok(w1.TUE && w1.TUE.code === "19" && w3.TUE && w3.TUE.code === "19" && !w1.TUE.on, "공휴일 칸은 코드 19 · 시간 빈칸으로 저장", JSON.stringify([w1.TUE, w3.TUE]));
+  ok(!JSON.stringify(S.week).includes("undefined") && w1.WED.code === "18" && w1.SUN.code === "17" && w1.MON.code === "10", "다른 날(출근 10 · 주휴일 18 · 휴무 17)도 그대로", JSON.stringify(w1));
+}
 // 14) 진짜 서버로 안 나감 + 다른 칸은 안 건드림
 const hosts = [...new Set(hits.map((h) => h.split("/")[0]))];
 ok(hosts.every((h) => ["hr.pljec.cloud", "hr-board-teal.vercel.app", "script.google.com", "mfgkorea.github.io", "gw.madforgarlic.com", "mis.madforgarlic.com", "script.googleusercontent.com"].includes(h)), "요청은 모두 가짜 서버로 (" + hosts.join(", ") + ")");

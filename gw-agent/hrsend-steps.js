@@ -80,7 +80,8 @@ async function hrsStep(op, a) {
     const t0 = Date.now(); while (Date.now() - t0 < (ms || 10e3)) { if (done()) return true; await sleep(25); } return done();
   }
   // (1.17.6) 바뀐 값을 화면이 읽을 최소 한 틱 (300ms 고정 대기 대신)
-  const nextTick = () => new Promise((r) => { const f = () => setTimeout(r, 0); try { if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(f)); else f(); } catch (e) { f(); } });
+  //  (2.0.0) requestAnimationFrame 은 안 씀: 가려진 탭에서는 멈춰 있다가 사람이 그 탭을 보는 순간 이어져, '실패'라고 알린 뒤에 저절로 저장됐음 (HR-06)
+  const nextTick = () => sleep(0);
   // (1.17.2) 보낸 뒤 아직 답이 안 온 요청 · 저장 안 된 변경이 있는 행(사번)
   const pendingAjax = () => { const done = new Set(H.ajax.map((x) => x.id).filter(Boolean)), t = Date.now() - 60e3; return H.sent.filter((x) => x.t > t && !done.has(x.id)).map((x) => x.ep); };
   // (1.17.3) '저장 안 된 변경' = HR 저장(saveData)이 실제로 보내는 행 = workType U·I·D. kendo의 dirty·hasChanges는 HR 화면이 불러올 때 합계 칸을 스스로 채우며 켤 수 있어 안 봄
@@ -88,12 +89,31 @@ async function hrsStep(op, a) {
   const dirtyNos = (g) => { try { return [].slice.call(g.dataSource.data()).filter((r) => /^[UID]$/.test(String(r.workType || ""))).map((r) => String(r.emp_code)).slice(0, 40); } catch (e) { return []; } };
   const dsChanged = (g) => dirtyNos(g).length > 0;
   const kendoDirty = (g) => { try { return !!g.dataSource.hasChanges(); } catch (e) { return false; } };
+  //  (2.0.0) 원래 확인창은 한 번만 보관(H.conf0)했다가 되돌림. 예전엔 4초 안에 이어서 바꾸면 '바꿔 둔 것'을 원래 것으로 알고 되돌려, 그 뒤 사람이 누른 [공지]가 묻지 않고 지나갔음 (HR-07)
+  const confirmBack = () => { if (H.conf0) { window.confirm = H.conf0; H.conf0 = null; } };
   async function withConfirm(expect, fn) { // 이 단추에서 뜨는 예상 문구에만 "예", 끝나면 되돌림
-    const orig = window.confirm, seen = [];
+    const seen = [], my = (H.confN = (H.confN || 0) + 1);
+    if (!H.conf0) H.conf0 = window.confirm;
     window.confirm = function (m) { const s = String(m || ""); seen.push(s); return !!expect && expect.test(s); };
-    try { await fn(); } finally { setTimeout(() => { window.confirm = orig; }, 4000); }
+    try { await fn(); } finally { setTimeout(() => { if (H.confN === my) confirmBack(); }, 4000); }
     return seen;
   }
+  // (2.0.0) 화면에 보이는 주차 글자. 한 번 찾은 칸을 기억해 두고 그 칸 글자만 다시 읽음 (주차 이동마다 화면 전체를 훑지 않게)
+  const WEEKRE = /(\d{1,2})\s*주\s*\(\s*(\d{2})\/(\d{2})\s*~\s*(\d{2})\/(\d{2})\s*\)/;
+  let labEl = null;
+  const readLab = (el) => { const s = el.tagName === "INPUT" ? el.value : tx(el); const m = WEEKRE.exec(s || ""); return m && (s || "").length < 60 ? { text: m[0], no: +m[1], from: m[2] + "/" + m[3], to: m[4] + "/" + m[5] } : null; };
+  const label = () => {
+    if (labEl && document.documentElement.contains(labEl)) { const v = readLab(labEl); if (v) return v; labEl = null; }
+    for (const el of document.querySelectorAll("span, div, label, strong, p, input, button, a, td")) { if (!vis(el)) continue; const v = readLab(el); if (v) { labEl = el; return v; } } return null;
+  };
+  // (2.0.0) 쓰기 바로 앞·뒤에 '검색했던 그 주·그 사업장'인지 다시 봄. 검색과 저장 사이에 그 탭에서 주차가 바뀌면 다른 주를 덮어쓰고도 '됐다'고 했음 (HR-05)
+  const moved = () => {
+    const site = $id("hrt2325_search_site_code"); if (a.site && site && String(site.value) !== String(a.site)) return `사업장이 바뀌었어요 (화면 ${site.value}, 기대 ${a.site})`;
+    if (!a.week) return ""; const L = label(), sq = (x) => String(x || "").replace(/\s+/g, "");
+    return !L ? "화면에서 주차를 못 읽었어요" : sq(L.text) !== sq(a.week) ? `HR 화면 주차가 바뀌었어요 (지금 ${L.text}, 보내려던 주 ${a.week})` : "";
+  };
+  // (2.0.0) 시간이 다 돼 확장이 '실패'로 알린 단계는 뒤늦게라도 쓰지 않음: 확장이 H.halt 를 적거나 새 쓰기 단계가 시작되면 앞 단계는 멈춤 (HR-06)
+  const my = /^(cond|init|cardApply|final|done)$/.test(op) ? (H.op = (H.op || 0) + 1) : 0, halted = () => H.op !== my || H.halt === my;
   // ---- 팝업(#hrt2325_pop_sub, Bootstrap 3.3.5 modal) 열림·닫힘 (11/16 KM: 닫힘에 약 0.36초) ----
   const modal = () => { try { return $ && $("#hrt2325_pop_sub").data("bs.modal"); } catch (e) { return null; } };
   const backdrops = () => document.querySelectorAll(".modal-backdrop").length;
@@ -145,8 +165,8 @@ async function hrsStep(op, a) {
     return (!!idIn && !!btn) || (pw.length > 0 && /^\/main\/login/.test(location.pathname));
   };
 
-  if (op === "done") { H.quiet = false; if (!popClosed()) { if (popOpen()) await closePop(); else await unstick(); } return { ok: true, clean: popClosed() }; } // 어떻게 끝나든 팝업·덮개를 정리
-  H.quiet = true; // 자동으로 도는 동안 alert 창은 띄우지 않고 문구만 받아 둠
+  if (op === "done") { H.quiet = false; confirmBack(); if (!popClosed()) { if (popOpen()) await closePop(); else await unstick(); } return { ok: true, clean: popClosed() }; } // 어떻게 끝나든 팝업·덮개를 정리
+  if (/^(cond|init|cardApply|final|learnCodes|open)$/.test(op)) H.quiet = true; // 자동으로 누르는 동안만 alert 창은 띄우지 않고 문구만 받아 둠 (끝나면 done 이 되돌림). 보기만 하는 단계는 사람 창을 안 건드림 (HR-15)
 
   if (op === "probe") {
     return { ok: true, login: loggedOut(), loggedIn: loggedIn(), menu: !!document.querySelector("a[menu-app-id]"), screen: !!$id("hrt2325_btn_search"), api: !!window.hrt2325, jq: !!$ };
@@ -193,13 +213,6 @@ async function hrsStep(op, a) {
     }
     if (String(hid.value) !== a.dept) return fail("week", `소속구분을 ${a.dept || "전체(빈칸)"}로 못 맞췄어요 (지금 ${hid.value || "빈칸"})`);
     const md = (d) => d.slice(5, 7) + "/" + d.slice(8, 10);
-    const WEEKRE = /(\d{1,2})\s*주\s*\(\s*(\d{2})\/(\d{2})\s*~\s*(\d{2})\/(\d{2})\s*\)/; // (1.17.6) 한 번 찾은 칸을 기억해 두고 그 칸 글자만 다시 읽음 (주차 이동마다 화면 전체를 훑지 않게)
-    let labEl = null;
-    const readLab = (el) => { const s = el.tagName === "INPUT" ? el.value : tx(el); const m = WEEKRE.exec(s || ""); return m && (s || "").length < 60 ? { text: m[0], from: m[2] + "/" + m[3], to: m[4] + "/" + m[5] } : null; };
-    const label = () => {
-      if (labEl && document.documentElement.contains(labEl)) { const v = readLab(labEl); if (v) return v; labEl = null; }
-      for (const el of document.querySelectorAll("span, div, label, strong, p, input, button, a, td")) { if (!vis(el)) continue; const v = readLab(el); if (v) { labEl = el; return v; } } return null;
-    };
     const want = { from: md(a.weekStart), to: md(a.weekEnd) };
     const yyyy = () => +(($id("hrt2325_yyyy") || {}).value || a.weekStart.slice(0, 4));
     const toDate = (mmdd) => { const y = yyyy(), c = [y - 1, y, y + 1].map((yy) => Date.parse(`${yy}-${mmdd.replace("/", "-")}T00:00:00Z`)), t = Date.parse(a.weekStart + "T00:00:00Z"); return c.reduce((b, x) => (Math.abs(x - t) < Math.abs(b - t) ? x : b), c[1]); };
@@ -213,6 +226,7 @@ async function hrsStep(op, a) {
     }
     if (!L) return fail("week", "주차 표시(예: 48주(11/23~11/29))를 화면에서 못 찾았어요");
     if (!(L.from === want.from && L.to === want.to)) return fail("week", `주차를 ${want.from}~${want.to}로 못 맞췄어요 (지금 ${L.text})`);
+    if (halted()) return fail("week", "시간이 지나 멈춘 전송이에요");
     const m0 = mark();
     tap($id("hrt2325_btn_search"));
     const ax = await waitAjax(m0, "getMasterList_prc", 15e3);
@@ -231,9 +245,14 @@ async function hrsStep(op, a) {
     return { ok: true, week: L.text, dept: hid.value, status: ax.st || [], moves, mainEmp, init: !off($id("hrt2325_btn_init")), ajax: [{ ep: ax.ep, http: ax.http, rc: ax.rc }] };
   }
 
+  const mainGrid = () => { const el = $id("hrt2325_info_list_html"); return el && $ ? $(el).data("kendoGrid") : null; };
+  const DAYS7 = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
   if (op === "init") { // allowInit일 때만: 업로드 전에 초기화 (미래 주차에서만 켜짐)
     const b = $id("hrt2325_btn_init");
     if (!b || off(b)) return fail("week", "[초기화] 단추가 꺼져 있어요 (지난 주차는 초기화 불가)");
+    const g0 = mainGrid(), filled = g0 ? [].slice.call(g0.dataSource.data()).filter((r) => DAYS7.some((D) => String(r[D + "_time_item_code_p"] || ""))).length : 0;
+    if (!g0 || filled) return fail("week", g0 ? `표에 이미 넣은 값이 있어(${filled}명) 초기화하지 않았어요 — 초기화하면 다른 부서가 넣은 것까지 지워져요` : "메인 표를 못 읽어 초기화하지 않았어요", { code: "hasdata" }); // HR-19
+    { const w = moved(); if (w || halted()) return fail("week", w || "멈춤", { code: "moved" }); }
     const m0 = mark(); const seen = await withConfirm(/기존에 등록된 자료가 있다면 삭제 후 초기화/, async () => { tap(b); });
     if (seen.length && !/기존에 등록된 자료가 있다면 삭제 후 초기화/.test(seen[0])) return fail("week", "초기화 확인 문구가 달라 멈춤: " + seen[0]);
     const r = await waitMsg(m0, /초기화|완료|되었습니다/, 15e3); await idle(800);
@@ -242,8 +261,6 @@ async function hrsStep(op, a) {
   }
 
   // ---- 카드 입력 (11/17 KM: 업로드 방식은 쓰지 않음) — 메인 표(#hrt2325_info_list_html) 행 모델에 값을 넣고 workType='U' → [저장] 한 번 ----
-  const mainGrid = () => { const el = $id("hrt2325_info_list_html"); return el && $ ? $(el).data("kendoGrid") : null; };
-  const DAYS7 = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
   if (op === "settle") { // (1.17.2) 저장 뒤 HR 화면이 서버 응답·표 다시 불러오기(getMasterList_prc)를 끝낼 때까지 기다림 — 그 전에 검색·검사하면 저장 중인 표를 '남의 변경'으로 봄
     const t0 = Date.now(), ms = a.ms || 20e3;
     const lastSave = (() => { for (let i = H.ajax.length - 1; i >= 0; i--) if (H.ajax[i].ep === "saveData_prc") return i; return -1; })();
@@ -333,12 +350,11 @@ async function hrsStep(op, a) {
   const dialogs = () => [...document.querySelectorAll(".k-dialog, .k-window, [role=dialog]")].filter(vis).map((x) => clean(tx(x))).filter(Boolean);
 
   if (op === "panelInfo") { // 사이드패널: 지금 HR 탭이 주간스케쥴(시간)인지, 몇 주인지 (읽기만)
-    const re = /(\d{1,2})\s*주\s*\(\s*(\d{2})\/(\d{2})\s*~\s*(\d{2})\/(\d{2})\s*\)/;
-    let lab = null; for (const el of document.querySelectorAll("span, div, label, input, button, a, strong, p, td")) { if (!vis(el)) continue; const t = el.tagName === "INPUT" ? el.value : tx(el); const m = re.exec(t || ""); if (m && (t || "").length < 60) { lab = m; break; } }
+    const L = label(), lab = L ? WEEKRE.exec(L.text) : null;
     const g = mainGrid(), y = +(($id("hrt2325_yyyy") || {}).value || new Date().getFullYear());
     let weekStart = "";
     if (lab) { const cands = [y - 1, y, y + 1].map((yy) => `${yy}-${lab[2]}-${lab[3]}`).filter((d) => !isNaN(Date.parse(d + "T00:00:00Z"))); const want = Date.parse(`${y}-07-01T00:00:00Z`); weekStart = cands.sort((p1, p2) => Math.abs(Date.parse(p1 + "T00:00:00Z") - Date.parse(`${y}-${lab[2]}-${lab[3]}T00:00:00Z`)) - Math.abs(Date.parse(p2 + "T00:00:00Z") - Date.parse(`${y}-${lab[2]}-${lab[3]}T00:00:00Z`)))[0]; if (+lab[1] === 1 && lab[2] === "12") weekStart = `${y - 1}-${lab[2]}-${lab[3]}`; void want; }
-    return { ok: true, screen: !!g, week: lab ? lab[0] : "", weekStart, rows: g ? g.dataSource.data().length : 0, dept: (($id("hrt2325_dept_category") || {}).value || "") };
+    return { ok: true, screen: !!g, week: lab ? lab[0] : "", weekStart, rows: g ? g.dataSource.data().length : 0, dept: (($id("hrt2325_dept_category") || {}).value || ""), site: (($id("hrt2325_search_site_code") || {}).value || "") };
   }
 
   if (op === "cardDiff") { // 미리보기: 바뀔 칸만 (아무것도 안 바꿈)
@@ -350,7 +366,9 @@ async function hrsStep(op, a) {
   if (op === "cardApply") { // 바뀐 칸만 행 모델에 직접 → 그 행 workType 'U' → hrt2325.saveData() 직접 → 다시 읽어 확인
     const tStart = Date.now(), tm = {}; // (1.17.7) 구간별 걸린 ms (다음 실측에서 어디가 느린지 바로 보이게)
     const g = mainGrid(); if (!g) return fail("save", "메인 표를 못 읽었어요");
+    if (a.emps.some((e) => e.days.some((d) => !/^\d{1,4}$/.test(String(d.code))))) return fail("save", "근태 코드를 모르는 칸이 있어 저장하지 않았어요", { code: "nocode" }); // HR-01: 'undefined' 같은 글자가 그대로 저장되던 것을 여기서도 막음
     for (let k = 0; k < 60 && pendingAjax().length; k++) await sleep(30);
+    { const w = moved(); if (w) return fail("save", `${w} — 넣지 않고 멈춤`, { code: "moved" }); }
     if (dsChanged(g)) { const dr = await dropOwnRows(g, a.own); if (dr.dirty) return fail("save", `HR 표에 저장 안 된 변경이 ${dr.dirtyNos.length || "몇"}행 있어요${dr.dirtyNos.length ? " (사번 " + dr.dirtyNos.slice(0, 5).join(", ") + (dr.dirtyNos.length > 5 ? " 외" : "") + ")" : ""} — 이 확장이 방금 저장한 값이 아니라 누가 화면에서 고치는 중일 수 있어 멈춤. 주차 상태 EDIT(작성 중)와는 다른 것. [검색]으로 새로 고친 뒤 다시`, { code: "dirty", dirtyNos: dr.dirtyNos }); if (dr.dropped) { note("msg", `저장 전 변경 표시 ${dr.dropped}행은 방금 저장한 행이라 지움`); H.droppedOwn = dr.dropped; } }
     const df = diffOf(g, a);
     tm.diff = Date.now() - tStart;
@@ -382,6 +400,7 @@ async function hrsStep(op, a) {
     tm.apply = Date.now() - tApply;
     await nextTick(); // (1.17.6) 값은 이미 모델에 있음 — 화면이 한 틱 돌게만 (300ms 고정 대기 대신)
     const m0 = mark(), dlg0 = new Set(dialogs());
+    { const w = halted() ? "시간이 지나 멈춘 전송이에요" : moved(); if (w) { try { g.dataSource.cancelChanges(); } catch (e) {} rows.forEach((r) => { if (touched.has(String(r.emp_code)) && r.workType === "U") r.workType = ""; }); return fail("save", `${w} — 저장하지 않고 멈춤`, { code: halted() ? "halted" : "moved", changes: [] }); } } // 이 확인과 저장 사이에는 쉬는 곳이 없음
     const seen = await withConfirm(/저장/, async () => { try { window.hrt2325.saveData(); } catch (e) { note("msg", "saveData 오류: " + (e && e.message)); } });
     // 확인: 서버에서 다시 받은 표(바꾼 행의 workType이 비고, 값이 입력값과 같음). 오류: 새 대화창·오류 문구·returnCode
     const tSave = Date.now(), t0 = tSave; let bad = null, okNow = false, why = "";
@@ -393,6 +412,7 @@ async function hrsStep(op, a) {
       // (1.17.6) 저장 응답 뒤 표를 다시 불러오면(getMasterList_prc) 서버 값을 봄. 값이 아직 안 맞으면 그 불러오기를 최대 1.2초 기다렸다가 판정 (예전처럼 workType 비고 값이 맞으면 바로 통과)
       const sv = H.ajax.slice(m0.a).find((x) => x.ep === "saveData_prc"), re = H.ajax.slice(m0.a).filter((x) => x.ep === "getMasterList_prc");
       const reloaded = re.length && (!sv || re[re.length - 1].t >= sv.t);
+      const w2 = moved(); if (w2 && sv) { why = `저장 요청은 보냈지만 ${w2} · 확인을 못 했어요. HR에서 그 주를 열어 봐 주세요`; break; }
       const g2 = mainGrid(); if (!g2) continue;
       const by2 = new Map([].slice.call(g2.dataSource.data()).map((r) => [String(r.emp_code), r]));
       const fresh = [...touched].every((no) => { const r = by2.get(no); return r && (r.workType == null || r.workType === ""); });
@@ -444,7 +464,8 @@ async function hrsStep(op, a) {
   }
 
   if (op === "final") { // 메인 저장(켜져 있을 때만) → 공지 → 확정 (a.skipNotice: 이미 공지된 주면 확정만)
-    const steps = [];
+    const steps = [], bad0 = (stage) => { const w = halted() ? "시간이 지나 멈춘 전송이에요" : moved(); return w ? fail(stage, `${w} — 누르지 않고 멈춤`, { steps, code: "moved", noticed: steps.some((x) => x.stage === "notice") }) : null; }; // 단추마다 누르기 바로 앞에
+    let b0 = bad0("notice"); if (b0) return b0;
     const main = $id("hrt2325_btn_save");
     if (main && vis(main) && !off(main)) {
       const m0 = mark(); const seen = await withConfirm(/저장\s*하시겠습니까/, async () => { tap(main); });
@@ -456,6 +477,7 @@ async function hrsStep(op, a) {
     if (!a.skipNotice) {
     const nb = $id("hrt2325_btn_notice");
     if (!nb || off(nb)) return fail("notice", "[공지] 단추가 꺼져 있어요 (주차 상태 확인)", { steps });
+    b0 = bad0("notice"); if (b0) return b0;
     m0 = mark(); seen = await withConfirm(/공지\s*하시겠습니까/, async () => { tap(nb); });
     if (seen.length && !/공지\s*하시겠습니까/.test(seen[0])) return fail("notice", "공지 확인 문구가 달라 멈춤: " + clean(seen[0]), { steps });
     r = await waitMsg(m0, /공지\s*되었습니다/, 20e3); await idle(800);
@@ -466,6 +488,7 @@ async function hrsStep(op, a) {
     const cb = $id("hrt2325_btn_confirm");
     for (let k = 0; k < 160 && (!cb || off(cb)); k++) await sleep(25);
     if (!cb || off(cb)) return fail("confirm", "공지 뒤에도 [확정] 단추가 꺼져 있어요", { steps, noticed: true });
+    b0 = bad0("confirm"); if (b0) return Object.assign(b0, { noticed: true });
     m0 = mark(); seen = await withConfirm(/확정\s*하시겠습니까/, async () => { tap(cb); });
     if (seen.length && !/확정\s*하시겠습니까/.test(seen[0])) return fail("confirm", "확정 확인 문구가 달라 멈춤: " + clean(seen[0]), { steps, noticed: true });
     r = await waitMsg(m0, /확정\s*되었습니다/, 20e3); await idle(800);
