@@ -39,7 +39,7 @@ function pushList(o) {
     n++; who[c] = arr(who[c]).concat(k); cur[c] = (cur[c] || 0) + n0(t); const w = num(raw[c]); raw[c] = !(c in raw) ? t : w.ok && q.ok ? w.v + q.v : q.ok ? raw[c] : t; /* 같은 코드의 품목이 둘이면 더함 (앱과 같음) */
   });
   Object.keys(hand).forEach((c) => { delete led[c]; }); const own = (x) => { const r = {}; Object.keys(x || {}).forEach((c) => { if (!(c in led)) r[c] = x[c]; }); return r; };
-  const K = { ...K0, date: D, q: { ...K0.q, ...led }, p: own(K0.p), u: own(K0.u) };
+  const K = { ...K0, date: D, q: { ...K0.q, ...led }, p: own(K0.p), u: own(K0.u), s: own(K0.s) };
   const nm = (c) => str(rq && isObj(rq.names) ? rq.names[c] : "") || str(row[c] && row[c].name) || c, item = (c) => (row[c] ? "=" + row[c].name : c);
   const line = (c, q, z) => { const m = row[c]; return { code: c, name: nm(c), q: q, v: str(m && m.vendor), alt: m ? itemAlts(m, D).concat(itemCode(m, D)).filter((x) => x && x !== c) : [], ...(z ? { z: 1 } : {}) }; };
   if (rq) {
@@ -54,12 +54,25 @@ function pushList(o) {
   return { K: K, led: led, raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
 }
 
-// 지난 대조값: 시트 것 + 이 PC에 남긴 것. 같은 품목은 나중 것, 한쪽에만 있는 품목은 그대로 (결과를 시트에 못 적고 끝난 전송 · 안 연 그룹의 값을 지우고 적는 옛 스크립트 · N2). 오늘 것이 아니면 버림
+// 지난 대조값: 시트 것 + 이 PC에 남긴 것 → 품목마다 하나를 고름. 보통은 나중 것, 한쪽에만 있으면 그것 (안 연 그룹의 값을 지우고 적는 옛 스크립트 · N2). 오늘 것이 아니면 버림
+//  PC가 결과를 못 적고 꺼지면 서버가 나중에 일지만으로 적음 → 시트 것이 더 늦어 보여도 이 PC가 더 앎. 그래서 이 PC 것을 쓰는 두 가지:
+//   · 시트가 그 품목에 대해 이 PC가 넣기 시작할 때 본 그대로임(b = 그때의 시트 것) → 새 소식이 없음  · 시트는 '눌렀으나 모름'(p)인데 이 PC는 같은 수량이 저장된 것을 봄(q)
+//  s { 코드: 수량 } = MIS에서 읽었으나 앱이 그 값을 따라갔는지 아직 못 본 것 (pushSeen)
 function pushKnown(sheet, local, day_) {
-  const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null; if (!a || !b) return a || b;
-  const late = n0(b.at) > n0(a.at), N = late ? b : a, O = late ? a : b, out = { ...N }, K = ["q", "p", "u"], has = (c) => K.some((k) => isObj(N[k]) && c in N[k]);
-  K.forEach((k) => { const old = {}; Object.keys(isObj(O[k]) ? O[k] : {}).forEach((c) => { if (!has(c)) old[c] = O[k][c]; }); if (Object.keys(old).length) out[k] = { ...old, ...N[k] }; });
+  const own = (x) => { const o = { ...x }; delete o.b; return o; }, a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null; if (!a || !b) return a || (b && own(b));
+  const K = ["q", "p", "u", "s"], v = (x, k, c) => (isObj(x) && isObj(x[k]) ? x[k][c] : undefined), has = (x, c) => K.some((k) => v(x, k, c) !== undefined), late = n0(b.at) > n0(a.at), out = { date: day_, at: late ? b.at : a.at, q: {} }, all = {};
+  [a, b].forEach((x) => K.forEach((k) => Object.keys(isObj(x[k]) ? x[k] : {}).forEach((c) => { all[c] = 1; })));
+  Object.keys(all).forEach((c) => {
+    const old = isObj(b.b) && ["q", "p", "u"].every((k) => v(a, k, c) === v(b.b, k, c)), sure = v(b, "q", c) !== undefined && v(a, "p", c) === v(b, "q", c) && v(b, "p", c) === undefined;
+    const x = late || old || sure ? b : a, y = has(x, c) ? x : x === a ? b : a; K.forEach((k) => { if (v(y, k, c) !== undefined) (out[k] = out[k] || {})[c] = y[k][c]; });
+  });
   return out;
+}
+// 이번 전송 뒤의 대조값(GWC.knownNext) + s. fol = MIS를 따라가려고 읽은 칸 [{ code, m }] · got 에 들어온 것(앱 칸이 바뀐 것을 봄)과 누른 것은 뺌
+//  따라간 것을 보기 전에 PC가 꺼지면 '맞춰진 값'을 못 남김 → 그 뒤 사람이 MIS를 또 고쳐도(지난번 값이나 0으로) 안 고친 것처럼 보여 앱 값을 넣었음. 읽은 수량은 남아 있어 알 수 있음
+function pushSeen(K, day_, got, pend, fol, now) {
+  const out = knownNext(K, day_, got, pend, now), s = {}; [isObj(K) && K.date === day_ && isObj(K.s) ? K.s : {}, Object.fromEntries(arr(fol).map((x) => [x.code, x.m]))].forEach((x) => Object.keys(x).forEach((c) => { if (!(c in got) && !(c in pend)) s[c] = x[c]; }));
+  return Object.keys(s).length ? { ...out, s: s } : out;
 }
 
 // MIS 표의 줄 → 코드마다 { i: 고칠 줄 번호, q: 수량 합, all: [[줄 번호, 수량]], r: 그 줄 }. 같은 코드가 여러 줄이면 합쳐서 봄 (고칠 줄 = 수량이 든 첫 줄, 없으면 첫 줄)
@@ -71,9 +84,10 @@ function misSum(rows) {
 
 // 주문그룹 하나에서 할 일. o = { rows: MIS 줄, g: 그룹 이름, S: pushList 결과, wait: { 코드: 아직 못 찾은 줄 }, seen: { 코드: 이미 다룬 그룹 }, later: 줄 → 그 업체의 그룹을 곧 열면 참 }
 //  → { sum, here: 여기서 찾은 줄(at = 실제로 넣을 코드), put: 제 업체 그룹에서 넣으려고 미룬 줄, todo: 넣을 칸 [{ code, name, q, m, set: [[줄 번호, 넣을 수]], z }], follow, clash: 앱도 MIS도 그새 바뀐 칸, keep, left, twin: 두 번째로 보이는 같은 품목, mine: 앱과 견준 코드, mark: 다른 그룹에서 또 보여도 안 건드릴 코드 }
+//  읽어 둔 수량(K.s)이 지금 MIS 와 다르면 그 뒤에 사람이 또 고친 것 → 그 수량을 '마지막으로 본 값'으로 넘겨 따라가게 함
 //  칸마다 정하는 것은 GWC.cell 하나. 코드 하나는 한 번만 다룸: 같은 코드가 두 그룹에 있거나 같은 품목의 옛 코드에 수량이 남아 있으면 안 건드리고 알림 (예전엔 두 곳에 다 넣어 두 번 주문됨)
 function pushGroup(o) {
-  const S = o.S, K = S.K || {}, kq = K.q || {}, kp = K.p || {}, ku = K.u || {}, wait = o.wait || {}, seen = o.seen || {}, sum = misSum(o.rows), hit = {}, free = (c) => !!sum[c] && !hit[c] && !seen[c];
+  const S = o.S, K = S.K || {}, kq = K.q || {}, kp = K.p || {}, ku = K.u || {}, ks = K.s || {}, wait = o.wait || {}, seen = o.seen || {}, sum = misSum(o.rows), hit = {}, free = (c) => !!sum[c] && !hit[c] && !seen[c];
   const out = { sum: sum, here: [], put: [], todo: [], follow: [], clash: [], keep: [], left: [], twin: [], mine: [], mark: [] };
   Object.keys(wait).forEach((k) => {
     const l = wait[k], c = free(k) ? k : l.alt.filter((x) => free(x) && !wait[x])[0]; if (!c) return;
@@ -86,7 +100,7 @@ function pushGroup(o) {
     if (!e && S.lines.some((l) => l.code !== c && l.alt.indexOf(c) >= 0)) { if (x.q > 0) out.twin.push({ ...d, t: `다른 품목코드로도 ${x.q}개` }); return; }
     if (!e && !m) { if (x.q > 0) out.keep.push(d); return; }
     if (e || x.q > 0) out.mark.push(c);
-    const v = cell({ app: 1, q: e && !e.z ? e.q : null, z: e && e.z ? 1 : 0, m: x.q, k: kq[c], p: kp[c], u: ku[c] }), line_ = e ? e.code : "", late = S.lateBy[c] || S.lateBy[line_], led = c in S.led || line_ in S.led;
+    const v = cell({ app: 1, q: e && !e.z ? e.q : null, z: e && e.z ? 1 : 0, m: x.q, k: c in ks && x.q !== ks[c] ? ks[c] : kq[c], p: kp[c], u: ku[c] }), line_ = e ? e.code : "", late = S.lateBy[c] || S.lateBy[line_], led = c in S.led || line_ in S.led;
     if (late && led && v.act !== "same") v.act = "follow"; /* 목록을 만든 뒤에 앱 칸이 MIS를 따라감 → 목록의 옛 수량은 안 넣음 */
     if (v.act === "follow" && late && !led) { out.clash.push({ ...d, q: e ? e.q : null, line: line_ }); return; }
     out.mine.push(c);

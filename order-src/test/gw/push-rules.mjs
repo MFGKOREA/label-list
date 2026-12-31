@@ -39,6 +39,15 @@ eq("코드가 없거나 품목표에 없으면 따로 알림", list({ inp: { 마
 { const a = { date: D, at: 20, q: { 1: 5 }, p: { 2: 3 } }, b = { date: D, at: 10, q: { 1: 9, 2: 8, 3: 7 }, p: { 1: 4, 4: 6 }, u: { 5: 1 } }, r = G.pushKnown(a, b, D); /* 옛 스크립트는 안 연 그룹의 값을 지우고 적음 · 결과를 못 적고 끝난 전송은 이 PC에만 남음 */
   eq("같은 품목은 나중 것, 한쪽에만 있는 품목은 그대로 (어느 쪽이 나중이든)", [r, G.pushKnown(b, a, D).q], [{ date: D, at: 20, q: { 1: 5, 3: 7 }, p: { 2: 3, 4: 6 }, u: { 5: 1 } }, { 1: 5, 3: 7 }]); eq("  └ 원래 값은 안 바뀜", [a.q, b.q], [{ 1: 5 }, { 1: 9, 2: 8, 3: 7 }]); }
 
+// 시트엔 '눌렀으나 모름'(p)뿐인데 이 PC는 같은 수량이 저장된 것을 봤으면 확인된 것: PC가 결과를 못 적고 꺼지면 서버가 나중에 일지로 적어 시트 것이 더 늦어 보임 (모르는 채로 두면 그 뒤 사람이 MIS에서 지운 0에 또 넣음)
+{ const pc = { date: D, at: 10, q: { 1: 9, 2: 9, 3: 9 }, p: { 3: 9 } }, sh = { date: D, at: 60, q: { 2: 5 }, p: { 1: 9, 2: 9, 3: 9, 4: 9 } }, r = G.pushKnown(sh, pc, D);
+  eq("이 PC가 저장을 확인한 수량은 확인된 것 · 이 PC도 모르면(3) 모름 · 처음 보는 것(4)도 모름", [r.q, r.p], [{ 1: 9, 2: 9 }, { 3: 9, 4: 9 }]); eq("  └ 수량이 다르면 시트 것", (({ q, p }) => [q, p])(G.pushKnown({ ...sh, p: { 1: 7 } }, { ...pc, q: { 1: 9 }, p: {} }, D)), [{ 2: 5 }, { 1: 7 }]); }
+// b = 이 PC가 넣기 시작할 때의 시트 것. 시트가 그 품목에 대해 그때 그대로면 새 소식이 없는 것 → 이 PC가 그 뒤에 안 것이 맞음 (서버가 나중에 일지로 적으면 옛 값이 새 시각을 달고 나옴)
+{ const b = { q: { 1: 5, 2: 5, 3: 5 } }, pc = { date: D, at: 10, q: { 1: 9, 2: 9, 3: 5 }, p: { 3: 7 }, s: { 4: 8 }, b }, r = G.pushKnown({ date: D, at: 60, q: { 1: 5, 2: 6, 3: 5 }, p: { 5: 1 } }, pc, D);
+  eq("시트가 그대로인 품목은 이 PC 것(1) · 다른 PC가 바꾼 품목은 시트 것(2) · 눌렀으나 모름(3)과 읽은 수량(4)도 남음", [r.q, r.p, r.s], [{ 1: 9, 2: 6, 3: 5 }, { 3: 7, 5: 1 }, { 4: 8 }]); eq("  └ 이 PC에 적은 것(b)은 밖으로 안 나감", ["b" in r, "b" in G.pushKnown(null, pc, D)], [false, false]); }
+// s = MIS에서 읽었으나 앱이 그 값을 따라갔는지 아직 못 본 수량
+{ const pc = { date: D, at: 10, q: { 1: 5 }, s: { 1: 8, 2: 8, 3: 8 }, b: { q: { 1: 5 } } }, r = G.pushKnown({ date: D, at: 60, q: { 1: 5, 3: 4 }, p: { 4: 1 } }, pc, D); eq("읽은 수량(s)은 시트가 더 늦어도 남음 · 그 뒤 다시 맞춰졌으면(3) 버림", r.s, { 1: 8, 2: 8 }); eq("  └ 그 뒤 눌렀으면 버림 · 없으면 칸도 없음", [G.pushKnown({ date: D, at: 60, q: { 1: 5 }, p: { 1: 6 } }, { ...pc, s: { 1: 8 } }, D).s, "s" in G.pushKnown({ date: D, at: 60, q: {} }, { date: D, at: 10, q: {} }, D)], [undefined, false]); }
+
 // ---------- MIS 표 읽기 ----------
 eq("같은 코드의 여러 줄은 합 · 고칠 줄은 수량이 든 첫 줄", (({ i, q, all }) => ({ i, q, all }))(G.misSum([{ CD_ITEM: "1", QT_ORDER: 0 }, { CD_ITEM: "2", QT_ORDER: 9 }, { CD_ITEM: "1", QT_ORDER: "3" }, { CD_ITEM: "1", QT_ORDER: 2 }])["1"]), { i: 2, q: 5, all: [[0, 0], [2, 3], [3, 2]] });
 eq("수량 칸의 여러 모양", ["5", 5, "1,200", "5 EA", "", null, undefined, "0.0"].map(G.misQ), [5, 5, 1200, 5, 0, 0, 0, 0]); eq("빈 코드 줄은 건너뜀", Object.keys(G.misSum([{ CD_ITEM: null, QT_ORDER: 3 }, { CD_ITEM: "undefined", QT_ORDER: 3 }, { CD_ITEM: " 7 ", QT_ORDER: 3 }])), ["7"]);
@@ -47,6 +56,11 @@ eq("수량 칸의 여러 모양", ["5", 5, "1,200", "5 EA", "", null, undefined,
 { const rows = [{ CD_ITEM: "900001", NM_ITEM: "가", QT_ORDER: 5 }, { CD_ITEM: "900002", NM_ITEM: "나", QT_ORDER: 9 }, { CD_ITEM: "777", NM_ITEM: "남의것", QT_ORDER: 4 }], S = list({ inp: { 가: { o: "8" }, 나: { o: "2" } }, known: { date: D, q: { 900001: 5, 900002: 2 } } }), wait = Object.fromEntries(S.lines.map((l) => [l.code, l])), g = G.pushGroup({ rows, g: "온세물류", S, wait, seen: {} });
   eq("앱에서 바꾼 것(5→8)은 넣음", g.todo.map((t) => [t.code, t.q, t.set]), [["900001", 8, [[0, 8]]]]); eq("사람이 MIS에서 고친 것(9)은 따라감", g.follow.map((f) => [f.code, f.m]), [["900002", 9]]); eq("앱에 없는 품목은 그대로", g.keep.map((k) => [k.name, k.m]), [["남의것", 4]]);
   const g2 = G.pushGroup({ rows, g: "새싹농산", S, wait, seen: { 900001: "온세물류" } }); eq("다른 그룹에서 이미 다룬 코드는 안 건드리고 알림", [g2.todo.length, g2.twin.map((t) => t.code)], [0, ["900001"]]); }
+
+// 읽어 둔 수량(s)과 지금 MIS 가 다르면 그 뒤에 사람이 또 고친 것 → 앱에서 고친 값이 있어도 MIS를 따라감 (지난번에 맞은 값으로 돌아왔어도)
+{ const at = (m, known, app = "9", x = {}) => { const S = list({ inp: { 가: { o: app, ...x } }, known: { date: D, q: {}, ...known } }), g = G.pushGroup({ rows: [{ CD_ITEM: "900001", NM_ITEM: "가", QT_ORDER: m }], g: "온세물류", S, wait: Object.fromEntries(S.lines.map((l) => [l.code, l])), seen: {} }); return g.todo.length ? "넣음 " + g.todo[0].q : g.follow.length ? "따라감 " + g.follow[0].m : "그대로"; }, s = { 900001: 8 };
+  eq("읽었던 8을 사람이 0으로 · 지난번에 맞은 5로 되돌림 → 따라감", [at(0, { s }), at(5, { q: { 900001: 5 }, s })], ["따라감 0", "따라감 5"]); eq("  └ 읽은 그대로면 예전처럼: 앱이 아직 안 따라간 것이라 따라감 · 앱도 같으면 그대로", [at(8, { q: { 900001: 5 }, s }), at(8, { s }, "8")], ["따라감 8", "그대로"]);
+  eq("  └ 읽어 둔 것이 없으면 예전처럼", [at(0, {}), at(5, { q: { 900001: 5 } })], ["넣음 9", "넣음 9"]); eq("  └ 앱이 이미 따라간 칸이면 그 값으로", at(3, { s }, "3", { mis: 1, _at: { o: 7, mis: 7 } }), "그대로"); }
 
 // ---------- MIS를 따라온 앱 칸 ----------
 // MIS를 따라간 뒤 사람이 안 건드린 칸(led): 수량과 '따라감' 표시의 도장이 같음

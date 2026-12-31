@@ -4,7 +4,7 @@
 import { world, clock, sha, fileOf, DIR, GWC, PHONE, ok, eq, done } from "./push-lab.mjs";
 const A3 = { 가: "5", 나: "2", 다: "3" }, all = (w) => w.mis.line.map((x) => x.q).join(","), has = (a, re) => (a || []).some((t) => re.test(t)), res = (p) => p.res || {};
 const mk = (o = {}, cells = A3) => { const w = world(o); w.app(cells); return w; }, isRes = (b) => b.action === "merge" && b.key === "misPush" && b.patch.doneAt, setPush = (b) => b.action === "set" && b.key === "misPush";
-const BOTH = ["next", "now"], REAL = { searchMs: 1150, saveMs: 900 }; // 진짜 MIS 의 빠르기 (조회 1.15초 · 저장 0.9초)
+const eqs = (a, b) => JSON.stringify(a) === JSON.stringify(b), BOTH = ["next", "now"], REAL = { searchMs: 1150, saveMs: 900 }; // 진짜 MIS 의 빠르기 (조회 1.15초 · 저장 0.9초)
 
 // ---------- 기본: 서버 셋 × 새 폰·옛 폰 ----------
 for (const face of ["next", "now", "legacy"]) for (const old of [0, 1]) {
@@ -59,7 +59,7 @@ for (const face of BOTH) {
 // ---------- 넣기를 시작한 전송은 다시 넣지 않음 ----------
 for (const face of BOTH) for (const how of ["창이 죽음(인사도 없이)", "새로고침"]) {
   const w = mk({ face }), x = pre(w), a = w.open({ mark: x.mark, claim: x.c }); await w.clk.until(() => w.mis.saves.length === 1, 30e3); a.close(how === "새로고침"); await w.clk.run(500); w.open({ mark: x.mark, claim: x.c }); const p = await w.end(30e3); await w.clk.run(30e3);
-  ok(`${face}: 넣는 중 ${how} 뒤 화면이 다시 떠도 더 넣지 않음`, w.mis.saves.length === 1, w.mis.saves.length); ok("  └ '확인 필요'로 끝남 (12분 동안 걸려 있지 않음)", p.status === "error" && p.code === "closed" && GWC.code(p.text) === "closed", [p.status, p.text]);
+  ok(`${face}: 넣는 중 ${how} 뒤 화면이 다시 떠도 더 넣지 않음`, w.mis.saves.length === 1, w.mis.saves.length); ok("  └ '확인 필요'로 끝남 (12분 동안 걸려 있지 않음)", p.status === "error" && p.code === "closed" && GWC.code(p.text) === "closed", [p.status, p.text]); await w.clk.run(1000); ok("  └ 시트의 대조값에 이 PC만 보는 칸(b)은 안 섞임", !!w.known() && (w.known().p || {})["900001"] === 5 && !("b" in w.known()), w.known());
   w.send(); w.open(); const q = await w.end(); ok("  └ 사람이 다시 보내면 모자란 것만 넣음", q.status === "done" && all(w) === "5,2,3,0" && w.mis.saves.length === 2, [q.text, all(w), w.mis.saves.length]);
 }
 { const w = mk(); w.send(); const a = w.open(); await w.clk.until(() => w.mis.saves.length === 1, 30e3); a.close(false); w.open(); await w.clk.run(60e3); ok("다른 창이 맡은 전송은 새 창이 가로채지 않음", w.mis.saves.length === 1 && w.p().status === "running", [w.mis.saves.length, w.p().status]); }
@@ -121,6 +121,50 @@ for (const face of ["next", "now", "legacy"]) { // 넣는 사이에 앱에서도
   ok(`${face}: 넣는 사이 앱에서도 고침(가 5 → 7, MIS는 사람이 9) → 앱에 적은 7을 안 지움 · 저장 완료라 하지 않음`, w.cells().가 === "7" && w.mis.q("900001") === 9 && p.status === "error" && p.code === "mismatch", [w.cells().가, w.mis.q("900001"), p.status, p.text]); w.send(); w.open(); await w.end(); ok("  └ 다시 보내도 사람이 MIS에서 고친 9를 안 덮음", w.mis.q("900001") === 9 && w.cells().가 === "9", [all(w), w.cells().가]);
 }
 { const w = mk({ misOpt: REAL }); w.srv.put("misKnown", { date: w.D, at: w.clk.now() - 6e5, q: { 900001: 5 } }); w.mis.hand("900001", 9); w.send(); const pg = w.open(); await w.clk.until(() => w.cells().가 === "9", 60e3); ok("MIS를 따라올 칸은 결과를 기다리지 않고 앱에 바로 적힘", w.p().status === "running", w.p().status); w.type({ 가: "7" }); const p = await w.end(); await w.clk.run(2000); w.send(); w.open(); await w.end(); ok("  └ 그것을 보고 앱에서 7로 고쳐 다시 보내면 7", p.status === "done" && w.mis.q("900001") === 7, [p.text, all(w)]); }
+// MIS를 따라가며 앱 칸을 적으려는데 시트가 안 되고, 그새 사람이 앱에서 그 품목을 8로 고침: 적혔는지 못 본 것을 '맞춰진 값'(9)으로 적으면 다음 전송이 사람이 MIS에서 고친 9를 8로 덮음 (무작위 2391이 찾음)
+for (const face of ["next", "now", "legacy"]) for (const [t, down] of [["한 번 못 적음", 1], ["결과를 적을 때까지 계속 안 됨", 99]]) {
+  let n = 0; const w = mk({ face, misOpt: REAL }); w.srv.put("misKnown", { date: w.D, at: w.clk.now() - 6e5, q: { 900001: 5 } }); w.mis.hand("900001", 9); w.fault = (c) => (c.b && c.b.action === "merge" && /^input\./.test(c.b.key) && n++ < down ? { drop: "before" } : null);
+  w.send(); w.open(); await w.clk.until(() => n > 0, 60e3); w.type({ 가: "8" }); const p = await w.end(120e3); await w.clk.run(4000); const c1 = w.cells().가, k1 = ((w.known() || {}).q || {})["900001"];
+  ok(`${face}: 따라갈 칸을 시트에 ${t} · 그새 앱에서 8로 고침 → 8은 그대로, 9를 맞춰진 값으로 안 적음${down < 9 ? " · 저장 완료라 하지 않음" : ""}`, c1 === "8" && k1 !== 9 && (down > 9 || (p.status === "error" && p.code === "mismatch" && /가 앱 8 \/ MIS 9/.test(p.text))), [p.status, p.text, c1, k1]);
+  w.fault = null; w.send(); w.open(); await w.end(); await w.clk.run(1500); ok("  └ 다시 보내도 사람이 MIS에서 고친 9를 안 덮음", w.mis.q("900001") === 9 && w.cells().가 === "9", [all(w), w.cells().가, w.p().text]);
+}
+for (const face of ["next", "now", "legacy"]) { // 앱에서 안 고쳤으면: 한 번 못 적어도 다시 적고, 그 뒤 앱에서 고친 값이 들어감
+  let n = 0; const w = mk({ face, misOpt: REAL }); w.srv.put("misKnown", { date: w.D, at: w.clk.now() - 6e5, q: { 900001: 5 } }); w.mis.hand("900001", 9); w.fault = (c) => (c.b && c.b.action === "merge" && /^input\./.test(c.b.key) && !n++ ? { drop: "before" } : null); w.send(); w.open(); const p = await w.end(120e3); await w.clk.run(3000); const c1 = w.cells().가, k1 = ((w.known() || {}).q || {})["900001"];
+  w.type({ 가: "7" }); w.send(); w.open(); await w.end(); await w.clk.run(1500); ok(`${face}: 따라갈 칸을 한 번 못 적으면 끝내기 전에 다시 적음 → 앱 9 · 맞춰진 값 9 · 그 뒤 앱에서 고친 7이 들어감`, p.status === "done" && c1 === "9" && k1 === 9 && w.mis.q("900001") === 7, [p.status, c1, k1, all(w)]);
+}
+for (const face of ["next", "now"]) { // 넣는 동안 시트가 답이 없다가 결과를 적을 때 되살아남: 결과와 같이 적은 앱 칸이 정말 적혔는지 보고 나서 '맞춰진 값'에 더함 → 그 뒤 앱에서 고친 값이 들어감 (안 더하면 앱에서 고친 7을 MIS 값 9로 되돌림)
+  let n = 0; const w = mk({ face, misOpt: REAL }); w.srv.put("misKnown", { date: w.D, at: w.clk.now() - 6e5, q: { 900001: 5 } }); w.mis.hand("900001", 9); w.fault = (c) => (c.b && c.b.action === "merge" && /^input\./.test(c.b.key) && n++ < 3 ? { hang: 9e8 } : null); w.send(); w.open(); const p = await w.end(120e3), k0 = ((w.known() || {}).q || {})["900001"]; await w.clk.run(3000); const k1 = ((w.known() || {}).q || {})["900001"];
+  w.type({ 가: "7" }); w.send(); w.open(); await w.end(); await w.clk.run(1500); ok(`${face}: 결과를 적은 뒤에야 앱 칸이 적힘 → 본 다음에 맞춰진 값 9 · 그 뒤 앱에서 고친 7이 들어감`, n > 3 && p.status === "done" && k0 !== 9 && k1 === 9 && w.mis.q("900001") === 7, [n, p.status, k0, k1, all(w)]);
+}
+// PC가 갑자기 꺼짐(닫힌다는 말도 못 함) → 확장이 45초 뒤 '멈춤'을 적음 → 사람이 MIS에서 지우고 앱에서도 고친 뒤 다시 보냄: 꺼지기 전에 맞춰졌던 칸이면 사람이 MIS에서 고친 0을 안 덮음. 0.2초마다 꺼 봄
+const off = async (w, pg, ms) => { await w.clk.run(ms); if (/^(done|error)$/.test(w.p().status)) return false; pg.close(false); await w.clk.run(46e3); const p = w.p(); if (p.status === "running") w.srv.post({ action: "merge", key: "misPush", patch: { status: "error", ext: 1, unsure: 1, by: p.by, code: "closed", doneAt: w.clk.now(), text: "넣는 중에 자동 창이 닫힘 · 어디까지 들어갔는지 몰라요" }, if: { id: p.id, status: "running", by: p.by } }); return true; };
+for (const face of BOTH) for (const [t, cut] of [["그냥", 0], ["저장하는 사이 시트가 안 되기 시작한 채로", 1]]) {
+  const over = { 따라간: [], 넣은: [] }, untold = []; let n = 0, m = 0;
+  for (let ms = 0; ms < 14e3; ms += 200) {
+    const w = mk({ face, misOpt: REAL }); w.mis.hand("900003", 8); if (cut) w.fault = (c) => (w.mis.saves.length && c.sheet && !w.back ? { http: 500 } : null); w.send(); const pg = w.open(); if (!(await off(w, pg, ms))) break; w.back = 1; const fol = w.cells().다 === "8", put = pg.log.some((x) => /^save 46492/.test(x)) && (w.mis.reads.filter((x) => "900001" in x.q && x.q["900001"] === 5 && x.at + 200 < pg.deadAt).length > 0);
+    await w.clk.run(1000); w.mis.hand("900003", 0); if (put) w.mis.hand("900001", 0); w.type({ 다: "9", 가: "6" }); w.send(); w.open(); const p = await w.end(); await w.clk.run(1500);
+    if (fol) { n++; if (w.mis.q("900003") !== 0) over.따라간.push(ms); else if (!has(res(p).adopt, /다 9→0/)) untold.push(ms); } if (put) { m++; if (w.mis.q("900001") !== 0) over.넣은.push(ms); else if (!has(res(p).adopt, /가 6→0/)) untold.push(ms); }
+  }
+  ok(`${face}: ${t} 꺼짐 → 따라가 맞췄던 칸(${n}번)·저장을 확인했던 칸(${m}번)을 사람이 MIS에서 지운 0을 안 덮고 알림`, (cut || n > 3) && m > 5 && !over.따라간.length && !over.넣은.length && !untold.length, [n, m, over, untold]);
+}
+
+// 따라간 것을 본 직후에 꺼짐: 앱에서만 고친 값은 들어감 (모르는 것으로 보고 MIS 값으로 되돌리지 않음)
+for (const face of BOTH) {
+  const back = []; let n = 0; for (let ms = 0; ms < 14e3; ms += 100) { const w = mk({ face, misOpt: REAL }); w.mis.hand("900001", 9); w.send(); const pg = w.open(); if (!(await off(w, pg, ms))) break; if (!w.sent((b, c) => c.ans && b.key === "input." + w.D).length) continue; n++; await w.clk.run(1000); w.type({ 가: "7" }); w.send(); w.open(); await w.end(); await w.clk.run(1500); if (w.mis.q("900001") !== 7 || w.cells().가 !== "7") back.push([ms, w.mis.q("900001"), w.cells().가]); }
+  ok(`${face}: MIS를 따라간 것을 본 직후 꺼짐(${n}번) → 그 뒤 앱에서만 고친 7이 들어감`, n > 5 && !back.length, [n, back]);
+}
+// 두 칸을 따라감: 하나는 그새 앱에서도 고침, 하나는 시트가 답이 없다가 결과를 적기 직전에 적힘 → 결과를 다시 만들어도 같은 말이 두 번 안 나옴
+for (const face of BOTH) {
+  let n = 0; const w = mk({ face, misOpt: REAL }); w.mis.hand("900001", 9); w.mis.hand("900003", 8); w.fault = (c) => (c.b && c.b.key === "input." + w.D && "다" in (c.b.patch || {}) && n++ < 2 ? { http: 500 } : null); w.send(); w.open(); await w.clk.until(() => w.mis.reads.some((x) => "900001" in x.q), 60e3); w.type({ 가: "7" }); const p = await w.end(120e3);
+  ok(`${face}: 결과를 다시 만들어도 같은 말을 두 번 안 함`, n > 2 && p.code === "mismatch" && (p.text.match(/가 앱 7 \/ MIS 9/g) || []).length === 1 && (p.text.match(/다 MIS 8/g) || []).length === 1 && eqs(res(p).miss, ["가 앱7/MIS9"]) && eqs(res(p).adopt, ["다 3→8"]), [n, p.code, p.text, res(p).miss, res(p).adopt]);
+}
+// 아침에 3을 넣고, 9로 바꿔 다시 보냄 → 저장은 확인했으나 그 품목의 일지부터 시트에 못 닿고 PC가 꺼짐 → 확장이 '멈춤'을 적을 때 시트에는 옛 3이 새 시각으로 남음
+for (const face of BOTH) for (const [t, hand, app, want] of [["사람이 MIS를 3으로 되돌리고 앱은 8로 고침 → 되돌린 3을 안 덮음", 3, "8", 3], ["앱에서만 8로 고침 → 8이 들어감 (옛 3과 달라 보인다고 9로 되돌리지 않음)", null, "8", 8]]) {
+  const w = mk({ face, misOpt: REAL }); w.send(); w.open(); await w.end(); await w.clk.run(2500); w.tabs.forEach((x) => x.close()); w.type({ 다: "9", 가: "6" }); let cut = false; w.fault = (c) => { if (w.tabs.length > 1 && c.b && c.b.action === "prog" && c.b.pend && "900003" in c.b.pend) cut = true; return cut && c.sheet ? { http: 500 } : null; }; w.send(); const pg = w.open(); await w.clk.until(() => w.mis.q("900003") === 9, 30e3); await w.clk.run(4000);
+  const k0 = ((w.known() || {}).q || {})["900003"]; cut = false; w.fault = null; await off(w, pg, 0); await w.clk.run(1000); if (hand != null) w.mis.hand("900003", hand); w.type({ 다: app }); w.send(); w.open(); const p = await w.end(); await w.clk.run(1500);
+  ok(`${face}: ${t}`, k0 === 3 && w.mis.q("900003") === want && w.cells().다 === String(want) && p.status === "done", [k0, all(w), w.cells(), p.status, res(p).adopt]);
+}
+
 // MIS를 따라간 칸(사람이 MIS에서 9)과 그 앞에 만든 목록: 폰이 아직 못 본 채 보낸 5 · 8 이 사람이 고친 9를 덮지 않음
 for (const face of ["next", "now"]) for (const [t, q, mid] of [["넣는 중에 또 보냄(폰은 아직 5로 보임)", "5", 1], ["넣는 중에 8로 고쳐 또 보냄(저장보다 먼저 따라감)", "8", 1], ["다 끝난 뒤 새로 안 고친 다른 폰이 보냄", "5", 0]]) {
   const w = mk({ face, misOpt: REAL }); w.srv.put("misKnown", { date: w.D, at: w.clk.now() - 6e5, q: { 900001: 5 } }); w.mis.hand("900001", 9); w.send(); w.open(); await w.clk.until(() => w.cells().가 === "9", 60e3); if (!mid) { await w.end(); await w.clk.run(3000); }
