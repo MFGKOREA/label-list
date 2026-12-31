@@ -32,7 +32,7 @@ function num(v) {
 const n0 = (v) => { const r = num(v); return r.ok && r.v != null ? r.v : 0; };
 const utc = (d) => Date.parse(d + "T00:00:00Z");
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(str(d)) && !isNaN(utc(d)) && new Date(utc(d)).toISOString().slice(0, 10) === d;
-const addDay = (d, n) => new Date(utc(d) + n * DAY).toISOString().slice(0, 10);
+const addDay = (d, n) => dayNo(Math.floor(utc(d) / DAY) + n);
 const diffDay = (a, b) => Math.round((utc(b) - utc(a)) / DAY); /* b − a */
 const dow = (d) => new Date(utc(d)).getUTCDay(); /* 0 일 … 6 토 */
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
@@ -52,7 +52,9 @@ function day(v, from, to) {
   const inside = cand.filter((x) => (!isDay(from) || x >= from) && (!isDay(to) || x <= to));
   return (inside.length ? inside : cand).sort((a, b) => Math.abs(diffDay(a, ref)) - Math.abs(diffDay(b, ref)))[0] || "";
 }
-const kst = (ms) => { const d = new Date((ms == null ? Date.now() : ms) + KST), t = d.toISOString(); return { day: t.slice(0, 10), hm: d.getUTCHours() * 60 + d.getUTCMinutes(), t: t.slice(11, 16), dow: d.getUTCDay() }; };
+const DAY_S = {}; /* 날 번호 → "YYYY-MM-DD". 기록 300줄을 볼 때마다 같은 날을 수천 번 물어 상태 답이 느려짐 → 한 번만 만듦 */
+const dayNo = (n) => DAY_S[n] || (DAY_S[n] = new Date(n * DAY).toISOString().slice(0, 10));
+const kst = (ms) => { const x = (ms == null ? Date.now() : +ms) + KST, n = Math.floor(x / DAY), hm = Math.floor((x - n * DAY) / 60e3); return { day: dayNo(n), hm: hm, t: minT(hm), dow: (((n + 4) % 7) + 7) % 7 }; };
 const hhmm = (ms) => kst(ms).t;
 const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(str(t)); return m ? +m[1] * 60 + +m[2] : null; };
 const minT = (n) => `${pad2(Math.floor(n / 60) % 24)}:${pad2(Math.round(n) % 60)}`;
@@ -74,7 +76,7 @@ const pct = (x, d) => `${(Math.round(x * 100 * Math.pow(10, d == null ? 1 : d)) 
 const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분${s % 60 && s < 600 ? " " + (s % 60) + "초" : ""}` : `${Math.floor(s / 3600)}시간${Math.floor((s % 3600) / 60) ? " " + Math.floor((s % 3600) / 60) + "분" : ""}`; };
 const josa = (w, a, b) => { const c = str(w).replace(/[)\]"'\s]+$/, "").slice(-1), k = c.charCodeAt(0); if (k >= 0xac00 && k <= 0xd7a3) return w + ((k - 0xac00) % 28 ? a : b); if (/\d/.test(c)) return w + (/[013678]/.test(c) ? a : b); return w + (/[lmnrLMNR]/.test(c) ? a : b); };
 const tidy = (s, n) => str(s).replace(/\s+/g, " ").trim().slice(0, n || 120);
-const mask = (s, n) => tidy(str(s).replace(/https?:\/\/[^\s)]+/g, (u) => (/^https?:\/\/([^/?#]+)/.exec(u) || [])[1] || "주소").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "(메일)").replace(/01[016789][-\s]?\d{3,4}[-\s]?\d{4}/g, "(전화)"), n);
+const mask = (s, n) => tidy(str(s).replace(/https?:\/\/[^\s)]+/g, (u) => (/^https?:\/\/([^/?#]+)/.exec(u) || [])[1] || "주소").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "(메일)").replace(/01[016789][-\s]?\d{3,4}[-\s]?\d{4}/g, "(전화)").replace(/[가-힣]{2,4}(?=\s?님)/g, "(이름)"), n);
 const CODES = {
   cancel:    { t: "폰에서 취소함", lv: 0, who: "phone", gap: [], d: "다시 보내려면 [GW 전송]을 누르면 돼요" },
   newreq:    { t: "새 요청으로 바뀜", lv: 0, who: "auto", gap: [], d: "새 요청이 이어서 처리돼요" },
@@ -94,6 +96,12 @@ const CODES = {
   gwlock:    { t: "GW 로그인을 잠시 쉬는 중", lv: 1, who: "auto", gap: [31], login: 1, d: "계정 잠김을 막으려고 30분에 2번까지만 로그인해요. 비밀번호가 바뀌었으면 매장 PC 확장 설정에서 새로 저장", od: "30분에 2번까지만 로그인해서 잠시 쉬는 중이에요. 매장 PC에서 GW에 직접 로그인하면 바로 이어지고, 급하면 MIS에 직접 넣기" },
   gwlogin:   { t: "GW 로그인이 안 됨", lv: 2, who: "pc", gap: [31], login: 1, d: "매장 PC 확장(GW Agent) 설정에 GW 아이디·비밀번호를 새로 넣고 [저장]" },
   gwpw:      { t: "GW 비밀번호가 저장돼 있지 않음", lv: 2, who: "pc", gap: [], d: "매장 PC 확장(GW Agent) 설정에 GW 아이디·비밀번호를 넣고 [저장]" },
+  gwbad:     { t: "GW 아이디·비밀번호가 맞지 않음", lv: 2, who: "pc", gap: [], d: "매장 PC 확장(GW Agent)에 GW 비밀번호를 새로 저장해 주세요. 그 전에는 자료 수집이 로그인하지 않아요(계정 잠김 방지)", od: "매장 PC 크롬에서 GW에 직접 로그인한 뒤 다시 [GW 전송]. 그다음 확장(GW Agent)에 비밀번호를 새로 저장해 주세요. 급하면 MIS에 직접 넣기" },
+  gwstop:    { t: "GW 계정이 잠김", lv: 2, who: "pc", gap: [], d: "GW 로그인 화면의 안내나 본사 전산에 물어 잠금을 풀고, 매장 PC 확장(GW Agent)에 비밀번호를 새로 저장해 주세요" },
+  gwchg:     { t: "GW가 비밀번호를 바꾸라고 함", lv: 2, who: "pc", gap: [], d: "매장 PC 크롬에서 GW에 로그인해 비밀번호를 바꾸고, 확장(GW Agent)에 새 비밀번호를 저장해 주세요" },
+  gwdup:     { t: "다른 곳에서 GW에 로그인돼 있음", lv: 1, who: "auto", gap: [10, 40], d: "같은 아이디로 다른 곳에서 들어와 있어요. 스스로 다시 해요" },
+  gwfix:     { t: "GW가 점검 중", lv: 1, who: "auto", gap: [30, 60], d: "GW 점검이 끝나면 스스로 다시 해요", od: "GW 점검이 끝나야 넣을 수 있어요. 마감이 급하면 업체나 구매팀에 전화로 넣어 주세요" },
+  pair:      { t: "이 PC가 아직 등록되지 않음", lv: 2, who: "phone", gap: [], d: "폰 발주앱의 기기 등록에서 매장 PC 화면의 네 자리 번호를 확인하고 [승인]을 눌러 주세요" },
   popup:     { t: "MIS 새 창이 막힘", lv: 2, who: "pc", gap: [10], d: "매장 PC 크롬 주소창 오른쪽의 팝업 차단 표시를 눌러 gw.madforgarlic.com 팝업을 허용" },
   gwmenu:    { t: "GW에서 경영정보 메뉴를 못 찾음", lv: 2, who: "auto", gap: [10, 40], d: "GW 첫 화면이 늦게 뜬 경우가 많아 스스로 다시 해요. 계속되면 GW 화면이 바뀐 것" },
   mislogin:  { t: "MIS 로그인이 풀림", lv: 2, who: "pc", gap: [10, 40], d: "매장 PC 크롬에서 GW의 '경영정보'를 눌러 MIS가 열리는지 한 번 확인" },
@@ -130,6 +138,7 @@ const RULES = [
   ["key", /가게 키/],
   ["ver", /확장이 낮|버전이 낮|새 zip|확장을 새로|옛 판/], ["kind", /모르는 종류|사라진 종류/],
   ["script", /스크립트를 (못|기다)|스크립트를 못 받|프로그램을 못 받|자동입력 못 켬|가져오기 못 켬|자동 대기를 켜/],
+  ["pair", /아직 등록되지 않|등록한 폰에서만/], ["gwstop", /GW 계정이 잠/], ["gwbad", /GW (아이디·)?비밀번호가 (맞지|틀)/], ["gwchg", /비밀번호를 (바꾸|변경)/], ["gwdup", /다른 곳에서 GW/], ["gwfix", /GW가? 점검/], /* 확장 2.0.0 이 GW 로그인 화면 글로 가린 것 (75_ext.js extPage) */
   ["gwpw", /비밀번호가 저장 안|아이디·비밀번호가 없/], ["gwlock", /로그인 2번 실패|계정 잠김|분 쉬고 다시/],
   ["popup", /팝업|새 탭이 안 (생|열)|새 탭을 기다|MIS 주소를 직접 열었지만|새 창이 막/],
   ["gwlogin", /GW 로그인이 안 됨|GW 로그인 (화면|안)|GW 아이디/],
@@ -151,8 +160,8 @@ const RULES = [
   ["short", /시간이 모자|시작 못 함|남은 (날 )?\d+일/], ["slow", /안에 못 끝|시간 초과|안에 (답|응답)이 없|분 안에|초가 지나|기다렸지만|기다림|넘게 답이 없|준비하는 중|조회 결과가 \d+초/],
   ["empty", /비어 있어요|빈 표|조회 결과 없음|조회가 실패/], ["nodata", /판매 없음|자료가 없|발주 없는 날|휴무/],
 ];
-const DOWN = /^(gwlock|gwlogin|gwpw|mislogin|popup|vpn|hang|nowin|key|ver)$/; /* 한 가지 자료가 아니라 GW·MIS 에 들어가는 길 자체의 문제 → 발주 전송도 안 될 수 있음 */
-const HUMAN = /^(gwpw|key|ver)$/; /* 사람이 고치기 전에는 다시 해도 안 됨 */
+const DOWN = /^(gwlock|gwlogin|gwpw|gwbad|gwstop|gwchg|gwdup|gwfix|mislogin|popup|vpn|hang|nowin|key|ver|pair)$/; /* 한 가지 자료가 아니라 GW·MIS 에 들어가는 길 자체의 문제 → 발주 전송도 안 될 수 있음 */
+const HUMAN = /^(gwpw|gwbad|gwstop|gwchg|key|ver|pair)$/; /* 사람이 고치기 전에는 다시 해도 안 됨 */
 const code = (why) => { const w = str(why); if (!w.trim()) return ""; for (let i = 0; i < RULES.length; i++) if (RULES[i][1].test(w)) return RULES[i][0]; return "unknown"; };
 const codeOf = (k) => CODES[k] || CODES.unknown;
 function advice(k, o) {
@@ -180,8 +189,9 @@ function reqBad(r, today) {
   if (!isObj(r) || !isObj(r.items)) return "보낸 목록이 없음";
   if (r.v !== 1) return "모르는 꼴의 요청";
   if (r.day !== today) return `${mdw(r.day)} 발주라 오늘(${mdw(today)}) 넣지 않음`;
-  const ks = Object.keys(r.items), sum = Math.round(ks.reduce((a, c) => a + n0(r.items[c]), 0) * 1000) / 1000;
-  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, r.items, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
+  const its = Object.assign({}, r.items); delete its._at;
+  const ks = Object.keys(its), sum = Math.round(ks.reduce((a, c) => a + n0(its[c]), 0) * 1000) / 1000;
+  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, its, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
   return "";
 }
 function cell(r) {
@@ -234,10 +244,12 @@ function guardPush(cur, next, ctx) {
   const st = str(cur.status), to = str(next.status);
   if (next.id !== cur.id) {
     if (to !== "pending") return K("지난 전송의 늦은 결과");
-    if (typeof next.id === "number" && typeof cur.id === "number" && next.id < cur.id) return K("더 새 전송이 이미 있음");
+    if (typeof next.id === "number" && typeof cur.id === "number" && next.id < cur.id && !x.fresh) return K("더 새 전송이 이미 있음");
     if (next.date && next.date !== kst(now).day) return K("오늘 발주가 아님");
     return W();
   }
+  /* 확장이 먼저 '멈춤'으로 적은 뒤에 온 맡은 창의 진짜 결과: 받고 '모름' 표시를 뗌 */
+  if (st === "error" && cur.ext && x.mine && /^(done|error)$/.test(to)) { const v = { ...next }; delete v.ext; delete v.unsure; return W(v, "늦게 온 진짜 결과"); }
   if (to === st && st !== "running") return x.mine || st === "pending" || st === "cancel" ? W() : K("이미 끝난 전송");
   if (st === "pending") {
     if (to === "running") return next.by ? W() : K("맡은 창 이름이 없음");
@@ -255,8 +267,6 @@ function guardPush(cur, next, ctx) {
     }
     return K("맡은 창이 아님");
   }
-  /* done · error 뒤: 맡았던 창의 늦은 진짜 결과만 받음 (확장이 먼저 '멈춤'으로 적은 뒤에 실제로는 끝까지 넣은 경우) */
-  if (st === "error" && cur.ext && x.mine && /^(done|error)$/.test(to)) { const v = { ...next }; delete v.ext; delete v.unsure; return W(v, "늦게 온 진짜 결과"); }
   return K("이미 끝난 전송");
 }
 const DLG_OK = /저장\s*하시겠습니까|저장되었습니다|저장\s*(이\s*)?완료|정상(적으로)?\s*(처리|저장)|최근 ?\d+일|조회되었습니다|변경된 (내용|데이터)이 없/;
@@ -305,7 +315,7 @@ function pushSay(p, o) {
   arr(r.dlg).length && lines.push(`MIS 안내: ${li(r.dlg, 3)}`);
   return { head: head.replace(/ · $/, ""), lines: lines, do: st === "error" ? advice(k, { kind: "order", left: left }) : "", lv: lv, code: k };
 }
-const KIND_T = { gross: "Gross", menu: "메뉴 판매", sets: "Set판매현황", orders: "주문현황", recv: "입고현황", xfer: "매장간재고이동", now: "오늘 Gross", menuToday: "오늘 메뉴", setsToday: "오늘 Set", hour: "시간대별매출", linecheck: "라인체크", ordtoday: "오늘 주문현황", stock: "월 수불", scout: "MIS 메뉴", push: "발주 전송", hr: "HR 읽기", snap: "마감 스냅샷" };
+const KIND_T = { gross: "Gross", menu: "메뉴 판매", sets: "Set판매현황", orders: "주문현황", recv: "입고현황", xfer: "매장간재고이동", now: "오늘 Gross", menuToday: "오늘 메뉴", setsToday: "오늘 Set", hour: "시간대별매출", linecheck: "라인체크", ordtoday: "오늘 주문현황", stock: "월 수불", scout: "MIS 메뉴", push: "발주 전송", check: "MIS 발주 대조", hr: "HR 읽기", snap: "마감 스냅샷" };
 const kindT = (k) => KIND_T[k] || str(k);
 function verdict(how, n, o) {
   const x = o || {}, prev = x.prev || 0, span = x.span || 1;
@@ -404,18 +414,19 @@ const runList = (log) => (Array.isArray(log) ? log : arr(log && log.list)).filte
 function runAdd(log, run, max) {
   const r = { id: run.id, k: str(run.k).slice(0, 12), src: str(run.src).slice(0, 14), t0: Math.round(run.t0 || run.t1), t1: Math.round(run.t1), ok: run.ok ? 1 : 0 };
   const c = run.ok ? run.c || "" : run.c || code(run.s) || "unknown"; if (c) r.c = c;
-  if (run.s) r.s = mask(run.s, 90); if (run.n != null && isFinite(run.n)) r.n = +run.n; if (run.m != null && isFinite(run.m)) r.m = +run.m; if (run.v) r.v = str(run.v).slice(0, 16); if (run.d) r.d = str(run.d).slice(0, 10); if (isObj(run.tm)) r.tm = run.tm;
+  if (run.s) r.s = mask(run.s, 90); if (run.n != null && isFinite(run.n)) r.n = +run.n; if (run.m != null && isFinite(run.m)) r.m = +run.m; if (run.v) r.v = str(run.v).slice(0, 16); if (run.d) r.d = str(run.d).slice(0, 10); if (isObj(run.tm)) r.tm = run.tm; if (run.bf) r.bf = 1;
   const list = runList(log).filter((x) => !(x.id === r.id && x.k === r.k)); /* 같은 실행의 더 늦은(진짜) 결과가 앞의 것을 갈아치움 */
   list.push(r); list.sort((a, b) => a.t1 - b.t1);
   return { v: 1, at: r.t1, list: list.slice(-(max || RUN_MAX)) };
 }
+const blankRun = (k, p) => p.status === "done" && /^(orders|recv|xfer)$/.test(k) && p.n == null && !p.code && /조회 결과 없음/.test(str(p.text));
 function runsOf(key, v, now) {
   if (!isObj(v) || !/^(done|error)$/.test(str(v.status))) return [];
   const t1 = v.doneAt || now, t0 = v.startAt || v.at || t1;
-  if (key === "misPush") return [{ id: v.id, k: "push", src: "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
-  const kinds = isObj(v.parts) ? Object.keys(v.parts).filter((k) => isObj(v.parts[k]) && v.parts[k].doneAt >= (v.at || 0)) : [];
-  if (!kinds.length) return [{ id: v.id, k: v.kind || "gross", src: v.src, t0: t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.days, v: v.sv, d: v.to }];
-  let a = t0; return kinds.sort((x, y) => v.parts[x].doneAt - v.parts[y].doneAt).map((k) => { const p = v.parts[k], one = { id: v.id, k: k, src: v.src, t0: p.startAt || a, t1: p.doneAt, ok: p.status === "done", c: p.code, s: p.status === "done" ? "" : p.text, n: p.n != null ? p.n : p.days, v: v.sv, d: p.to || (k === (v.kind || "gross") ? v.to : ((v.also || {})[k] || {}).to) || v.to }; a = p.doneAt; return one; });
+  if (key === "misPush") return [{ id: v.id, k: v.mode === "check" ? "check" : "push", src: "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
+  const kinds = isObj(v.parts) ? Object.keys(v.parts).filter((k) => isObj(v.parts[k]) && v.parts[k].doneAt >= (v.startAt || v.at || 0)) : []; /* 시작한 때와 끝난 때는 같은 PC 시계 (누른 때는 폰 시계라 앞서면 방금 읽은 것이 빠졌음) */
+  if (!kinds.length) return [{ id: v.id, k: v.kind || "gross", src: v.src, t0: t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.days, v: v.sv, d: v.to, bf: v.bf }];
+  let a = t0; return kinds.sort((x, y) => v.parts[x].doneAt - v.parts[y].doneAt).map((k) => { const p = v.parts[k], ok = p.status === "done" && !blankRun(k, p), one = { id: v.id, k: k, src: v.src, t0: p.startAt || a, t1: p.doneAt, ok: ok, c: p.code, s: ok ? "" : p.text, n: p.n != null ? p.n : p.days, v: v.sv, d: p.to || (k === (v.kind || "gross") ? v.to : ((v.also || {})[k] || {}).to) || v.to, bf: k === (v.kind || "gross") ? v.bf : 0 }; a = p.doneAt; return one; });
 }
 function runStat(log, now, span) {
   const T = kst(now).day, out = {}, from = now - (span || 28) * DAY;
@@ -449,7 +460,8 @@ function cellOf(D, k, d) {
   const v = D[KINDS[k].pre + d]; if (v) return { at: +v.at || 0, n: arr(v.rows || v).length };
   return D._has && D._has[KINDS[k].pre + d] ? { at: 0 } : null;
 }
-const isFinal = (k, d, c) => !!c && (c.none ? 1 : c.at === 0 || (!c.ng && c.at >= atK(addDay(d, 1), /^(gross|menu|sets)$/.test(k) ? FINAL_HM : 0)) || (k === "orders" && c.at >= atK(d, DEADLINE + 3)));
+const sameNight = (D, d, c) => { const cd = D.closeDay || {}, e = cd.day === d ? (cd.ok ? cd : null) : arr(D.closeChk).filter((x) => x && x.day === d)[0]; return !!e && e.diff === 0 && c.at >= (cd.day === d ? cd.at : e.nAt) - 5 * 60e3; };
+const isFinal = (k, d, c, D) => !!c && !!(c.none ? 1 : c.at === 0 || (!c.ng && c.at >= atK(addDay(d, 1), /^(gross|menu|sets)$/.test(k) ? FINAL_HM : 0)) || (k === "orders" && c.at >= atK(d, DEADLINE + 3)) || (D && c.at && /^(menu|sets)$/.test(k) && sameNight(D, d, c)));
 function kindState(D, k, now) {
   const K = KINDS[k], T = kst(now).day, to = addDay(T, -K.lag);
   if (K.scan) {
@@ -457,47 +469,59 @@ function kindState(D, k, now) {
     const have = zero ? "" : str(s.to); return { k: k, to: to, have: have, st: have >= to ? "final" : zero ? "zero" : have ? "old" : "none", at: +s.at || 0 };
   }
   const c = cellOf(D, k, to); let have = ""; for (let i = 0; i < 14; i++) { const d = addDay(to, -i); if (cellOf(D, k, d)) { have = d; break; } }
-  return { k: k, to: to, have: have, st: !c ? "none" : isFinal(k, to, c) ? "final" : "night", at: c ? c.at : 0 };
+  return { k: k, to: to, have: have, st: !c ? "none" : isFinal(k, to, c, D) ? "final" : "night", at: c ? c.at : 0 };
 }
-const HEAL = { slots: [[6 * 60, 12 * 60 + 15], [14 * 60 + 50, 20 * 60 + 45]], perDay: 10, perOpen: 5, gapMin: 15, max: 3, back: 35, backDays: 5 };
+const HEAL = { slots: [[6 * 60, 12 * 60 + 15], [14 * 60 + 50, 20 * 60 + 45]], perDay: 10, perOpen: 5, gapMin: 15, max: 3, back: 28, backDays: 5 }; /* back: closeChk 가 30줄이라 그보다 앞은 '밤 값이 확정과 같았는지'를 모름 */
 function downOf(log, now) {
-  const T = kst(now).day, by = {}, ids = []; let n = 0, at = 0, c = "";
+  const T = kst(now).day, by = {}, ids = []; let n = 0, at = 0, c = "", pc = 0, own = 0; /* pc: 확장이 스스로 낸 요청 수(하루 네 번까지) · own: 마지막 실패가 그것인가 */
   runList(log).filter((r) => kst(r.t1).day === T && r.k !== "hr").forEach((r) => { if (!by[r.id]) { by[r.id] = []; ids.push(r.id); } by[r.id].push(r); });
-  ids.forEach((id) => { const rs = by[id], d = rs.filter((r) => !r.ok && DOWN.test(r.c || "")); if (rs.some((r) => r.ok || !(DOWN.test(r.c || "") || /^(cancel|newreq|yield|busy)$/.test(r.c || "")))) { n = 0; c = ""; } else if (d.length) { n++; at = d[d.length - 1].t1; c = d[d.length - 1].c; } });
-  const wait = !n ? 0 : HUMAN.test(c) ? Infinity : codeOf(c).login ? 31 * n : [5, 15, 45, 60][Math.min(3, n - 1)];
-  return { n: n, at: at, c: c, next: n ? at + wait * 60e3 : 0 };
+  ids.forEach((id) => { const rs = by[id], d = rs.filter((r) => !r.ok && DOWN.test(r.c || "")); own = rs[0].src === "pc" ? 1 : 0; pc += own; if (rs.some((r) => r.ok || !(DOWN.test(r.c || "") || /^(cancel|newreq|yield|busy)$/.test(r.c || "")))) { n = 0; c = ""; } else if (d.length) { n++; at = d[d.length - 1].t1; c = d[d.length - 1].c; } });
+  const wait = !n ? 0 : HUMAN.test(c) ? Infinity : codeOf(c).login ? 31 * n : Math.max([5, 15, 45, 60][Math.min(3, n - 1)], own && pc < 4 ? 35 : 0), last = atK(T, 11 * 60 + 30); let next = n ? at + wait * 60e3 : 0; /* 확장이 30분 뒤 스스로 또 들어가 보므로 그 사이에 창을 하나 더 띄우지 않음 */
+  if (next > last && next < Infinity && at < last - (codeOf(c).login ? 31 : 15) * 60e3) next = last; /* 발주(13시쯤) 앞에 한 번은 꼭 들어가 봄: 그새 풀렸으면 그날 자료도 채우고 12시 점검도 맞게 말함 */
+  return { n: n, at: at, c: c, next: next };
 }
+function holdOf(D, now, cfg, dn) {
+  const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, mp = D.misPush || {}, sp = D.salesPush || {}, pcOn = Math.max(+D._pcSeen || 0, +((D.misAgent || {}).at) || 0), w = D.misWarm || {}, d = dn || downOf(D.gwRuns, now);
+  const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
+  if (!C.slots.some((s) => t.hm >= s[0] && t.hm <= s[1])) return "발주·마감·밤 시간이라 쉼";
+  if (/^(pending|running|cancel)$/.test(str(mp.status)) && now - (mp.at || 0) < 20 * 60e3) return "발주 전송 중";
+  if (w.day === T && now - (w.at || 0) < 10 * 60e3) return "발주를 입력하는 중";
+  if (sp.status === "running" && now - (sp.startAt || sp.at || 0) < 14 * 60e3) return "다른 자료를 읽는 중";
+  if (sp.status === "pending" && now - (sp.at || 0) < 20 * 60e3) return "다른 요청이 기다리는 중";
+  if (!pcOn || now - pcOn > 20 * 60e3) return "매장 PC 신호가 없음";
+  if (d.n && now < d.next) return d.next === Infinity ? `${codeOf(d.c).t} · 사람이 확인해야 함` : `${codeOf(d.c).t} · ${hhmm(d.next)}에 다시 들어가 봄`;
+  if (cnt(0) >= C.perDay || (t.hm >= 9 * 60 && cnt(9 * 60) >= C.perOpen)) return `오늘 ${cnt(0)}번 해서 그만함`;
+  return now - (sp.at || 0) < C.gapMin * 60e3 ? "조금 전에 읽음" : "";
+}
+const gapsOf = (D, k, from, to) => days(from, to).filter((d) => { const c = cellOf(D, k, d); return !c || (c.ng && !isFinal(k, d, c, D)); });
 function heal(D, now, cfg) {
   const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, Y = addDay(T, -1), rs = runStat(D.gwRuns, now), dn = downOf(D.gwRuns, now), tasks = [], stuck = [], wait = [];
-  const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
   const add = (k, x) => {
-    const s = rs[k] || {}, n = s.own || 0; let c = "";
-    if (n > 0) { c = s.c; const w = retryIn(c, n); if (w == null) { stuck.push({ k: k, c: c, n: n, s: s.s, t: kindT(k) }); return; } if (now < s.lastBad + w) { wait.push({ k: k, c: c, at: s.lastBad + w }); return; } }
+    const s = rs[k] || {}, n = s.own || 0, same = runList(D.gwRuns).filter((r) => r.k === k && r.ok && !r.bf && r.src === "srv-heal" && kst(r.t1).day === T).length; let c = "";
+    if (same >= 2) { stuck.push({ k: k, c: "partial", n: same, s: "", t: kindT(k) }); return; } /* 두 번 읽었는데도 그 날짜가 안 채워짐 → 창을 자꾸 띄우지 않고 사람에게 */
+    if (n > 0) { c = s.c; const w = retryIn(c, n); if (w == null) { stuck.push({ k: k, c: c, n: n, s: s.s, t: kindT(k) }); return; } if (now < s.lastBad + w) { wait.push({ k: k, c: c, at: s.lastBad + w, _x: { k: k, ...x, c: c, n: n } }); return; } }
     tasks.push({ k: k, ...x, ...(c ? { c: c, n: n } : {}) });
   };
-  if (dn.n && (HUMAN.test(dn.c) || dn.n >= 3)) stuck.push({ k: "login", c: dn.c, n: dn.n, s: "", t: "GW·MIS 연결" });
+  if (dn.n && (HUMAN.test(dn.c) || (codeOf(dn.c).login && dn.n >= (dn.c === "gwlock" ? 1 : 2)) || dn.n >= 3)) stuck.push({ k: "login", c: dn.c, n: dn.n, s: "", t: "GW·MIS 연결" });
   ["recv", "orders", "xfer"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: addDay(s.to, -(KINDS[k].span - 1)), to: s.to, why: s.st === "zero" ? "지난번 조회가 빈 표였음" : `${mdw(s.to)} 자료가 아직 없음` }); });
-  if (t.hm >= FINAL_HM) ["gross", "menu", "sets"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: Y, to: Y, ...(k === "gross" ? {} : { redo: [Y] }), why: s.st === "night" ? "마감 직후 값이라 확정값으로 다시 읽음" : `${mdw(Y)} 자료가 아직 없음` }); });
+  if (t.hm >= FINAL_HM) ["gross", "menu", "sets"].forEach((k) => { const s = kindState(D, k, now); if (s.st === "final") return; const g = gapsOf(D, k, addDay(T, -C.backDays), addDay(Y, -1)).concat(Y), mon = addDay(Y, -((dow(Y) + 6) % 7)); /* 앞 며칠도 비었으면(PC가 꺼져 있던 날들) 한 창에서 같이 · 매출은 폰 버튼·확장처럼 그 주 월요일부터(뒤에 고쳐진 값도 따라감, 조회 한 번이라 시간은 같음) */ add(k, { from: k === "gross" && mon < g[0] ? mon : g[0], to: Y, ...(k === "gross" ? {} : { redo: g }), why: s.st === "night" ? "마감 직후 값이라 확정값으로 다시 읽음" : `${mdw(Y)} 자료가 아직 없음` }); });
   /* 빈 날 채우기: 어제 것이 다 있을 때만, 하루 한 번, 많아야 5일 */
   if (!tasks.length && !wait.length && !runList(D.gwRuns).some((r) => r.src === "srv-heal" && r.bf && kst(r.t1).day === T)) {
     for (const k of ["gross", "menu", "sets"]) {
-      const miss = days(addDay(T, -C.back), addDay(T, -2)).filter((d) => !cellOf(D, k, d) || (cellOf(D, k, d).ng && !isFinal(k, d, cellOf(D, k, d)))); if (!miss.length) continue;
+      const miss = gapsOf(D, k, addDay(T, -C.back), addDay(T, -2)); if (!miss.length) continue;
       const got = miss.slice(-C.backDays); add(k, { from: got[0], to: got[got.length - 1], redo: got, why: `빈 날 ${miss.length}일 가운데 ${got.length}일 채움`, bf: 1 }); if (tasks.length) break;
     }
   }
-  const mp = D.misPush || {}, sp = D.salesPush || {}, ag = D.misAgent || {}, w = D.misWarm || {}; let hold = "";
-  if (!tasks.length) hold = wait.length ? `${minT(kst(wait.reduce((a, x) => Math.min(a, x.at), Infinity)).hm)}에 다시 읽음` : "할 일 없음";
-  else if (!C.slots.some((s) => t.hm >= s[0] && t.hm <= s[1])) hold = "발주·마감·밤 시간이라 쉼";
-  else if (/^(pending|running|cancel)$/.test(str(mp.status)) && now - (mp.at || 0) < 20 * 60e3) hold = "발주 전송 중";
-  else if (w.day === T && now - (w.at || 0) < 10 * 60e3) hold = "발주를 입력하는 중";
-  else if (sp.status === "running" && now - (sp.startAt || sp.at || 0) < 14 * 60e3) hold = "다른 자료를 읽는 중";
-  else if (sp.status === "pending" && now - (sp.at || 0) < 20 * 60e3) hold = "다른 요청이 기다리는 중";
-  else if (!(ag.at > 0) || now - ag.at > 20 * 60e3) hold = "매장 PC 신호가 없음";
-  else if (dn.n && now < dn.next) hold = dn.next === Infinity ? `${codeOf(dn.c).t} · 사람이 확인해야 함` : `${codeOf(dn.c).t} · ${hhmm(dn.next)}에 다시 들어가 봄`;
-  else if (cnt(0) >= C.perDay || (t.hm >= 9 * 60 && cnt(9 * 60) >= C.perOpen)) hold = `오늘 ${cnt(0)}번 해서 그만함`;
-  else if (now - (sp.at || 0) < C.gapMin * 60e3) hold = "조금 전에 읽음";
+  /* 1~2분 뒤면 풀리는 것은 이 창에 같이 태움 (실패한 때가 몇 초 달라 창이 둘로 나뉘지 않게) */
+  if (tasks.length && !tasks[0].bf) wait.filter((e) => e.at - now <= 5 * 60e3).forEach((e) => { tasks.push(e._x); wait.splice(wait.indexOf(e), 1); });
+  const ord = Object.keys(KINDS); tasks.sort((a, b) => ord.indexOf(a.k) - ord.indexOf(b.k)); wait.forEach((e) => { delete e._x; });
+  const hold = tasks.length ? holdOf(D, now, C, dn) : wait.length ? `${minT(kst(wait.reduce((a, x) => Math.min(a, x.at), Infinity)).hm)}에 다시 읽음` : "할 일 없음";
   const pick = tasks.slice(0, C.max);
   return { tasks: tasks, stuck: stuck, wait: wait, hold: hold, pick: hold ? [] : pick, why: pick.map((x) => `${kindT(x.k)}: ${x.why}`).join(" · ") };
+}
+function healDrop(sp, now, cfg) {
+  const C = Object.assign({}, HEAL, cfg || {}), hm = kst(now).hm; if (!isObj(sp) || sp.status !== "pending" || !/^srv-(heal|close2)$/.test(str(sp.src))) return false;
+  return now - (sp.at || 0) > 8 * 60e3 || (sp.src === "srv-heal" && !C.slots.some((s) => hm >= s[0] && hm <= s[1] + 5));
 }
 function healReq(pick, sp, now, src) {
   const arg = (x) => ({ from: x.from, to: x.to, ...(x.redo ? { redo: x.redo } : {}) }), h = pick[0], also = {}, parts = {}, ks = {}; if (!h) return null;
@@ -537,7 +561,7 @@ function health(D, now, o) {
   if (t.hm >= 21 * 60 + 45) { const c = cellOf(D, "gross", T); put("close", "마감 수집", c ? "오늘 값 읽음" : "아직", c ? "ok" : t.hm >= 22 * 60 + 30 ? "bad" : "warn", 6, c ? "" : "문 닫은 뒤 매출을 아직 못 읽음", c ? "" : "매장 PC를 켜 두면 스스로 다시 읽어요"); }
   if (t.hm >= 15 * 60 + 35 && mp.date === T && st === "done") { const a = +((D["misOrder." + T] || {}).at) || 0, ok = a >= atK(T, DEADLINE) || (D.misOrderToday || {}).day === T; put("fin", "MIS 최종 주문", ok ? "대조함" : "아직 못 읽음", ok ? "ok" : "warn", 4, ok ? "" : "마감 뒤 주문현황을 아직 못 읽음", ok ? "" : "다음 창이 열릴 때 같이 읽어요"); }
   /* 6 HR (건수만) */
-  const hr = D.hrStatus || {}; if (hr.at) { const a = now - hr.at; put("hr", "HR 읽기", `${ago(a)}`, a < 50 * 3600e3 ? "ok" : "warn", 2, a < 50 * 3600e3 ? "" : hr.err ? codeOf(code(hr.err)).t : "이틀 넘게 새로 못 읽음", a < 50 * 3600e3 ? "" : codeOf("hrlogin").d); }
+  const hr = D.hrStatus || {}; if (hr.at) { const a = now - hr.at; put("hr", "HR 읽기", `${ago(a)}`, a < 50 * 3600e3 ? "ok" : "warn", 2, a < 50 * 3600e3 ? "" : hr.err ? codeOf(code(isObj(hr.err) ? `${str(hr.err.error)} ${str(hr.err.detail)}` : hr.err)).t : "이틀 넘게 새로 못 읽음", a < 50 * 3600e3 ? "" : codeOf("hrlogin").d); }
   const VAL = { ok: 1, wait: 1, warn: 0.5, bad: 0 }, W = rows.reduce((a, r) => a + r.w, 0), score = Math.round((100 * rows.reduce((a, r) => a + r.w * VAL[r.s], 0)) / (W || 1));
   const pb = rows.filter((r) => r.s === "bad").concat(rows.filter((r) => r.s === "warn")).sort((a, b) => VAL[a.s] - VAL[b.s] || b.w - a.w);
   return { score: score, s: pb.some((r) => r.s === "bad") ? "bad" : pb.length ? "warn" : "ok", rows: rows, line: pb.length ? `건강 ${score}점 · ${pb.slice(0, 2).map((r) => `${r.t} ${r.why || r.v}`).join(" · ")}${pb.length > 2 ? ` 외 ${pb.length - 2}개` : ""}` : `건강 ${score}점 · 모두 정상`, heal: H };
@@ -556,6 +580,14 @@ function diary(log, d, o) {
   });
   return out;
 }
+function unsent(D, now) {
+  const T = kst(now).day, inp = D["input." + T], p0 = isObj(D.misPush) ? D.misPush : {}; if (!isObj(inp)) return null;
+  const chk = p0.mode === "check", p = p0.date !== T ? {} : chk ? (isObj(p0.prev) ? p0.prev : {}) : p0, st = str(p.status), was = {}, rq = isObj(p0.req) ? p0.req : {}, nm = isObj(rq.names) ? rq.names : null, its = isObj(rq.items) ? rq.items : {}, gone = isObj(inp._at) ? inp._at : {};
+  if (/^(pending|running|error)$/.test(st)) return null; if (nm) Object.keys(nm).forEach((c) => { was[nm[c]] = (was[nm[c]] || 0) + n0(its[c]); });
+  const all = Object.keys(inp).filter((k) => k !== "_at" && isObj(inp[k])).map((k) => { const a = isObj(inp[k]._at) ? inp[k]._at : {}; return { k: k, q: n0(inp[k].o), at: +a.o || 0, mis: a.mis != null && a.mis === a.o }; }).concat(Object.keys(gone).filter((k) => !(k in inp)).map((k) => ({ k: k, q: 0, at: +gone[k] || 0 })));
+  const sent = st === "done", t0 = +(chk ? p.doneAt : p.at) || 0, z = all.filter((r) => (sent ? r.at > t0 && !r.mis && (!nm || r.q !== (was[r.k] || 0)) : r.q > 0));
+  return z.length ? { k: sent ? "after" : "late", n: z.length, names: z.map((r) => r.k), at: Math.max.apply(null, z.map((r) => r.at)) } : null;
+}
 function precheck(D, now, o) {
   const x = o || {}, T = kst(now).day, at = pcAt(D), rs = runList(D.gwRuns).filter((r) => kst(r.t1).day === T), good = rs.filter((r) => r.ok && r.k !== "hr").pop(), bad = rs.filter((r) => !r.ok && DOWN.test(r.c || "")).pop(), left = leftMin(now, x.end);
   if (!at || now - at > 25 * 60e3) return { ok: 0, s: "bad", k: "pcoff", text: "매장 PC 신호가 없어요", why: at ? `마지막 신호 ${hhmm(at)}` : "신호를 받은 적이 없음", do: codeOf("pcoff").d, left: left };
@@ -564,20 +596,32 @@ function precheck(D, now, o) {
   if (!good) return { ok: 1, s: "wait", k: "", text: "매장 PC는 켜져 있어요. 오늘 MIS 로그인은 아직 확인 전이에요", why: "", do: "", left: left };
   return { ok: 1, s: "ok", k: "", text: `발주 보낼 준비가 됐어요 (${hhmm(good.t1)} MIS 접속 확인)`, why: "", do: "", left: left };
 }
+function massBad(log, now) {
+  const last = {}, by = {}; runList(log).forEach((r) => { if (KINDS[r.k] && kst(r.t1).day === kst(now).day) last[r.k] = r; });
+  Object.keys(last).forEach((k) => { const r = last[k]; if (!r.ok && codeOf(r.c).lv > 0 && r.c !== "short") (by[r.id] = by[r.id] || []).push(r); });
+  const g = Object.keys(by).map((i) => by[i]).filter((a) => a.length >= 3)[0]; return g ? { n: g.length, t: g.map((r) => kindT(r.k)).join(" · "), at: Math.max.apply(null, g.map((r) => r.t1)), c: g[0].c } : null;
+}
 function alerts(D, now, sent, o) {
   const x = o || {}, S = sent || {}, t = kst(now), T = t.day, mp = D.misPush || {}, st = str(mp.status), out = [], rs = runStat(D.gwRuns, now), wait = now - (mp.at || 0), left = leftMin(now, x.end);
   const add = (key, lv, title, body) => { if (!S[key]) out.push({ key: key, lv: lv, title: tidy(title, 40), body: tidy(body, 160) }); };
+  const un = left > 0 ? unsent(D, now) : null, nn = un ? `${un.names.slice(0, 3).join(" · ")}${un.n > 3 ? " …" : ""}` : ""; /* 14:15까지 안 보냄 · 보낸 뒤 고치고 10분(마감 15분 앞부터는 3분) 넘게 다시 안 보냄 (GA-11) */
+  if (un && un.k === "late" && left <= 15) add(`push:${T}:late`, 2, "오늘 발주를 아직 안 보냈어요", `폰에 적은 발주 ${un.n}개가 MIS로 안 갔어요. 주문 마감까지 ${left}분 남았으니 앱에서 [GW 전송]을 눌러 주세요 (MIS에 직접 넣었으면 괜찮아요)`);
+  if (un && un.k === "after" && now - un.at >= (left <= 15 ? 3 : 10) * 60e3) add(`push:${mp.id}:after`, 2, "보낸 뒤에 고친 발주가 있어요", `${nn} ${un.n}개는 MIS에 안 들어갔어요. 주문 마감까지 ${dur(left * 60e3)} 남았으니 [GW 전송]을 한 번 더 눌러 주세요`);
   if (mp.date === T) {
     const say = pushSay(mp, { now: now });
     if (st === "error" && say.lv > 0 && wait < 3 * 3600e3) add(`push:${mp.id}:error`, 2, "발주 전송이 멈췄어요", `${say.head}. ${say.do}`);
-    else if (st === "pending" && wait > 60e3 && wait < 3 * 3600e3) add(`push:${mp.id}:wait`, 2, "매장 PC가 전송을 안 받아요", `${dur(wait)}째 기다리는 중. ${left > 0 && left < 30 ? "마감이 가까우니 MIS에 직접 넣는 것이 안전해요" : "매장 PC와 크롬이 켜져 있는지 확인해 주세요"}`);
-    else if (st === "running") { const sl = slow(wait, rs.push, { floor: 90e3, med: 21e3 }); if (sl && wait < 3 * 3600e3) add(`push:${mp.id}:slow`, 1, "발주 전송이 오래 걸려요", `${sl}. ${left > 0 && left < 30 ? "MIS 화면에서 들어갔는지 확인해 주세요" : "끝나면 앱에 표시돼요"}`); }
+    else if (st === "pending" && wait > 60e3 && wait < 3 * 3600e3) add(`push:${mp.id}:wait`, 2, "매장 PC가 전송을 안 받아요", `${dur(wait)}째 기다리는 중. ${left > 0 && left < 30 ? "마감이 가까우니 MIS에 직접 넣는 것이 안전해요" : left <= 0 && left > -60 ? "MIS 주문 마감이 지났어요. 업체나 구매팀에 전화로 넣어야 해요" : "매장 PC와 크롬이 켜져 있는지 확인해 주세요"}`);
+    else if (st === "running") { const sl = slow(wait, rs.push, { floor: 90e3, med: 21e3 }); if (sl && wait < 3 * 3600e3) add(`push:${mp.id}:slow`, 1, "발주 전송이 오래 걸려요", `${sl}. ${left < 30 && left > -60 ? "MIS 화면에서 들어갔는지 확인해 주세요" : "끝나면 앱에 표시돼요"}`); }
     if (isObj(mp.fin) && mp.fin.n > 0 && (arr(mp.fin.diff).length || arr(mp.fin.miss).length)) add(`fin:${T}`, 2, "MIS 최종 주문이 앱과 달라요", matchSay(mp.fin, { max: 4 }));
   }
-  if (t.hm >= 12 * 60 + 5 && t.hm <= 14 * 60 && t.dow !== 0 && mp.date !== T) { const p = precheck(D, now, x); if (!p.ok) add(`pre:${T}`, p.s === "bad" ? 2 : 1, "발주 전송 준비가 안 됐어요", `${p.text}${p.why ? ` (${p.why})` : ""}. ${p.do}`); }
-  if (t.hm >= 9 * 60 + 30) heal(D, now).stuck.forEach((s) => add(`data:${T}:${s.k}`, 1, `${EUN(kindT(s.k))} 오늘 못 읽었어요`, `${codeOf(s.c).t}. ${advice(s.c, { n: s.n + 1 })}`));
+  if (t.hm >= 12 * 60 + 5 && t.hm <= 14 * 60 && mp.date !== T) { const p = precheck(D, now, x); if (!p.ok) add(`pre:${T}`, p.s === "bad" ? 2 : 1, "발주 전송 준비가 안 됐어요", `${p.text}${p.why ? ` (${p.why})` : ""}. ${p.do}`); }
+  const H = t.hm >= 8 * 60 ? heal(D, now) : { stuck: [], wait: [] }, mb = t.hm >= 8 * 60 ? massBad(D.gwRuns, now) : null;
+  if (mb && now - mb.at < 3 * 3600e3) add(`many:${T}`, 1, `자료 ${mb.n}가지를 한꺼번에 못 읽었어요`, `${hhmm(mb.at)} ${mb.t}: ${codeOf(mb.c).t}. ${H.wait.length ? `${hhmm(Math.min.apply(null, H.wait.map((w) => w.at)))}에 스스로 다시 읽어요` : "스스로 다시 읽어요"}`);
+  /* 로그인·비밀번호는 다시 해도 풀리지 않는 일이 많아 8시부터 바로, 나머지는 스스로 다시 읽을 틈을 주고 9시 30분부터 */
+  H.stuck.filter((s) => t.hm >= 9 * 60 + 30 || (s.k === "login" && (HUMAN.test(s.c) || codeOf(s.c).login))).forEach((s) => add(`data:${T}:${s.k}`, 1, s.k === "login" ? "매장 PC가 GW·MIS에 못 들어가고 있어요" : `${EUN(kindT(s.k))} 오늘 못 읽었어요`, `${codeOf(s.c).t}. ${advice(s.c, { n: s.n + 1 })}`));
   if (t.hm >= 22 * 60 + 30 && !cellOf(D, "gross", T)) add(`close:${T}`, 1, "오늘 마감 매출을 못 읽었어요", "매장 PC가 켜져 있으면 스스로 다시 읽어요. 내일 아침에도 다시 봐요");
-  return out.slice(0, Math.max(0, (x.max || 6) - Object.keys(S).filter((k) => k.indexOf(T) >= 0).length));
+  const side = (k) => (/^(push|fin|pre):/.test(k) ? 1 : 0), used = [0, 0]; Object.keys(S).forEach((k) => { if (k.indexOf(T) >= 0 || kst(S[k]).day === T) used[side(k)]++; });
+  return out.filter((a) => used[side(a.key)]++ < (x.max || 6));
 }
 function brief(D, now, o) {
   const T = kst(now).day, H = health(D, now, o), mp = D.misPush || {}, p = mp.date === T ? pushSay(mp, { now: now }) : null, need = H.rows.filter((r) => r.s === "bad" || r.s === "warn"), dataBad = need.filter((r) => KINDS[r.k]), self = runList(D.gwRuns).filter((r) => r.src === "srv-heal" && r.ok && kst(r.t1).day === T).length;
@@ -597,7 +641,7 @@ function docOut(a, inp) {
   if (!isObj(a) || !isObj(inp)) return null;
   const ids = {}; arr(inp.runs).forEach((r) => { ids[r.id] = r; }); const ev = arr(a.ev).map(str).filter((e) => ids[e]), say = tidy(a.say, 220);
   if (!CODES[a.cause] || !DOC_ACT[a.act] || !say || !/[가-힣]/.test(say) || (arr(inp.runs).length && !ev.length) || ev.length !== arr(a.ev).length) return null;
-  if (/https?:|<[a-z]|```|비밀번호는|제가 (보냈|고쳤|눌렀|저장)|보냈습니다|고쳤습니다|저장했습니다/i.test(say)) return null;
+  if (/https?:|\w\.[a-z]{2,}|<[a-z]|```|비밀번호|암호|열쇠|토큰|인증번호|계좌|송금|(지우|지워|삭제)|(보냈|고쳤|눌렀|저장했|바꿨|껐)(어요|습니다)/i.test(say)) return null; /* 주소 · 비밀 · 지우라는 말 · 스스로 했다는 말 */
   const src = JSON.stringify(inp); if ((say.match(/\d[\d,.:/]*\d|\d/g) || []).some((n) => n.length > 1 && src.indexOf(n) < 0)) return null;
   return { cause: a.cause, t: CODES[a.cause].t, act: a.act, say: say, ev: ev, sure: a.sure === "high" ? "high" : a.sure === "mid" ? "mid" : "low" };
 }
@@ -610,13 +654,14 @@ function lockNeed(b, cur) {
   if (k === "misPush") {
     const st = str(v.status), same = isObj(cur) && (v.id == null || v.id === cur.id);
     if (st === "error" && same && !v.saved && !isObj(v.res)) return []; /* 확장이 적는 '멈춤' 한 줄: 남의 창이 도는 중이면 guardPush 가 막음 */
+    if (st === "pending" && same && isObj(b.if) && b.if.by != null) return ["pc", "phone", "helper"]; /* 맡은 PC가 아직 안 넣고 돌려놓기('이미 입력 중' · 창이 닫혀 한 번 더 엶) */
     return st === "pending" || st === "cancel" || (b.if == null && a === "set") ? ["phone", "helper"] : ["pc", "phone", "helper"];
   }
   if (/^input\./.test(k)) return ["phone", "pc", "helper"];
   if (k === "misKnown") return ["pc", "phone", "helper"];
   if (k === "invPush" || (k === "salesPush" && ((str(v.status) === "pending" && v.kind === "stockreg") || (isObj(v.also) && v.also.stockreg)))) return ["phone", "helper"]; /* 실사재고등록(12/31)은 조회가 아니라 MIS 에 재고를 씀 */
   if (/^master\./.test(k) || k === "btnLock") return ["phone", "helper"];
-  if (/^gw(Runs|Days|Learn|Push)/.test(k)) return ["server"];
+  if (/^gw(Runs|Days|Learn|Push|Lock)/.test(k)) return a === "set" && b.value === null ? ["phone", "helper"] : ["server"]; /* 통째로 지우기만: 배운 것이 틀렸을 때 다시 배우게 */
   return [];
 }
 function lockOk(b, who, cur) { const n = lockNeed(b, cur); return !n.length || n.indexOf(who || "") >= 0; }
@@ -848,7 +893,7 @@ function appLock(log, now) {
   Object.keys(isObj(log) ? log : {}).forEach((d) => { if (isDay(d) && d >= from) Object.keys(log[d] || {}).forEach((k) => { const t = (APP_L.find((x) => x[0].test(k)) || ["", "그 밖"])[1], q = n0(log[d][k]); by[t] = (by[t] || 0) + q; n += q; }); });
   return { n: n, rows: Object.keys(by).map((t) => ({ t: t, n: by[t] })).sort((a, b) => b.n - a.n) };
 }
-return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, isFinal, kindState, HEAL, downOf, heal, healReq, pcAt, verOld, ago, health, EUN, diary, precheck, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate, appCode, appCodes, appTable, appRanges, appPlan, appReq, appBase, appLast, appDiff, appSlow, appNote, appFin, appBad, appAfter, appW, appFit, APP_C, appLn, appAgo, appSig, appOn, appLine, appNil, appPast, APP_S, appData, appIdle, appPol, appDo, APP_TEL, appBtn, appNo, appList, appSplit, appMiss, appRemain, appPairs, appSheet, appSheet0, appHist, APP_T, APP_P, appHealth, APP_L, appLock };
+return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, holdOf, gapsOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, unsent, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate, appCode, appCodes, appTable, appRanges, appPlan, appReq, appBase, appLast, appDiff, appSlow, appNote, appFin, appBad, appAfter, appW, appFit, APP_C, appLn, appAgo, appSig, appOn, appLine, appNil, appPast, APP_S, appData, appIdle, appPol, appDo, APP_TEL, appBtn, appNo, appList, appSplit, appMiss, appRemain, appPairs, appSheet, appSheet0, appHist, APP_T, APP_P, appHealth, APP_L, appLock };
 })();
 /* </GW_CORE> */
   const $ = (id) => document.getElementById(id);

@@ -30,7 +30,7 @@ function num(v) {
 const n0 = (v) => { const r = num(v); return r.ok && r.v != null ? r.v : 0; };
 const utc = (d) => Date.parse(d + "T00:00:00Z");
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(str(d)) && !isNaN(utc(d)) && new Date(utc(d)).toISOString().slice(0, 10) === d;
-const addDay = (d, n) => new Date(utc(d) + n * DAY).toISOString().slice(0, 10);
+const addDay = (d, n) => dayNo(Math.floor(utc(d) / DAY) + n);
 const diffDay = (a, b) => Math.round((utc(b) - utc(a)) / DAY); /* b − a */
 const dow = (d) => new Date(utc(d)).getUTCDay(); /* 0 일 … 6 토 */
 const DOW = ["일", "월", "화", "수", "목", "금", "토"];
@@ -50,7 +50,9 @@ function day(v, from, to) {
   const inside = cand.filter((x) => (!isDay(from) || x >= from) && (!isDay(to) || x <= to));
   return (inside.length ? inside : cand).sort((a, b) => Math.abs(diffDay(a, ref)) - Math.abs(diffDay(b, ref)))[0] || "";
 }
-const kst = (ms) => { const d = new Date((ms == null ? Date.now() : ms) + KST), t = d.toISOString(); return { day: t.slice(0, 10), hm: d.getUTCHours() * 60 + d.getUTCMinutes(), t: t.slice(11, 16), dow: d.getUTCDay() }; };
+const DAY_S = {}; /* 날 번호 → "YYYY-MM-DD". 기록 300줄을 볼 때마다 같은 날을 수천 번 물어 상태 답이 느려짐 → 한 번만 만듦 */
+const dayNo = (n) => DAY_S[n] || (DAY_S[n] = new Date(n * DAY).toISOString().slice(0, 10));
+const kst = (ms) => { const x = (ms == null ? Date.now() : +ms) + KST, n = Math.floor(x / DAY), hm = Math.floor((x - n * DAY) / 60e3); return { day: dayNo(n), hm: hm, t: minT(hm), dow: (((n + 4) % 7) + 7) % 7 }; };
 const hhmm = (ms) => kst(ms).t;
 const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(str(t)); return m ? +m[1] * 60 + +m[2] : null; };
 const minT = (n) => `${pad2(Math.floor(n / 60) % 24)}:${pad2(Math.round(n) % 60)}`;
@@ -72,7 +74,7 @@ const pct = (x, d) => `${(Math.round(x * 100 * Math.pow(10, d == null ? 1 : d)) 
 const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분${s % 60 && s < 600 ? " " + (s % 60) + "초" : ""}` : `${Math.floor(s / 3600)}시간${Math.floor((s % 3600) / 60) ? " " + Math.floor((s % 3600) / 60) + "분" : ""}`; };
 const josa = (w, a, b) => { const c = str(w).replace(/[)\]"'\s]+$/, "").slice(-1), k = c.charCodeAt(0); if (k >= 0xac00 && k <= 0xd7a3) return w + ((k - 0xac00) % 28 ? a : b); if (/\d/.test(c)) return w + (/[013678]/.test(c) ? a : b); return w + (/[lmnrLMNR]/.test(c) ? a : b); };
 const tidy = (s, n) => str(s).replace(/\s+/g, " ").trim().slice(0, n || 120);
-const mask = (s, n) => tidy(str(s).replace(/https?:\/\/[^\s)]+/g, (u) => (/^https?:\/\/([^/?#]+)/.exec(u) || [])[1] || "주소").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "(메일)").replace(/01[016789][-\s]?\d{3,4}[-\s]?\d{4}/g, "(전화)"), n);
+const mask = (s, n) => tidy(str(s).replace(/https?:\/\/[^\s)]+/g, (u) => (/^https?:\/\/([^/?#]+)/.exec(u) || [])[1] || "주소").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "(메일)").replace(/01[016789][-\s]?\d{3,4}[-\s]?\d{4}/g, "(전화)").replace(/[가-힣]{2,4}(?=\s?님)/g, "(이름)"), n);
 const CODES = {
   cancel:    { t: "폰에서 취소함", lv: 0, who: "phone", gap: [], d: "다시 보내려면 [GW 전송]을 누르면 돼요" },
   newreq:    { t: "새 요청으로 바뀜", lv: 0, who: "auto", gap: [], d: "새 요청이 이어서 처리돼요" },
@@ -103,7 +105,7 @@ const CODES = {
   mislogin:  { t: "MIS 로그인이 풀림", lv: 2, who: "pc", gap: [10, 40], d: "매장 PC 크롬에서 GW의 '경영정보'를 눌러 MIS가 열리는지 한 번 확인" },
   session:   { t: "읽는 중에 MIS 연결이 끊김", lv: 1, who: "auto", gap: [15, 60], d: "처음부터 다시 들어가 못 읽은 것만 스스로 다시 읽어요" },
   vpn:       { t: "GW·MIS에 연결이 안 됨", lv: 2, who: "pc", gap: [5, 15, 45], d: "매장 PC의 SSLVPN을 다시 연결하고 GW 화면이 뜨는지 확인" },
-  hang:      { t: "화면이 응답하지 않음", lv: 2, who: "pc", gap: [5, 20], d: "매장 PC에 알림창이 떠 있으면 [확인]을 누르고, 없으면 크롬을 껐다 켜기" },
+  hang:      { t: "매장 PC 화면이 멈춤", lv: 2, who: "pc", gap: [5, 20], d: "매장 PC에 알림창이 떠 있으면 [확인]을 누르고, 없으면 크롬을 껐다 켜기" },
   sheet:     { t: "발주앱 시트에 연결이 안 됨", lv: 2, who: "auto", gap: [3, 5, 15], d: "매장 인터넷이 잠깐 끊긴 것. 스스로 다시 해요. 10분 넘으면 매장 인터넷(공유기)을 확인" },
   key:       { t: "가게 키가 필요함", lv: 2, who: "pc", gap: [], d: "매장 PC 확장 설정에 가게 키를 넣고 [저장]" },
   script:    { t: "자동입력 프로그램을 못 받음", lv: 2, who: "auto", gap: [3, 10], d: "인터넷이 잠깐 끊긴 것. 스스로 다시 해요" },
@@ -168,7 +170,7 @@ function advice(k, o) {
     if (c.od) return c.od;
     if (/스스로|한 번은/.test(d)) d = d.split(". ").filter((p) => !/스스로|한 번은|계속되면/.test(p)).concat("다시 [GW 전송]을 누르고, 또 멈추면 MIS에 직접 넣기").join(". ");
     else if (/^(ver|gwlogin|gwpw|mislogin|vpn|hang|nowin|popup|pcoff|key)$/.test(k)) d += ". 급하면 MIS에 직접 넣기";
-  } else if (c.who === "auto" && (x.n || 0) > (c.gap || []).length && (c.gap || []).length) d = `스스로 ${x.n}번 해 봤지만 안 됐어요. ${/^(vpn|hang|session|slow|empty|sheet|script)$/.test(k) ? "매장 PC의 인터넷·VPN과 MIS 화면을 확인해 주세요" : "이 화면을 찍어 보내 주세요"}`;
+  } else if (c.who === "auto" && (x.stop || (x.n || 0) > (c.gap || []).length) && (c.gap || []).length) d = `스스로 ${x.n}번 해 봤지만 안 됐어요. ${/^(vpn|hang|session|slow|empty|sheet|script)$/.test(k) ? "매장 PC의 인터넷·VPN과 MIS 화면을 확인해 주세요" : "이 화면을 찍어 보내 주세요"}`;
   return d;
 }
 const retryIn = (k, n) => { const g = codeOf(k).gap || []; return n >= 1 && n <= g.length ? g[n - 1] * 60e3 : null; };
@@ -185,8 +187,9 @@ function reqBad(r, today) {
   if (!isObj(r) || !isObj(r.items)) return "보낸 목록이 없음";
   if (r.v !== 1) return "모르는 꼴의 요청";
   if (r.day !== today) return `${mdw(r.day)} 발주라 오늘(${mdw(today)}) 넣지 않음`;
-  const ks = Object.keys(r.items), sum = Math.round(ks.reduce((a, c) => a + n0(r.items[c]), 0) * 1000) / 1000;
-  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, r.items, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
+  const its = Object.assign({}, r.items); delete its._at;
+  const ks = Object.keys(its), sum = Math.round(ks.reduce((a, c) => a + n0(its[c]), 0) * 1000) / 1000;
+  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, its, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
   return "";
 }
 function cell(r) {
@@ -239,10 +242,12 @@ function guardPush(cur, next, ctx) {
   const st = str(cur.status), to = str(next.status);
   if (next.id !== cur.id) {
     if (to !== "pending") return K("지난 전송의 늦은 결과");
-    if (typeof next.id === "number" && typeof cur.id === "number" && next.id < cur.id) return K("더 새 전송이 이미 있음");
+    if (typeof next.id === "number" && typeof cur.id === "number" && next.id < cur.id && !x.fresh) return K("더 새 전송이 이미 있음");
     if (next.date && next.date !== kst(now).day) return K("오늘 발주가 아님");
     return W();
   }
+  /* 확장이 먼저 '멈춤'으로 적은 뒤에 온 맡은 창의 진짜 결과: 받고 '모름' 표시를 뗌 */
+  if (st === "error" && cur.ext && x.mine && /^(done|error)$/.test(to)) { const v = { ...next }; delete v.ext; delete v.unsure; return W(v, "늦게 온 진짜 결과"); }
   if (to === st && st !== "running") return x.mine || st === "pending" || st === "cancel" ? W() : K("이미 끝난 전송");
   if (st === "pending") {
     if (to === "running") return next.by ? W() : K("맡은 창 이름이 없음");
@@ -260,8 +265,6 @@ function guardPush(cur, next, ctx) {
     }
     return K("맡은 창이 아님");
   }
-  /* done · error 뒤: 맡았던 창의 늦은 진짜 결과만 받음 (확장이 먼저 '멈춤'으로 적은 뒤에 실제로는 끝까지 넣은 경우) */
-  if (st === "error" && cur.ext && x.mine && /^(done|error)$/.test(to)) { const v = { ...next }; delete v.ext; delete v.unsure; return W(v, "늦게 온 진짜 결과"); }
   return K("이미 끝난 전송");
 }
 const DLG_OK = /저장\s*하시겠습니까|저장되었습니다|저장\s*(이\s*)?완료|정상(적으로)?\s*(처리|저장)|최근 ?\d+일|조회되었습니다|변경된 (내용|데이터)이 없/;
@@ -393,6 +396,6 @@ function extHr(v) {
   const o = isObj(v) ? v : {}, n = o.n == null ? arr(o.rows).length : +o.n || 0, q = o.reqN == null ? arr(o.pendingRequests).length : +o.reqN || 0;
   return { at: +o.at || 0, date: str(o.date), store: str(o.store).slice(0, 30), ver: str(o.ver), n: n, reqN: q, warn: o.warn ? str(o.warn).slice(0, 40) : null, err: null, skip: null, rows: null, pendingRequests: null };
 }
-return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, extAns, extPlan, EXT_LIM, EXT_BAND, extBand, extLimits, extIn, extOrder, extYield, extLogin, extPage, EXT_SAY, extPoll, extUpd, extHr };
+return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, extAns, extPlan, EXT_LIM, EXT_BAND, extBand, extLimits, extIn, extOrder, extYield, extLogin, extPage, EXT_SAY, extPoll, extUpd, extHr };
 })();
 /* </GW_CORE> */

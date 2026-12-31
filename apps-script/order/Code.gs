@@ -141,12 +141,18 @@ const CODES = {
   gwlock:    { t: "GW 로그인을 잠시 쉬는 중", lv: 1, who: "auto", gap: [31], login: 1, d: "계정 잠김을 막으려고 30분에 2번까지만 로그인해요. 비밀번호가 바뀌었으면 매장 PC 확장 설정에서 새로 저장", od: "30분에 2번까지만 로그인해서 잠시 쉬는 중이에요. 매장 PC에서 GW에 직접 로그인하면 바로 이어지고, 급하면 MIS에 직접 넣기" },
   gwlogin:   { t: "GW 로그인이 안 됨", lv: 2, who: "pc", gap: [31], login: 1, d: "매장 PC 확장(GW Agent) 설정에 GW 아이디·비밀번호를 새로 넣고 [저장]" },
   gwpw:      { t: "GW 비밀번호가 저장돼 있지 않음", lv: 2, who: "pc", gap: [], d: "매장 PC 확장(GW Agent) 설정에 GW 아이디·비밀번호를 넣고 [저장]" },
+  gwbad:     { t: "GW 아이디·비밀번호가 맞지 않음", lv: 2, who: "pc", gap: [], d: "매장 PC 확장(GW Agent)에 GW 비밀번호를 새로 저장해 주세요. 그 전에는 자료 수집이 로그인하지 않아요(계정 잠김 방지)", od: "매장 PC 크롬에서 GW에 직접 로그인한 뒤 다시 [GW 전송]. 그다음 확장(GW Agent)에 비밀번호를 새로 저장해 주세요. 급하면 MIS에 직접 넣기" },
+  gwstop:    { t: "GW 계정이 잠김", lv: 2, who: "pc", gap: [], d: "GW 로그인 화면의 안내나 본사 전산에 물어 잠금을 풀고, 매장 PC 확장(GW Agent)에 비밀번호를 새로 저장해 주세요" },
+  gwchg:     { t: "GW가 비밀번호를 바꾸라고 함", lv: 2, who: "pc", gap: [], d: "매장 PC 크롬에서 GW에 로그인해 비밀번호를 바꾸고, 확장(GW Agent)에 새 비밀번호를 저장해 주세요" },
+  gwdup:     { t: "다른 곳에서 GW에 로그인돼 있음", lv: 1, who: "auto", gap: [10, 40], d: "같은 아이디로 다른 곳에서 들어와 있어요. 스스로 다시 해요" },
+  gwfix:     { t: "GW가 점검 중", lv: 1, who: "auto", gap: [30, 60], d: "GW 점검이 끝나면 스스로 다시 해요", od: "GW 점검이 끝나야 넣을 수 있어요. 마감이 급하면 업체나 구매팀에 전화로 넣어 주세요" },
+  pair:      { t: "이 PC가 아직 등록되지 않음", lv: 2, who: "phone", gap: [], d: "폰 발주앱의 기기 등록에서 매장 PC 화면의 네 자리 번호를 확인하고 [승인]을 눌러 주세요" },
   popup:     { t: "MIS 새 창이 막힘", lv: 2, who: "pc", gap: [10], d: "매장 PC 크롬 주소창 오른쪽의 팝업 차단 표시를 눌러 gw.madforgarlic.com 팝업을 허용" },
   gwmenu:    { t: "GW에서 경영정보 메뉴를 못 찾음", lv: 2, who: "auto", gap: [10, 40], d: "GW 첫 화면이 늦게 뜬 경우가 많아 스스로 다시 해요. 계속되면 GW 화면이 바뀐 것" },
   mislogin:  { t: "MIS 로그인이 풀림", lv: 2, who: "pc", gap: [10, 40], d: "매장 PC 크롬에서 GW의 '경영정보'를 눌러 MIS가 열리는지 한 번 확인" },
   session:   { t: "읽는 중에 MIS 연결이 끊김", lv: 1, who: "auto", gap: [15, 60], d: "처음부터 다시 들어가 못 읽은 것만 스스로 다시 읽어요" },
   vpn:       { t: "GW·MIS에 연결이 안 됨", lv: 2, who: "pc", gap: [5, 15, 45], d: "매장 PC의 SSLVPN을 다시 연결하고 GW 화면이 뜨는지 확인" },
-  hang:      { t: "화면이 응답하지 않음", lv: 2, who: "pc", gap: [5, 20], d: "매장 PC에 알림창이 떠 있으면 [확인]을 누르고, 없으면 크롬을 껐다 켜기" },
+  hang:      { t: "매장 PC 화면이 멈춤", lv: 2, who: "pc", gap: [5, 20], d: "매장 PC에 알림창이 떠 있으면 [확인]을 누르고, 없으면 크롬을 껐다 켜기" },
   sheet:     { t: "발주앱 시트에 연결이 안 됨", lv: 2, who: "auto", gap: [3, 5, 15], d: "매장 인터넷이 잠깐 끊긴 것. 스스로 다시 해요. 10분 넘으면 매장 인터넷(공유기)을 확인" },
   key:       { t: "가게 키가 필요함", lv: 2, who: "pc", gap: [], d: "매장 PC 확장 설정에 가게 키를 넣고 [저장]" },
   script:    { t: "자동입력 프로그램을 못 받음", lv: 2, who: "auto", gap: [3, 10], d: "인터넷이 잠깐 끊긴 것. 스스로 다시 해요" },
@@ -177,6 +183,7 @@ const RULES = [
   ["key", /가게 키/],
   ["ver", /확장이 낮|버전이 낮|새 zip|확장을 새로|옛 판/], ["kind", /모르는 종류|사라진 종류/],
   ["script", /스크립트를 (못|기다)|스크립트를 못 받|프로그램을 못 받|자동입력 못 켬|가져오기 못 켬|자동 대기를 켜/],
+  ["pair", /아직 등록되지 않|등록한 폰에서만/], ["gwstop", /GW 계정이 잠/], ["gwbad", /GW (아이디·)?비밀번호가 (맞지|틀)/], ["gwchg", /비밀번호를 (바꾸|변경)/], ["gwdup", /다른 곳에서 GW/], ["gwfix", /GW가? 점검/], /* 확장 2.0.0 이 GW 로그인 화면 글로 가린 것 (75_ext.js extPage) */
   ["gwpw", /비밀번호가 저장 안|아이디·비밀번호가 없/], ["gwlock", /로그인 2번 실패|계정 잠김|분 쉬고 다시/],
   ["popup", /팝업|새 탭이 안 (생|열)|새 탭을 기다|MIS 주소를 직접 열었지만|새 창이 막/],
   ["gwlogin", /GW 로그인이 안 됨|GW 로그인 (화면|안)|GW 아이디/],
@@ -198,8 +205,8 @@ const RULES = [
   ["short", /시간이 모자|시작 못 함|남은 (날 )?\d+일/], ["slow", /안에 못 끝|시간 초과|안에 (답|응답)이 없|분 안에|초가 지나|기다렸지만|기다림|넘게 답이 없|준비하는 중|조회 결과가 \d+초/],
   ["empty", /비어 있어요|빈 표|조회 결과 없음|조회가 실패/], ["nodata", /판매 없음|자료가 없|발주 없는 날|휴무/],
 ];
-const DOWN = /^(gwlock|gwlogin|gwpw|mislogin|popup|vpn|hang|nowin|key|ver)$/; /* 한 가지 자료가 아니라 GW·MIS 에 들어가는 길 자체의 문제 → 발주 전송도 안 될 수 있음 */
-const HUMAN = /^(gwpw|key|ver)$/; /* 사람이 고치기 전에는 다시 해도 안 됨 */
+const DOWN = /^(gwlock|gwlogin|gwpw|gwbad|gwstop|gwchg|gwdup|gwfix|mislogin|popup|vpn|hang|nowin|key|ver|pair)$/; /* 한 가지 자료가 아니라 GW·MIS 에 들어가는 길 자체의 문제 → 발주 전송도 안 될 수 있음 */
+const HUMAN = /^(gwpw|gwbad|gwstop|gwchg|key|ver|pair)$/; /* 사람이 고치기 전에는 다시 해도 안 됨 */
 const code = (why) => { const w = str(why); if (!w.trim()) return ""; for (let i = 0; i < RULES.length; i++) if (RULES[i][1].test(w)) return RULES[i][0]; return "unknown"; };
 const codeOf = (k) => CODES[k] || CODES.unknown;
 function advice(k, o) {
@@ -210,7 +217,7 @@ function advice(k, o) {
     if (c.od) return c.od;
     if (/스스로|한 번은/.test(d)) d = d.split(". ").filter((p) => !/스스로|한 번은|계속되면/.test(p)).concat("다시 [GW 전송]을 누르고, 또 멈추면 MIS에 직접 넣기").join(". ");
     else if (/^(ver|gwlogin|gwpw|mislogin|vpn|hang|nowin|popup|pcoff|key)$/.test(k)) d += ". 급하면 MIS에 직접 넣기";
-  } else if (c.who === "auto" && (x.n || 0) > (c.gap || []).length && (c.gap || []).length) d = `스스로 ${x.n}번 해 봤지만 안 됐어요. ${/^(vpn|hang|session|slow|empty|sheet|script)$/.test(k) ? "매장 PC의 인터넷·VPN과 MIS 화면을 확인해 주세요" : "이 화면을 찍어 보내 주세요"}`;
+  } else if (c.who === "auto" && (x.stop || (x.n || 0) > (c.gap || []).length) && (c.gap || []).length) d = `스스로 ${x.n}번 해 봤지만 안 됐어요. ${/^(vpn|hang|session|slow|empty|sheet|script)$/.test(k) ? "매장 PC의 인터넷·VPN과 MIS 화면을 확인해 주세요" : "이 화면을 찍어 보내 주세요"}`;
   return d;
 }
 const retryIn = (k, n) => { const g = codeOf(k).gap || []; return n >= 1 && n <= g.length ? g[n - 1] * 60e3 : null; };
@@ -227,8 +234,9 @@ function reqBad(r, today) {
   if (!isObj(r) || !isObj(r.items)) return "보낸 목록이 없음";
   if (r.v !== 1) return "모르는 꼴의 요청";
   if (r.day !== today) return `${mdw(r.day)} 발주라 오늘(${mdw(today)}) 넣지 않음`;
-  const ks = Object.keys(r.items), sum = Math.round(ks.reduce((a, c) => a + n0(r.items[c]), 0) * 1000) / 1000;
-  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, r.items, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
+  const its = Object.assign({}, r.items); delete its._at;
+  const ks = Object.keys(its), sum = Math.round(ks.reduce((a, c) => a + n0(its[c]), 0) * 1000) / 1000;
+  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, its, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
   return "";
 }
 function cell(r) {
@@ -592,7 +600,7 @@ function health(D, now, o) {
     let lv = s.st === "final" ? "ok" : s.st === "night" ? (t.hm >= 12 * 60 ? "warn" : "wait") : late; if (stop && lv !== "ok") lv = "bad"; if (k === "xfer" && lv === "bad") lv = "warn";
     const v = s.st === "final" ? `${md(s.have)}까지` : s.st === "night" ? `${md(s.to)} 마감 직후 값` : s.have ? `${md(s.have)}까지` : s.st === "zero" ? "조회 실패" : "없음";
     const why = s.st === "final" ? "" : r.today > 0 ? `${hhmm(r.lastBad)} ${codeOf(r.c).t}` : s.st === "zero" ? "지난번 조회가 빈 표였음" : s.st === "night" ? "아침에 확정값으로 다시 읽음" : `${mdw(s.to)} 자료가 아직 없음`;
-    put(k, kindT(k), v, lv, K.w, why, lv === "ok" ? "" : stop ? advice(stop.c, { n: stop.n + 1 }) : w8 ? `${minT(kst(w8.at).hm)}에 스스로 다시 읽어요` : "스스로 다시 읽어요");
+    put(k, kindT(k), v, lv, K.w, why, lv === "ok" ? "" : stop ? advice(stop.c, { n: stop.n, stop: 1 }) : w8 ? `${minT(kst(w8.at).hm)}에 스스로 다시 읽어요` : "스스로 다시 읽어요");
   });
   /* 5 마감 수집 (21:45 뒤) · 오늘 주문현황 최종본 (15:35 뒤, 오늘 전송했으면) */
   if (t.hm >= 21 * 60 + 45) { const c = cellOf(D, "gross", T); put("close", "마감 수집", c ? "오늘 값 읽음" : "아직", c ? "ok" : t.hm >= 22 * 60 + 30 ? "bad" : "warn", 6, c ? "" : "문 닫은 뒤 매출을 아직 못 읽음", c ? "" : "매장 PC를 켜 두면 스스로 다시 읽어요"); }
@@ -617,6 +625,14 @@ function diary(log, d, o) {
   });
   return out;
 }
+function unsent(D, now) {
+  const T = kst(now).day, inp = D["input." + T], p0 = isObj(D.misPush) ? D.misPush : {}; if (!isObj(inp)) return null;
+  const chk = p0.mode === "check", p = p0.date !== T ? {} : chk ? (isObj(p0.prev) ? p0.prev : {}) : p0, st = str(p.status), was = {}, rq = isObj(p0.req) ? p0.req : {}, nm = isObj(rq.names) ? rq.names : null, its = isObj(rq.items) ? rq.items : {}, gone = isObj(inp._at) ? inp._at : {};
+  if (/^(pending|running|error)$/.test(st)) return null; if (nm) Object.keys(nm).forEach((c) => { was[nm[c]] = (was[nm[c]] || 0) + n0(its[c]); });
+  const all = Object.keys(inp).filter((k) => k !== "_at" && isObj(inp[k])).map((k) => { const a = isObj(inp[k]._at) ? inp[k]._at : {}; return { k: k, q: n0(inp[k].o), at: +a.o || 0, mis: a.mis != null && a.mis === a.o }; }).concat(Object.keys(gone).filter((k) => !(k in inp)).map((k) => ({ k: k, q: 0, at: +gone[k] || 0 })));
+  const sent = st === "done", t0 = +(chk ? p.doneAt : p.at) || 0, z = all.filter((r) => (sent ? r.at > t0 && !r.mis && (!nm || r.q !== (was[r.k] || 0)) : r.q > 0));
+  return z.length ? { k: sent ? "after" : "late", n: z.length, names: z.map((r) => r.k), at: Math.max.apply(null, z.map((r) => r.at)) } : null;
+}
 function precheck(D, now, o) {
   const x = o || {}, T = kst(now).day, at = pcAt(D), rs = runList(D.gwRuns).filter((r) => kst(r.t1).day === T), good = rs.filter((r) => r.ok && r.k !== "hr").pop(), bad = rs.filter((r) => !r.ok && DOWN.test(r.c || "")).pop(), left = leftMin(now, x.end);
   if (!at || now - at > 25 * 60e3) return { ok: 0, s: "bad", k: "pcoff", text: "매장 PC 신호가 없어요", why: at ? `마지막 신호 ${hhmm(at)}` : "신호를 받은 적이 없음", do: codeOf("pcoff").d, left: left };
@@ -633,6 +649,9 @@ function massBad(log, now) {
 function alerts(D, now, sent, o) {
   const x = o || {}, S = sent || {}, t = kst(now), T = t.day, mp = D.misPush || {}, st = str(mp.status), out = [], rs = runStat(D.gwRuns, now), wait = now - (mp.at || 0), left = leftMin(now, x.end);
   const add = (key, lv, title, body) => { if (!S[key]) out.push({ key: key, lv: lv, title: tidy(title, 40), body: tidy(body, 160) }); };
+  const un = left > 0 ? unsent(D, now) : null, nn = un ? `${un.names.slice(0, 3).join(" · ")}${un.n > 3 ? " …" : ""}` : ""; /* 14:15까지 안 보냄 · 보낸 뒤 고치고 10분(마감 15분 앞부터는 3분) 넘게 다시 안 보냄 (GA-11) */
+  if (un && un.k === "late" && left <= 15) add(`push:${T}:late`, 2, "오늘 발주를 아직 안 보냈어요", `폰에 적은 발주 ${un.n}개가 MIS로 안 갔어요. 주문 마감까지 ${left}분 남았으니 앱에서 [GW 전송]을 눌러 주세요 (MIS에 직접 넣었으면 괜찮아요)`);
+  if (un && un.k === "after" && now - un.at >= (left <= 15 ? 3 : 10) * 60e3) add(`push:${mp.id}:after`, 2, "보낸 뒤에 고친 발주가 있어요", `${nn} ${un.n}개는 MIS에 안 들어갔어요. 주문 마감까지 ${dur(left * 60e3)} 남았으니 [GW 전송]을 한 번 더 눌러 주세요`);
   if (mp.date === T) {
     const say = pushSay(mp, { now: now });
     if (st === "error" && say.lv > 0 && wait < 3 * 3600e3) add(`push:${mp.id}:error`, 2, "발주 전송이 멈췄어요", `${say.head}. ${say.do}`);
@@ -685,12 +704,13 @@ function lockNeed(b, cur) {
   }
   if (/^input\./.test(k)) return ["phone", "pc", "helper"];
   if (k === "misKnown") return ["pc", "phone", "helper"];
+  if (k === "invPush" || (k === "salesPush" && ((str(v.status) === "pending" && v.kind === "stockreg") || (isObj(v.also) && v.also.stockreg)))) return ["phone", "helper"]; /* 실사재고등록(12/31)은 조회가 아니라 MIS 에 재고를 씀 */
   if (/^master\./.test(k) || k === "btnLock") return ["phone", "helper"];
   if (/^gw(Runs|Days|Learn|Push|Lock)/.test(k)) return a === "set" && b.value === null ? ["phone", "helper"] : ["server"]; /* 통째로 지우기만: 배운 것이 틀렸을 때 다시 배우게 */
   return [];
 }
 function lockOk(b, who, cur) { const n = lockNeed(b, cur); return !n.length || n.indexOf(who || "") >= 0; }
-const SALES_KINDS = /^(gross|menu|now|scout|hour|orders|ordtoday|recv|sets|xfer|linecheck|ledger|stockscout)$/;
+const SALES_KINDS = /^(gross|menu|now|scout|hour|orders|ordtoday|recv|sets|xfer|linecheck|ledger|stockscout|stockreg)$/;
 function salesBad(v, now) {
   if (!isObj(v)) return v == null ? "" : "모양이 이상함"; if (v.status !== "pending") return "";
   if (v.kind != null && !SALES_KINDS.test(v.kind)) return "모르는 종류"; if (typeof v.id !== "number" || Math.abs(now - v.id) > 30 * 60e3) return "시각이 이상함";
@@ -702,7 +722,7 @@ function pinGate(tries, now) {
   const a = arr(tries).filter((t) => now - t < 40 * 60e3).sort((x, y) => x - y); for (let i = a.length - 1; i >= 4; i--) if (a[i] - a[i - 4] < 10 * 60e3) { const end = a[i] + 30 * 60e3; return now < end ? { ok: false, wait: end - now } : { ok: true, wait: 0 }; }
   return { ok: true, wait: 0 };
 }
-return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, holdOf, gapsOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate };
+return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, holdOf, gapsOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, unsent, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate };
 })();
 /* </GW_CORE> */
 
