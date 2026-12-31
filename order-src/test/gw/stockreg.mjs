@@ -15,8 +15,9 @@ async function run(mode, o = {}) {
   await ctx.route("https://script.google.com/**", async (r) => { const q = r.request(); r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(q.method() === "GET" ? await gas.getAsync(Object.fromEntries(new URL(q.url()).searchParams)) : gas.post(JSON.parse(q.postData()))) }); });
   await ctx.route("https://mis.test/**", (r) => { const n = new URL(r.request().url()).pathname.slice(1); r.fulfill({ path: HERE + "/mock/" + (n === "streg.html" ? "stockreg.html" : n) }); });
   await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: REPO + "/mis-sales.js", contentType: "text/javascript" }));
+  const D0 = gas.ctx.Date; gas.ctx.Date = class extends D0 { constructor(...a) { super(...(a.length ? a : [id])); } static now() { return id; } }; // 보낼 때는 제때였음 (GW 2.0 서버는 적을 때부터 30분 넘게 어긋난 요청은 안 받음)
   gas.post({ action: "set", key: "invPush", value: { id: o.other ? id - 1 : id, at: id, ym: "2026-12", rows: ROWS } });
-  gas.post({ action: "set", key: "salesPush", value: { id, at: id, status: "pending", kind: "stockreg", ym: "2026-12" } });
+  gas.post({ action: "set", key: "salesPush", value: { id, at: id, status: "pending", kind: "stockreg", ym: "2026-12" } }); gas.ctx.Date = D0;
   const p = await ctx.newPage(); await p.addInitScript((m) => { window.__regInit = { mode: m }; window.__salesTest = { q: 1500 }; }, mode);
   await p.goto("https://mis.test/st-main.html"); await p.waitForTimeout(300);
   await p.evaluate(() => { const s = document.createElement("script"); s.src = "https://mfgkorea.github.io/label-list/mis-sales.js?quiet=1&t=1"; document.body.appendChild(s); });
