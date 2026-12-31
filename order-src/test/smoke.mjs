@@ -1,5 +1,5 @@
-// 스모크 테스트: 실제 시트 데이터를 읽어서(쓰기는 막음) order.html의 모든 화면을 열어 보고 오류·주요 숫자를 출력합니다.
-// 사용: node order-src/test/smoke.mjs [kv.json]   (kv.json을 주면 그 파일을 데이터로 씀)
+// 스모크 테스트: 시트 사본을 데이터로 써서(쓰기는 막음) order.html의 모든 화면을 열어 보고 오류·주요 숫자를 출력합니다.
+// 사용: node order-src/test/smoke.mjs <kv.json>   (시트 사본. 12/31 전에는 안 주면 진짜 시트를 읽었음 → 시험이 진짜 서버에 닿지 않게 꼭 받음)
 // 필요: Playwright (Chromium은 /opt/pw-browsers/chromium)
 import fs from "fs";
 import path from "path";
@@ -8,8 +8,8 @@ const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" 
 const { chromium } = await req("playwright");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const html = path.resolve(here, "../../order.html");
-const api = /DEFAULT_API = "([^"]+)"/.exec(fs.readFileSync(html, "utf8"))[1];
-const kv = process.argv[2] ? fs.readFileSync(process.argv[2], "utf8") : await (await fetch(api + "?api=1")).text();
+if (!process.argv[2]) { console.log("사용: node smoke.mjs <kv.json>"); process.exit(2); }
+const kv = fs.readFileSync(process.argv[2], "utf8");
 const exe = fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined;
 const b = await chromium.launch({ executablePath: exe });
 const p = await b.newPage({ viewport: { width: 390, height: 844 } });

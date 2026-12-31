@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const req = (m) => import(m).catch(() => import(process.env.PW_MODULE || "/tmp/pw/node_modules/playwright/index.mjs"));
+const req = (m) => import(m).catch(() => import(process.env.PW_MODULE || "/opt/node22/lib/node_modules/playwright/index.mjs"));
 const { chromium } = await req("playwright");
 const exe = process.env.PW_CHROME || "/usr/bin/google-chrome";
 const root = new URL("../index.html", import.meta.url).pathname;

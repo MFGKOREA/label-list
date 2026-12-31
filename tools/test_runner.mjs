@@ -1,0 +1,57 @@
+// tools/test_all.mjs 가 정말 잡는지 보는 시험: 임시 폴더에 지어낸 작은 저장소를 만들고 통과·실패·말없이 건너뜀·빈 시험·바깥으로 나감·흔들림·사본 필요·진짜 주소·문법 오류를 하나씩 섞어 돌려 봄
+//  사용: node tools/test_runner.mjs
+import { spawnSync } from "child_process";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { fileURLToPath } from "url";
+const HERE = path.dirname(fileURLToPath(import.meta.url)), D = fs.mkdtempSync(path.join(os.tmpdir(), "runner-")), R = [];
+const ok = (name, c, more) => { R.push(!!c); console.log((c ? "✓ " : "✗ ") + name + (c ? "" : "\n    " + String(more).slice(0, 900))); };
+const put = (f, t) => { const p = path.join(D, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, t); }, del = (f) => fs.rmSync(path.join(D, f));
+let env = {}; const run = (...a) => { const r = spawnSync("node", ["tools/test_all.mjs", ...a], { cwd: D, encoding: "utf8", env: { ...process.env, TEST_SLOT: "", TEST_LIMIT: "", ...env } }); return { c: r.status, o: r.stdout + r.stderr }; }, line = (o, f) => o.split("\n").filter((l) => l.includes(f) && /^[✓✗↷]/.test(l)).join(" / ");
+const ADDR = "AKfycb" + "x".repeat(40);
+put("tools/test_all.mjs", fs.readFileSync(path.join(HERE, "test_all.mjs"), "utf8")); ["hermetic.mjs", "cover/sitecustomize.py"].forEach((f) => put("order-src/test/" + f, fs.readFileSync(path.join(HERE, "../order-src/test", f), "utf8")));
+put("order-src/app.js", `const DEFAULT_API = "https://example.com/${ADDR}/exec";\n`); put("mis.js", "var a = 1;\n");
+put("order-src/test/good.mjs", 'console.log("✓ 하나");console.log("3/3 통과");\n');
+
+let r = run("--app"); ok("모두 통과면 끝값 0, 센 수가 표에 나옴", r.c === 0 && /✓ good\.mjs {2}3\/3/.test(r.o) && /\| 앱 화면 \| 2 \| 0 \| 0 \| 0 \|/.test(r.o), r.o);
+put("order-src/test/bad.mjs", 'console.log("✓ 하나");console.log("✗ 둘이 다름");process.exit(1);\n');
+r = run("--app"); ok("실패 하나면 끝값 1, 까닭 한 줄과 기록 자리가 나옴", r.c === 1 && /bad\.mjs.*✗ 둘이 다름/.test(r.o) && /기록 \/.*bad\.mjs/.test(r.o), r.o); del("order-src/test/bad.mjs");
+put("order-src/test/skip.mjs", 'console.log("✓ 앞의 하나");console.log("jsdom 이 없어 나머지 9개 (건너뜀)");\n');
+r = run("--app"); ok("앞의 몇 개가 되고 끝값이 0 이어도 말없이 건너뛴 것이 있으면 실패로 셈", r.c === 1 && /↷ skip\.mjs/.test(r.o) && /건너뜀 1/.test(r.o), r.o); del("order-src/test/skip.mjs");
+const SAY = { "vendoroff 29/29": "29/29", "parseQty 통과 6": "6/6", "오류 없음": "ok", "label tests ok": "ok", "모두 통과: 17": "17/17", "합계: 통과 3 · 실패 0": "3/3", "# pass 9\\n# fail 0": "9/9" }; Object.keys(SAY).forEach((k, i) => put(`order-src/test/say${i}.mjs`, `console.log("${k}");\n`)); /* 저장소의 시험들이 실제로 쓰는 끝 글 */
+r = run("--app", "--only", "say"); ok("시험마다 다른 끝 글을 모두 셈 (통과한 시험을 '아무것도 안 봄'이라고 하지 않음)", r.c === 0 && Object.values(SAY).every((v, i) => new RegExp(`✓ say${i}\\.mjs {2}${v} `).test(r.o)), r.o); Object.keys(SAY).forEach((k, i) => del(`order-src/test/say${i}.mjs`));
+put("order-src/test/none.mjs", "const nothing = 1;\n");
+r = run("--app"); ok("아무것도 안 보고 끝난 시험은 실패", r.c === 1 && /none\.mjs.*아무것도 보지 않고/.test(r.o), r.o); del("order-src/test/none.mjs");
+put("order-src/test/away.mjs", 'try { await fetch("https://sheet.example.org/exec?api=1"); } catch (e) {} console.log("✓ 통과한 척");\n');
+r = run("--app"); ok("바깥 주소로 나가려 한 시험은 통과했다고 해도 실패", r.c === 1 && /away\.mjs.*바깥으로 나가려 함: .*sheet\.example\.org/.test(r.o), r.o); del("order-src/test/away.mjs");
+put("order-src/test/nowhere.mjs", 'try { await fetch("https://example.invalid/x"); } catch (e) {} console.log("✓ 오류를 받았을 때의 동작을 봄");\n');
+r = run("--app", "--only", "nowhere"); ok("세상에 없는 주소(.invalid)를 일부러 부르는 시험은 나간 것으로 안 셈", r.c === 0 && /✓ nowhere\.mjs/.test(r.o), r.o); del("order-src/test/nowhere.mjs");
+put("tools/test_far.py", 'import socket, urllib.request\nfor f in (lambda: urllib.request.urlopen("https://sheet.example.org/exec?api=1", timeout=5), lambda: socket.socket().connect(("203.0.113.9", 443))):\n    try:\n        f()\n    except OSError:\n        pass\nprint("✓ 통과한 척")\n');
+env = { HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9" }; r = run("--tools", "--only", "far"); ok("파이썬 시험도 바깥 이름·숫자 주소로 나가려 하면 실패 (대리 주소가 있어도)", r.c === 1 && /test_far\.py.*바깥으로 나가려 함: .*sheet\.example\.org.*203\.0\.113\.9/.test(r.o), r.o); del("tools/test_far.py"); env = {};
+put("order-src/test/child.mjs", 'import { spawnSync } from "child_process"; const p = spawnSync("python3", ["-c", "import urllib.request as u; u.urlopen(\\"https://sheet.example.org/\\", timeout=5)"], { encoding: "utf8" }); console.error(p.stderr); console.log("✓ 통과한 척");\n');
+r = run("--app", "--only", "child"); ok("시험이 띄운 파이썬도 같이 막힘", r.c === 1 && /child\.mjs.*바깥으로 나가려 함: sheet\.example\.org/.test(r.o), r.o); del("order-src/test/child.mjs");
+put("order-src/test/shaky.mjs", 'import fs from "fs"; const f = new URL("./.once", import.meta.url), n = fs.existsSync(f); fs.writeFileSync(f, "1"); console.log(n ? "✓ 이번엔 됨" : "✗ 느려서 짐"); process.exit(n ? 0 : 1);\n');
+r = run("--app"); ok("처음엔 지고 혼자서는 되는 시험은 '흔들림'으로 적고 통과", r.c === 0 && /흔들림/.test(r.o) && /shaky\.mjs: .*느려서 짐/.test(r.o), r.o); del("order-src/test/shaky.mjs");
+put("order-src/test/copy.mjs", '// 사용: node order-src/test/copy.mjs <kv.json>\nimport fs from "fs"; const n = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).n; console.log((n === 7 ? "✓" : "✗") + " 사본을 읽음"); process.exit(n === 7 ? 0 : 1);\n');
+r = run("--app"); ok("시트 사본이 있어야 도는 시험은 돌리지 않고 따로 셈", r.c === 0 && !line(r.o, "copy.mjs") && /사본 없음 1개/.test(r.o), r.o);
+put("kv.json", '{"n":7}'); r = run("--app", "--kv", path.join(D, "kv.json")); ok("--kv 를 주면 그 시험도 돎", r.c === 0 && /✓ copy\.mjs/.test(r.o), r.o);
+r = run("--app", "--kv", path.join(D, "없음.json")); ok("없는 사본을 주면 멈춤", r.c === 2, r.o); del("order-src/test/copy.mjs");
+put("order-src/test/gw/real.mjs", `const u = "${ADDR}"; console.log("✓ 하나");\n`); put("tools/gw_core.py", "print('같음')\n");
+r = run("--gw"); ok("진짜 서버 번호가 든 시험을 파일과 줄까지 찾아냄", r.c === 1 && /진짜 서버 번호가 든 시험 1곳.*gw\/real\.mjs:1/.test(r.o), r.o); del("order-src/test/gw/real.mjs");
+r = run("--gw"); ok("지어낸 번호만 있으면 그 검사도 통과", r.c === 0 && /✓ 시험에 진짜 서버 주소가 없는가/.test(r.o), r.o);
+put("mis.js", "var a = ;\n"); r = run("--app"); ok("매장 PC 가 받는 스크립트의 문법 오류를 잡음", r.c === 1 && /문법/.test(r.o) && /mis\.js/.test(r.o), r.o); put("mis.js", "var a = 1;\n");
+put("order-src/test/hang.mjs", 'console.log("✓ 하나");setTimeout(() => {}, 30000);\n'); env = { TEST_LIMIT: "1" };
+r = run("--app", "--only", "hang"); ok("끝나지 않는 시험은 정한 시간에 끊고 실패", r.c === 1 && /hang\.mjs.*안에 못 끝냄/.test(r.o), r.o); del("order-src/test/hang.mjs");
+put("slot.sh", 'sleep 3; "$@"\n'); put("order-src/test/web.mjs", "/* " + "chro" + "mium */ console.log('2/2 통과');\n"); /* 이 파일이 크롬 시험으로 분류되지 않게 말을 나눠 적음 → --quick 에서도 돎 */ env = {};
+r = run("--app", "--only", "web"); ok("크롬 시험은 하나에 30분까지 (긴 확장 시험을 중간에 끊지 않게)", r.c === 0 && /하나에 크롬 30분, 나머지 10분까지/.test(r.o), r.o); env = { TEST_LIMIT: "2", TEST_SLOT: "bash slot.sh" };
+r = run("--app", "--only", "web"); ok("크롬 차례를 기다린 시간은 시험 시간으로 안 셈", r.c === 0 && /✓ web\.mjs {2}2\/2 {2}[01]초/.test(r.o), r.o); del("order-src/test/web.mjs"); env = {};
+put("order-src/test/lab.mjs", "export const two = () => 2;\n"); put("order-src/test/uses.mjs", 'import { two } from "./lab.mjs";\nconsole.log(two() === 2 ? "통과 틀을 씀" : "실패");\n');
+r = run("--app"); ok("다른 시험이 가져다 쓰는 틀은 시험으로 안 돌리되 '안 돌림' 줄에 보임", r.c === 0 && !line(r.o, "lab.mjs") && /✓ uses\.mjs/.test(r.o) && / - .*lab\.mjs.*틀/.test(r.o), r.o); del("order-src/test/uses.mjs");
+r = run("--app"); ok("아무도 안 쓰는 파일은 내보내는 것이 있어도 시험으로 봄(말없이 빠지지 않음)", r.c === 1 && /lab\.mjs.*아무것도 보지 않고/.test(r.o), r.o); del("order-src/test/lab.mjs");
+r = run("--quik"); ok("잘못 친 말이면 쓰는 법만 보이고 안 돎", r.c === 2 && /--quick/.test(r.o) && !/✓ good/.test(r.o), r.o);
+put("order-src/test/one.mjs", 'console.log("1/1 통과");\n'); put("order-src/test/two.mjs", 'console.log("1/1 통과");\n');
+r = run("--app", "--only", "one,good"); ok("이름 여럿을 쉼표로 고름", r.c === 0 && /✓ one\.mjs/.test(r.o) && /✓ good\.mjs/.test(r.o) && !line(r.o, "two.mjs"), r.o);
+r = run("--app", "--only", "없는시험"); ok("고른 시험이 하나도 없으면 통과가 아니라 끝값 2", r.c === 2, r.o);
+fs.rmSync(D, { recursive: true, force: true });
+console.log(`${R.filter(Boolean).length}/${R.length} 통과`); process.exit(R.every(Boolean) ? 0 : 1);

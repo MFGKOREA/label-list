@@ -53,7 +53,8 @@ ok("로스 중앙값 짝수 [1, 1.2, 1.8, 2] = 1.5", lossMedian([1, 1.2, 1.8, 2]
 ok("로스 1/3·3배는 버림, 없으면 1", lossMedian([1 / 3, 3, 0]) === 1);
 ok("로스 경계 안쪽만", near(lossMedian([0.34, 2.9]), (0.34 + 2.9) / 2));
 ok("lossOf 소스에 짝수 평균이 있음", SRC.includes("rs.length % 2 ? rs[h] : (rs[h - 1] + rs[h]) / 2"));
-ok("Apps Script에 발주 공식(fcAdj·estStock·1.65)이 없음", !/function fcAdj|function estStock|1\.65/.test(GS));
+// 12/31: 쿠리 안내 글(APP_KB)에 '1.65배'라는 말이 들어가 글자만 찾던 검사가 틀림 → 곱하는 식만 찾음
+ok("Apps Script에 발주 공식(fcAdj·estStock·×1.65)이 없음", !/function fcAdj|function estStock|1\.65\s*\*|\*\s*1\.65/.test(GS));
 ok("Apps Script merge_가 앱 mergeObj와 같은 규칙", GS.includes("if (v === null) delete out[k]") && SRC.includes("if (v === null) delete out[k]"));
 
 const kv = {
@@ -129,6 +130,7 @@ const r = await page.evaluate(() => {
   const win = { today: "2026-11-23", end: "2026-11-25", days: 2, nEff: 2, gross: 2e6, weGross: 0, wkGross: 0, fcVar: 0 };
   out.calc = C.calc(it, win, 1, 0);
   out.calcNeg = C.calc(it, win, -2, 0);
+  out.floor = [20, 10].map((gross) => C.calc(it, { ...win, gross }, 0, 0).use * 1e6 / gross);
   out.calcNone = C.calc({ ...it, rateA: null, rateB: null, rateG: null }, win, 0, 0);
   const it10 = { ...it, pk: { mult: 10, sameUnit: false, stock: "EA" }, min: 0 };
   out.calc10 = C.calc(it10, win, 0, 0);
@@ -191,11 +193,13 @@ ok("실제 일수", r.eff > 0 && r.eff <= 2, String(r.eff));
 ok("주말 배수 섞기 (60%×1 + 40%×2)", near(r.we, 1.4), String(r.we));
 ok("매출 0이면 주말 배수 1", r.weEmpty === 1);
 ok("주말 여유 기본 25%", near(r.plus, 0.25));
-// useA=4, useB=8, wA=0.8, use=4.8. σ=0.1, nd=2, fcRel=0.
-// ss = 1.65 × 4.8 × 0.3 / √2
-const use = 4.8;
+// useA=4, useB=8, wA=0.8 → 4.8. 여기에 판매 적은 날 바닥(12/7 KM 승인): 사용량의 1할은 매출이 아니라 날수 × 최근 28일 하루 평균 Gross에 붙음.
+//  이 자료의 28일(10/27~11/23) 실적은 10·10·10 이라 평균 10, 이 기간 매출은 2일에 2e6 → 4.8 × (0.9 × 2e6 + 0.1 × 2 × 10) ÷ 2e6. σ=0.1, nd=2, fcRel=0.
+// ss = 1.65 × use × 0.3 / √2
+const use = 4.8 * (0.9 * 2e6 + 0.1 * 2 * 10) / 2e6;
 const ss = 1.65 * use * 0.3 / Math.sqrt(2);
-ok("발주 사용량 4.8", r.calc && near(r.calc.use, use), r.calc && String(r.calc.use));
+ok("발주 사용량 4.8 × 바닥 0.900001", r.calc && near(r.calc.use, use), r.calc && String(r.calc.use));
+ok("평균만큼 팔리는 기간은 그대로(100만원당 2.4), 절반만 팔리면 1할 더", r.floor && near(r.floor[0], 2.4, 1e-6) && near(r.floor[1], 2.4 * 1.1, 1e-6), JSON.stringify(r.floor));
 ok("안전재고 1.65σ", r.calc && near(r.calc.ss, ss, 1e-6), r.calc && String(r.calc.ss));
 ok("A 비중 0.8", r.calc && near(r.calc.wA, 0.8));
 ok("재고 1이면 발주량은 필요−1의 올림", r.calc && r.calc.orderQty === Math.ceil(use + ss - 1 - 1e-9));

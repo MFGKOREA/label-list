@@ -1,5 +1,6 @@
 // 삭제 메뉴·식자재 시험 (11/28 KM "삭제 식자재 및 메뉴 전체 삭제 · 계산 방식에서도 삭제"): 실제 시트 자료로(쓰기는 막음)
-// 사용: node order-src/test/gone.mjs <kv.json>   (kv.json은 매장 자료라 저장소에 넣지 마세요)
+// 사용: node order-src/test/gone.mjs <kv.json> [날짜]   (kv.json은 매장 자료라 저장소에 넣지 마세요)
+//  메뉴가 바뀐 지 얼마 안 된 날로 되돌려 봄(12/31 고침): 오늘로 열면 12월 하순부터 최근 28일이 모두 '바뀐 뒤'라 볼 규칙(rollPost)이 저절로 꺼져 헛실패였음
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -8,12 +9,12 @@ const { chromium } = await req("playwright");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const html = path.resolve(here, "../../order.html");
 if (!process.argv[2]) { console.log("사용: node gone.mjs <kv.json>"); process.exit(2); }
-const kv = fs.readFileSync(process.argv[2], "utf8"), D = JSON.parse(kv).data;
+const { cutKv } = await import("./bt/asof.mjs"), AS = process.argv[3] || "2026-12-05", D = cutKv(JSON.parse(fs.readFileSync(process.argv[2], "utf8")).data, AS);
 let pass = 0, fail = 0;
 const ok = (c, m) => { console.log((c ? "통과 " : "실패 ") + m); if (c) pass++; else fail++; };
 const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined });
 const open = async (data) => { const p = await (await b.newContext({ timezoneId: "Asia/Seoul", viewport: { width: 390, height: 844 } })).newPage(); const errs = []; p.on("pageerror", (e) => errs.push(e.message));
-  const body = JSON.stringify({ ok: true, data });
+  const body = JSON.stringify({ ok: true, data }); await p.clock.setFixedTime(new Date(AS + "T11:00:00+09:00"));
   await p.route("https://script.google.com/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: r.request().method() === "GET" ? body : '{"ok":true,"data":{}}' }));
   await p.addInitScript(() => { try { localStorage.clear(); } catch {} });
   await p.goto("file://" + html); await p.waitForFunction(() => window.__orderCalc && window.__orderCalc.model().items.length, null, { timeout: 60000 }); p.errs = errs; return p; };

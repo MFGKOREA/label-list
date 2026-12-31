@@ -68,8 +68,8 @@ t("P4 1월에는 지난해 12월을 봄", P(base(ms("2027-01-05T10:23"), { "ledg
    + 당일 되풀이(now·setsToday·menuToday — periodic.test.mjs가 봄) + PL 우편(daily·pl·catalog) */
 const RUN_KINDS = (() => { const m = /const RUN = \{([^\n]*)\};/.exec(fs.readFileSync(REPO + "/mis-sales.js", "utf8")); return m ? [...m[1].matchAll(/([a-z]+): \(\) =>/g)].map((x) => x[1]) : []; })();
 const KNOWN = new Set([...RUN_KINDS, "now", "setsToday", "menuToday", "daily", "pl", "catalog"]);
-/* 1.18.0 마감 수집(close)은 확장이 스스로 읽는 항목(periodic.js closeCfg)이라 key가 없어야 함 → 예전 확장·collect.py가 할 일로 집지 않음 */
-const odd = Array.isArray(SHIPPED) ? SHIPPED.filter((j) => !(j && ((KNOWN.has(j.kind) && j.key) || (/^(close|warm)$/.test(j.kind) && !j.key)))).map((j) => (j && j.kind) || "?") : ["배열 아님"];
+/* 1.18.0 마감 수집(close)은 확장이 스스로 읽는 항목(periodic.js closeCfg)이라 key가 없어야 함 → 예전 확장·collect.py가 할 일로 집지 않음. 정해 둔 값(cfg, 2.0)도 할 일이 아니라 key 없음 — plan.test.mjs가 봄 */
+const odd = Array.isArray(SHIPPED) ? SHIPPED.filter((j) => !(j && ((KNOWN.has(j.kind) && j.key) || (/^(close|warm|cfg)$/.test(j.kind) && !j.key)))).map((j) => (j && j.kind) || "?") : ["배열 아님"];
 { const CP = SHIPPED.filter((j) => j && j.kind === "close");
   t("Z0 실제 계획의 마감 수집 항목: 하나 · key 없음 · 라인체크는 꺼 둠(알림은 KM 확인 뒤)", CP, (r) => r.length === 1 && !r[0].key && r[0].linecheck !== 1 && /^\d\d:\d\d$/.test(r[0].at)); }
 { const WP = SHIPPED.filter((j) => j && j.kind === "warm");

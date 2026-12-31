@@ -9,7 +9,7 @@
 |---|---|
 | 확장 | `gw-agent/hrsend-core.js`(검사·엑셀) · `hrsend-steps.js`(HR 화면, MAIN world) · `hrsend-bg.js`(순서·잠금·회신) · `hrsend-board.js`(보드 다리) |
 | 보드 | `docs/hr-board/hrAgent.ts`(보내기 전 처리·주고받기·결과 반영) · `docs/hr-board/HrSendPanel.tsx`(전송 모달 내용) |
-| 시험 | `node order-src/test/gw/hrsend.test.mjs`(25) · `node order-src/test/gw/hrsend-apply.test.mjs`(12, jsdom — 카드 입력이 표를 몇 번 다시 그리는지) · `node order-src/test/gw/e2e-hrsend.mjs`(가짜 HR·보드에 확장을 올려 22) |
+| 시험 | `node order-src/test/gw/hrsend.test.mjs`(25) · `node order-src/test/gw/hrsend-apply.test.mjs`(12, 크롬 빈 화면 — 카드 입력이 표를 몇 번 다시 그리는지) · `node order-src/test/gw/e2e-hrsend.mjs`(가짜 HR·보드에 확장을 올려 22) |
 
 ## 조건
 - 보드를 **확장이 깔린 크롬**에서 열 것(매장 PC 또는 KM PC). 그 크롬에서 HR 로그인 + 회사망(SSL VPN). 확장은 자동 로그인을 하지 않는다.

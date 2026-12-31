@@ -1,6 +1,6 @@
 // 발주 GW 전송 시험·속도 견주기용 가짜 세상 (12/11): 진짜 확장(gw-agent) + 가짜 GW·MIS + 진짜 Code.gs를 돌리는 가짜 시트(gas-srv.mjs)
 //  크롬의 --host-resolver-rules로 시트·GW·MIS·GitHub Pages 주소를 모두 이 시험의 가짜 서버(127.0.0.1)로 보냄 → 진짜 서버에는 요청이 나가지 않음. 자료는 지어낸 것만, 비밀번호는 시험용 가짜
-//  opts: code(Code.gs 경로) · pages({ "mis-agent.js": 경로, "mis.js": 경로 } — 옛 판과 견줄 때) · lat(시트 지연) · pageMs(GW·MIS 화면 지연) · ajax({ search, save } MIS 조회·저장 지연) · grid("grid.html"|"grid2.html") · menu("menu.html"|"menu1.html" 한 번에 열리는 메뉴)
+//  opts: code(Code.gs 경로) · pages({ "mis-agent.js": 경로, "mis.js": 경로 } — 옛 판과 견줄 때) · lat(시트 지연) · pageMs(GW·MIS 화면 지연) · ajax({ search, save } MIS 조회·저장 지연) · grid("grid.html"|"grid2.html") · menu("menu.html"|"menu1.html" 한 번에 열리는 메뉴) · mock({ "grid2.html": (글) => 고친 글 } mock 화면을 조금 바꿔 내보내기)
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -55,7 +55,7 @@ export async function world(opts = {}) {
           return html(rs, `<!doctype html><meta charset="utf-8"><title>MIS</title><body style="margin:0"><iframe src="${opts.menu || "menu.html"}" style="width:200px;height:400px"></iframe><div id="tabs"></div><script>window.__master=${JSON.stringify(master)};window.__saved=${JSON.stringify(state.saved)};window.__ajax=${JSON.stringify(ajax)};window.__gridLog=[];setInterval(function(){var s=JSON.stringify({saved:window.__saved,log:window.__gridLog,calls:window.__saveCalls||0});if(s!==window.__sent){if(window.__sent!==undefined)fetch("saved",{method:"POST",body:s});window.__sent=s;}},50);function openTab(s){var f=document.createElement("iframe");f.src=${JSON.stringify(grid)};f.style.cssText="width:600px;height:400px";document.getElementById("tabs").appendChild(f);}</script></body>`);
         }
         const file = path.join(HERE, "mock", path.basename(f));
-        if (fs.existsSync(file)) { rs.writeHead(200, { "Content-Type": f.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8" }); return rs.end(fs.readFileSync(file)); }
+        if (fs.existsSync(file)) { rs.writeHead(200, { "Content-Type": f.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8" }); const fix = (opts.mock || {})[path.basename(f)]; return rs.end(fix ? fix(fs.readFileSync(file, "utf8")) : fs.readFileSync(file)); }
       }
       rs.writeHead(404); rs.end();
     } catch (e) { try { rs.writeHead(500); rs.end(String(e)); } catch (e2) {} }

@@ -56,8 +56,11 @@ await pg.waitForSelector(".chat-m.a:not(.wait)", { timeout: 8000 });
 const ans = await pg.innerHTML(".chat-m.a:not(.wait)");
 ok(/<b>미니양배추<\/b> 3팩 더 필요해요/.test(ans) && !(await pg.isVisible(".chat-m.wait")), "답이 뜸 (**굵게** → 굵은 글씨)", ans);
 const cp = posts.find((p) => p.action === "chat") || {};
-ok(cp.text === "월요일까지 모자랄 품목?" && /미니양배추 \(PK\) · 재고 1 · 추천 7PK · 넣은 발주 4PK/.test(cp.ctx) && /<새싹농산>/.test(cp.ctx) && /새싹농산 .* 발주 없음/.test(cp.ctx) && cp.ctx.includes(TODAY), "앱 자료(오늘 발주 칸·업체·휴무 메모·날짜)를 같이 보냄", (cp.ctx || "").slice(0, 400));
-ok(apiBodies.length === 1 && apiBodies[0].system.includes("미니양배추 (PK) · 재고 1") && apiBodies[0].system.includes("[매장 자료"), "서버가 앱 자료를 클로드에게 넘김");
+// 12/31 고침: 12/10 뒤로 앱이 보내는 품목 줄 모양이 바뀌고(이름(단위) 보관 | 재고 | 추천 · 넣음), 업체 휴무는 서버가 시트에서 직접 붙임 → 글자 모양이 아니라 들어 있는 내용으로 봄
+const itemLine = (t) => String(t || "").split("\n").find((l) => /^미니양배추/.test(l) && /재고 1(?!\d)/.test(l)) || "", sys = (apiBodies[0] || {}).system || "", full = (l) => /추천 7(?!\d)/.test(l) && /(넣음|넣은 발주) 4(?!\d)/.test(l);
+ok(cp.text === "월요일까지 모자랄 품목?" && full(itemLine(cp.ctx)) && /<새싹농산>/.test(cp.ctx) && cp.ctx.includes(TODAY), "앱 자료(오늘 날짜 · 업체 · 품목마다 재고·추천·넣은 발주)를 같이 보냄", itemLine(cp.ctx) || (cp.ctx || "").slice(0, 400));
+ok(apiBodies.length === 1 && full(itemLine(sys)) && sys.includes("[매장 자료"), "서버가 앱 자료를 클로드에게 넘김", itemLine(sys));
+ok(sys.split("\n").some((l) => /새싹농산/.test(l) && /휴무|발주 없/.test(l)), "내일 업체가 쉬는 것도 클로드에게 감", (sys.match(/[^\n]*새싹농산[^\n]*/g) || []).join(" | ").slice(0, 300));
 const bc = gas.get({ api: "1", keys: "boardChat" }).data.boardChat;
 ok(bc && bc.msgs.length === 2 && bc.msgs[0].t === "월요일까지 모자랄 품목?", "시트 boardChat에 질문·답 저장");
 if (SHOT) await pg.screenshot({ path: SHOT + "/chat-answer.png" });

@@ -15,7 +15,7 @@ function merge_(cur, patch) { const out = isObj(cur) ? { ...cur } : {}, atCur = 
   if (Object.keys(atCur).length) out._at = atCur; else delete out._at; return out; }
 let pass = 0, fail = 0; const ok = (c, m) => { console.log((c ? "통과 " : "실패 ") + m); if (c) pass++; else fail++; };
 const b = await chromium.launch({ executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined });
-const DAY = "2026-12-11", KEY = "input." + DAY; delete store[KEY];
+const DAY = "2026-12-11", KEY = "input." + DAY; delete store[KEY]; if (Array.isArray(store.onhand)) store.onhand = store.onhand.filter((l) => !(l && String(l.t).startsWith(DAY))); /* 뒤에 받은 사본에는 그날 매장이 정말 적은 재고 기록이 있어 '한 줄씩'이 헛실패였음 */
 // net: 연결 상태. postPlan: 다음 저장 요청들을 차례로 어떻게 다룰지({ hold: 약속, fail: true }) — 없으면 net 대로. holdFull: 다음 전체 받기 응답을 붙잡음(받은 순간의 옛 자료로)
 const net = { up: true, postPlan: [], holdFull: null, posts: 0 };
 const apply = (body) => { if (body.action === "merge") store[body.key] = merge_(store[body.key], body.patch); else if (body.action === "set") store[body.key] = body.value; else if (body.action === "append") (store[body.key] = Array.isArray(store[body.key]) ? store[body.key] : []).push(body.item); ver++; return JSON.stringify({ ok: true, data: { [body.key]: store[body.key] } }); };

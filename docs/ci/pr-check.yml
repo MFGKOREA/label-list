@@ -1,77 +1,90 @@
-# [옮기는 파일] 이 파일을 .github/workflows/pr-check.yml 로 옮기면 PR 자동 검사가 켜집니다.
-#  트랙1(11/16)에서 만든 내용 그대로입니다. 피클의 GitHub 연결 앱에 "Workflows" 권한이 없어
-#  .github/workflows/ 아래로는 직접 푸시하지 못했습니다(git: refusing to allow a GitHub App to create or update workflow).
-#  옮긴 뒤에는 이 파일(docs/ci/pr-check.yml)을 지웁니다.
-# PR 자동 검사 (2026-11-16, AI 연동 최적화 2번)
-# PR이 열리거나 고쳐질 때, 그리고 main에 푸시될 때 보안·문법·시험을 자동으로 본다.
-# 규칙 본문: docs/ai-protocol.md 7장 · 검사 코드: tools/guard.py · tools/banned-words.py · tools/ci-checks.py
-# 같은 검사를 손으로 돌릴 때: python3 tools/guard.py --all && python3 tools/banned-words.py && python3 tools/ci-checks.py
-name: PR 검사
+# [초안 · 아직 안 켬] 올릴 때마다 저장소의 모든 시험을 깃허브가 돌리게 하는 파일. 켤지는 KM이 정합니다(새 도구 · 규칙 9번). 깃허브에서는 아직 돌려 보지 않았습니다.
+#  켜는 법: 이 파일을 .github/workflows/pr-check.yml 로 옮겨 커밋합니다(KM 계정이나 "Workflows" 권한이 있는 연결 앱만 됨. 11/16에 피클의 연결 앱은 거절당함). 옮긴 뒤 이 파일은 지웁니다.
+#  돈: 공개 저장소는 무료입니다. 매장 자료·열쇠는 쓰지 않습니다. 시험은 모두 지어낸 자료로 돌고, 바깥 주소를 막아 둡니다(order-src/test/hermetic.mjs).
+#  무엇을 돌리나: node tools/test_all.mjs (손으로 돌리는 것과 같은 명령 · 규칙 본문 docs/ai-protocol.md 7장)
+#   - 크롬 없는 시험 (12/31 이 저장소에서 잰 것 3~4분): 공통 규칙 · 서버 · 수집 · 판 목록 · 보안 지킴이 · 문법   ← main 보호에 '꼭 통과'로 거는 것
+#   - 크롬 시험 (두 개씩 1~2시간 어림 · 깃허브에서는 모름): 매장 PC 확장·MIS 화면·앱 화면. 결과만 보여 주고 올리는 것을 막지는 않음 (너무 길어서)
+#
+# main 보호 (KM이 한 번만 · 저장소 주인만 됨): 매장 PC와 폰은 main 에 올라온 것을 바로 받아 씁니다. 그래서 시험을 통과한 커밋만 main 에 들어가게 막아 두면 깨진 판이 매장에 못 나갑니다.
+#   깃허브 label-list → Settings → Rules → Rulesets → New branch ruleset → 이름 "main 지키기", Enforcement 는 Active, Target 은 "Include default branch" →
+#   켜는 것 셋: Restrict deletions(지우기 막기) · Block force pushes(덮어쓰기 막기) · Require status checks to pass → Add checks 에 "크롬 없는 시험"(이 파일이 한 번 돈 뒤부터 목록에 나옴) →
+#   "Require a pull request" 는 끕니다(지금처럼 바로 올림) → Bypass list 에 Repository admin(KM)만 → Create.
+#   켠 뒤 올리는 법: 다른 가지에 먼저 올려(git push origin HEAD:ship) 초록을 본 다음, 같은 커밋을 main 에(git push origin HEAD:main). 급한 되돌리기도 같은 길(몇 분)이고, 그보다 급하면 KM이 직접 올립니다.
+name: 시험
 
 on:
+  push:
   pull_request:
     types: [opened, synchronize, reopened]
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pr-check-${{ github.event.pull_request.number || github.ref }}
+  group: test-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: 보안·문법·시험
+  quick:
+    name: 크롬 없는 시험
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
-      - name: 저장소 내려받기
+      - name: 저장소 내려받기 (지난 커밋까지 — 옛 확장·옛 서버와 섞는 시험이 씀)
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: 파이썬
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: 노드
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: "20"
-
-      - name: 보안 지킴이 (비밀키·토큰·매장 자료·개인정보)
-        run: python3 tools/guard.py --all
-
-      - name: 금지어 (KM 지정)
-        run: python3 tools/banned-words.py
-
+          node-version: "22"
       - name: YAML 검사 도구 준비
+        run: python3 -m pip install --quiet --disable-pip-version-check pyyaml
+      - name: 크롬 없는 시험 · 보안 지킴이 · 문법
+        run: node tools/test_all.mjs --quick
+
+  chrome:
+    name: 크롬 시험
+    needs: quick
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 크롬과 글꼴 (시험이 보는 자리에 이어 둠)
         run: |
-          python3 -m pip install --quiet --disable-pip-version-check pyyaml \
-            || python3 -m pip install --quiet --disable-pip-version-check --break-system-packages pyyaml
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y -q fonts-wqy-zenhei
+          sudo mkdir -p /opt/node22/lib /opt/pw-browsers
+          sudo ln -sfn "$PWD/node_modules" /opt/node22/lib/node_modules
+          sudo ln -sfn "$(node -p 'require("playwright").chromium.executablePath()')" /opt/pw-browsers/chromium
+      - name: 크롬 시험까지 모두
+        run: node tools/test_all.mjs --jobs 2
+      - name: 실패하면 기록 남기기
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: 시험 기록
+          path: /tmp/order-test-*
+          retention-days: 7
 
-      - name: JSON·YAML 문법과 태스크 패킷 스키마
-        run: python3 tools/ci-checks.py
-
-      - name: 검사기 자체 시험 (나쁜 패킷이 정말 걸리는지)
-        run: python3 tools/ci-checks.py --selftest
-
-      - name: 단위 시험 (node --test)
-        run: |
-          set -o pipefail
-          mapfile -t TESTS < <(git ls-files '*.test.mjs' | grep -v '^\.claude/skills/' || true)
-          if [ ${#TESTS[@]} -eq 0 ]; then
-            echo "시험 파일(*.test.mjs)이 없어 넘어갑니다."
-            exit 0
-          fi
-          printf '시험 파일 %d개\n' "${#TESTS[@]}"
-          printf ' - %s\n' "${TESTS[@]}"
-          node --test "${TESTS[@]}"
-
-      - name: PR 본문 체크리스트 (지금은 경고만)
-        if: github.event_name == 'pull_request'
-        run: python3 tools/pr-checklist.py
+  body:
+    name: PR 본문 체크리스트 (지금은 경고만)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/pr-checklist.py

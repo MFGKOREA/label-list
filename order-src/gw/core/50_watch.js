@@ -55,6 +55,17 @@ function diary(log, d, o) {
   return out;
 }
 
+// 폰에 적은 발주가 MIS에 안 간 것 → { k: "late" 오늘 아직 안 보냄(보냈다 취소한 것도) · "after" 보낸 뒤에 고침, n 품목 수, names, at 마지막으로 고친 때 } 또는 null. 준 자료에 오늘 발주칸(input.날짜)이 있을 때만 앎
+//  안 세는 것: MIS에서 고친 값을 앱이 따라간 칸(mis 와 o 의 도장이 같음) · 고쳤다가 보낸 수량으로 되돌린 칸. 도는 중이거나 멈춘 전송은 alerts 가 따로 말함
+function unsent(D, now) {
+  const T = kst(now).day, inp = D["input." + T], p0 = isObj(D.misPush) ? D.misPush : {}; if (!isObj(inp)) return null;
+  const chk = p0.mode === "check", p = p0.date !== T ? {} : chk ? (isObj(p0.prev) ? p0.prev : {}) : p0, st = str(p.status), was = {}, rq = isObj(p0.req) ? p0.req : {}, nm = isObj(rq.names) ? rq.names : null, its = isObj(rq.items) ? rq.items : {}, gone = isObj(inp._at) ? inp._at : {};
+  if (/^(pending|running|error)$/.test(st)) return null; if (nm) Object.keys(nm).forEach((c) => { was[nm[c]] = (was[nm[c]] || 0) + n0(its[c]); });
+  const all = Object.keys(inp).filter((k) => k !== "_at" && isObj(inp[k])).map((k) => { const a = isObj(inp[k]._at) ? inp[k]._at : {}; return { k: k, q: n0(inp[k].o), at: +a.o || 0, mis: a.mis != null && a.mis === a.o }; }).concat(Object.keys(gone).filter((k) => !(k in inp)).map((k) => ({ k: k, q: 0, at: +gone[k] || 0 })));
+  const sent = st === "done", t0 = +(chk ? p.doneAt : p.at) || 0, z = all.filter((r) => (sent ? r.at > t0 && !r.mis && (!nm || r.q !== (was[r.k] || 0)) : r.q > 0));
+  return z.length ? { k: sent ? "after" : "late", n: z.length, names: z.map((r) => r.k), at: Math.max.apply(null, z.map((r) => r.at)) } : null;
+}
+
 // 발주 전 준비 점검(12시쯤) → { ok, s, text, why }. 오늘 MIS에 한 번이라도 들어갔으면 로그인은 된 것
 function precheck(D, now, o) {
   const x = o || {}, T = kst(now).day, at = pcAt(D), rs = runList(D.gwRuns).filter((r) => kst(r.t1).day === T), good = rs.filter((r) => r.ok && r.k !== "hr").pop(), bad = rs.filter((r) => !r.ok && DOWN.test(r.c || "")).pop(), left = leftMin(now, x.end);
@@ -75,6 +86,9 @@ function massBad(log, now) {
 function alerts(D, now, sent, o) {
   const x = o || {}, S = sent || {}, t = kst(now), T = t.day, mp = D.misPush || {}, st = str(mp.status), out = [], rs = runStat(D.gwRuns, now), wait = now - (mp.at || 0), left = leftMin(now, x.end);
   const add = (key, lv, title, body) => { if (!S[key]) out.push({ key: key, lv: lv, title: tidy(title, 40), body: tidy(body, 160) }); };
+  const un = left > 0 ? unsent(D, now) : null, nn = un ? `${un.names.slice(0, 3).join(" · ")}${un.n > 3 ? " …" : ""}` : ""; /* 14:15까지 안 보냄 · 보낸 뒤 고치고 10분(마감 15분 앞부터는 3분) 넘게 다시 안 보냄 (GA-11) */
+  if (un && un.k === "late" && left <= 15) add(`push:${T}:late`, 2, "오늘 발주를 아직 안 보냈어요", `폰에 적은 발주 ${un.n}개가 MIS로 안 갔어요. 주문 마감까지 ${left}분 남았으니 앱에서 [GW 전송]을 눌러 주세요 (MIS에 직접 넣었으면 괜찮아요)`);
+  if (un && un.k === "after" && now - un.at >= (left <= 15 ? 3 : 10) * 60e3) add(`push:${mp.id}:after`, 2, "보낸 뒤에 고친 발주가 있어요", `${nn} ${un.n}개는 MIS에 안 들어갔어요. 주문 마감까지 ${dur(left * 60e3)} 남았으니 [GW 전송]을 한 번 더 눌러 주세요`);
   if (mp.date === T) {
     const say = pushSay(mp, { now: now });
     if (st === "error" && say.lv > 0 && wait < 3 * 3600e3) add(`push:${mp.id}:error`, 2, "발주 전송이 멈췄어요", `${say.head}. ${say.do}`);

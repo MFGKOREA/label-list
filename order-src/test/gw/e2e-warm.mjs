@@ -10,11 +10,15 @@ import { execFileSync } from "child_process";
 import { fileURLToPath } from "url";
 const req = (m) => import(m).catch(() => import("/opt/node22/lib/node_modules/" + m + "/index.mjs"));
 const { chromium } = await req("playwright");
-const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../.."), EXT = REPO + "/gw-agent", V = process.argv.includes("--v");
+const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, "../../.."), V = process.argv.includes("--v");
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "gw-warm-")), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", TMP + "/key.pem", "-out", TMP + "/cert.pem", "-days", "2", "-subj", "/CN=localhost"], { stdio: "ignore" });
 const kday = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10), addDay = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 const T = kday(Date.now());
+// 이 창은 낮(한국 08~22시)에만 엶. 밤에 돌려도 건너뛰지 않게: 확장 사본에서 warmDue 의 '밤에는 안 엶' 한 줄만 빼고, 크롬 시간대를 지금 낮인 곳으로(빠른 확인 3초는 PC 시각을 봄). 낮에는 저장소의 확장 그대로
+const NIGHT = process.env.TEST_NIGHT === "1" || (() => { const h = new Date(Date.now() + 9 * 3600e3).getUTCHours(); return h < 8 || h >= 21; })(), EXT = NIGHT ? TMP + "/ext" : REPO + "/gw-agent";
+if (NIGHT) { fs.cpSync(REPO + "/gw-agent", EXT, { recursive: true }); const f = EXT + "/periodic.js", t = fs.readFileSync(f, "utf8"), x = "if (hm < 8 * 60 || hm >= 22 * 60)"; if (t.split(x).length !== 2) { console.log("실패 확장의 '밤에는 안 엶' 줄을 못 찾음 (periodic.js warmDue 가 바뀜 → 이 시험도 맞출 것)"); process.exit(1); } fs.writeFileSync(f, t.replace(x, "if (0)")); }
+const ZONE = NIGHT ? `Etc/GMT${((o) => (o > 0 ? "-" + o : "+" + -o))(((14 - new Date().getUTCHours() + 36) % 24) - 12)}` : "Asia/Seoul"; /* 지금이 14시쯤인 시간대 */
 // 가짜 시트: 품목 60개(앞 3개만 발주), 매출·메뉴는 다 차 있음(상시 수집이 끼어들지 않게)
 const GRP = { "온세물류": "46492", "새싹농산": "49212" };
 const rows = Array.from({ length: 60 }, (_, i) => ({ name: "시험품목" + (i + 1), code: String(900001 + i), vendor: i % 5 === 4 ? "새싹농산" : "온세물류", unit: "EA", group: "" }));
@@ -24,7 +28,7 @@ for (let i = 0; i < 30; i++) store["pad" + i] = 1;
 store.gwScout = { at: 1, menus: [] };
 const master = rows.map((r) => ({ code: r.code, grp: GRP[r.vendor] }));
 const writes = [], hits = [];
-let statusN = 0, keysN = 0, fullN = 0, planN = 0, PLAN = JSON.parse(fs.readFileSync(REPO + "/gw-plan.json", "utf8")); // 계획은 시험마다 바꿔 줌 (끄기·짧은 시간)
+let statusN = 0, keysN = 0, fullN = 0, planN = 0, PLAN = JSON.parse(fs.readFileSync(REPO + "/gw-plan.json", "utf8")).map((x) => (x.kind === "warm" ? { ...x, off: 0, ttlMin: 10 } : x.kind === "close" ? { ...x, off: 1 } : x)); // 계획은 시험마다 바꿔 줌 (끄기·짧은 시간). 실제 계획은 12/6부터 미리 준비 창이 꺼져 있음(KM) → 여기서는 켜고 봄(12/31 고침: 실제 파일 그대로 써서 9개가 헛실패였음). 마감 수집은 밤에 끼어들지 않게 끔
 const mergeInto = (a, p) => { a = a && typeof a === "object" ? a : {}; Object.keys(p).forEach((k) => { if (p[k] === null) delete a[k]; else if (p[k] && typeof p[k] === "object" && !Array.isArray(p[k])) a[k] = mergeInto(a[k], p[k]); else a[k] = p[k]; }); return a; };
 const pick = (o, ks) => { const out = {}; if (o) ks.forEach((k) => { if (o[k] != null) out[k] = o[k]; }); return out; };
 const html = (rs, body, extra) => { rs.writeHead(200, { "Content-Type": "text/html; charset=utf-8", ...(extra || {}) }); rs.end(body); };
@@ -64,7 +68,7 @@ await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const port = srv.address().port;
 const rules = ["gw.madforgarlic.com", "mis.madforgarlic.com", "script.google.com", "script.googleusercontent.com", "mfgkorea.github.io"].map((h) => `MAP ${h} 127.0.0.1:${port}`).concat(["MAP * ~NOTFOUND", "EXCLUDE 127.0.0.1", "EXCLUDE localhost"]).join(", ");
 const ctx = await chromium.launchPersistentContext(TMP + "/prof", {
-  executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined, headless: true, env: { ...process.env, TZ: "Asia/Seoul" },
+  executablePath: fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined, headless: true, env: { ...process.env, TZ: ZONE },
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, `--host-resolver-rules=${rules}`, "--ignore-certificate-errors", "--no-proxy-server"],
 });
 const getSW = async () => ctx.serviceWorkers().find((w) => w.url().startsWith("chrome-extension://")) || (await ctx.waitForEvent("serviceworker", { timeout: 40000 }));
@@ -76,9 +80,6 @@ let fails = 0, n = 0; const ok = (c, m, extra) => { n++; console.log((c ? "통�
 console.log(`# 확장 ${ver} · 오늘 ${T} · 가짜 서버 127.0.0.1:${port} (진짜 서버로는 안 나감)`);
 
 
-// 미리 준비 창은 낮(한국 08~22시)에만 엶 → 밤이면 이 시험은 건너뜀 (시계를 바꾸면 GW·MIS 쿠키·창 흐름이 달라져서)
-const kHour = new Date(Date.now() + 9 * 3600e3).getUTCHours();
-if (kHour < 8 || kHour >= 21) { console.log(`# 한국 ${kHour}시: 미리 준비 창은 08~22시에만 열려서 이 시험은 낮에 돌려 주세요 (건너뜀)`); await ctx.close(); srv.close(); process.exit(0); }
 await setSt({ id: "tester", pw: "pw123", on: true, auto: false, tries: [] });
 const jobOf = async () => ((await getSt(["job"])) || {}).job || null;
 const until = async (fn, ms, every = 500) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(every); } return null; };
@@ -135,7 +136,7 @@ const r2 = await until(async () => { const j = await jobOf(); return j && j.warm
 ok(!!r2 && planN > p0 && r2.warm.ttl === 30000, `계획을 새로 받아 짧은 시간(30초)으로 미리 엶 (계획 ${planN - p0}번 받음)`, JSON.stringify(r2).slice(0, 200));
 const closed = await until(async () => !(await jobOf()), 120000, 1000);
 const closeSec = Math.round((Date.now() - t2) / 1000);
-const L2 = await logs();
+const L2 = (await until(async () => { const l = await logs(); return l.some((x) => /동안 전송이 없어 닫음/.test(x)) ? l : null; }, 5000)) || (await logs()); /* 창을 닫은 뒤에 기록을 적음 → 조금 기다려 봄 */
 ok(closed && L2.some((l) => /동안 전송이 없어 닫음/.test(l)), `전송이 없으니 닫음 (${closeSec}초 뒤)`, L2.slice(-6).join(" | "));
 ok(store.misPush.id === t1 && store.misPush.status === "done", "닫을 때 지난 전송 기록은 그대로");
 await until(() => !misPages().length, 10000);
