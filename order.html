@@ -7780,6 +7780,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
     if (invRecvMemo.has(M)) return invRecvMemo.get(M);
     const m = new Map(), from = addDays(invDay(), -62);
     Object.keys(db).forEach((k) => { const d = (/^misRecv\.(\d{4}-\d\d-\d\d)$/.exec(k) || [])[1]; if (!d || d < from || d > invDay()) return; ((db[k] || {}).rows || []).forEach((r) => { if (!r || !r.code || !(num(r.qty) > 0)) return; const c = String(r.code), o = m.get(c); if (!o || d > o.d) m.set(c, { d, name: String(r.name || ""), unit: String(r.unit || "") }); }); });
+    /* 입고현황은 다음 날 아침에 읽힘 → 입고 예정일(deliv)이 된 주문도 들어온 것으로 봄 (12/31 깐양파: 그날 들어왔는데 입고 기록은 아직) */
+    Object.keys(db).forEach((k) => { if (!/^misOrder\.\d{4}-\d\d-\d\d$/.test(k) || k.slice(9) < from) return; ((db[k] || {}).rows || []).forEach((r) => { if (!r || !r.code || !(num(r.qty) > 0) || !r.deliv || r.deliv > invDay()) return; const c = String(r.code), o = m.get(c); if (!o || r.deliv > o.d) m.set(c, { d: r.deliv, name: String(r.name || ""), unit: String(r.unit || "") }); }); });
     invRecvMemo.set(M, m); return m;
   }
   function invRows(M) {
