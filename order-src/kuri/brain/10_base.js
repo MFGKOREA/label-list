@@ -53,7 +53,7 @@ function k2Num_(v, dg) {
 }
 // 수량: 소수 둘째 자리까지(13.5 · 10 · 0.25)
 function k2Q_(v) { return k2Num_(v, 2); }
-// 돈(원): 11544291 → "1,154만원"
+// 돈(원): 12345678 → "1,235만원"
 function k2Man_(v) { const n = Number(v); return v === "" || v == null || !isFinite(n) ? "-" : Math.round(n / 1e4).toLocaleString("en-US") + "만원"; }
 // a 가 b 보다 몇 % 많은가: "+12.3%" (b 가 0 이면 "-")
 function k2Pct_(a, b, dg) { const x = Number(a), y = Number(b); if (!(y > 0) || !isFinite(x)) return "-"; const r = (x / y - 1) * 100, d = dg == null ? 1 : dg, s = Math.abs(r).toFixed(d); return (/[1-9]/.test(s) ? (r > 0 ? "+" : "-") : "") + s.replace(/\.0+$/, "") + "%"; }
