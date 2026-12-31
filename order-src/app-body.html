@@ -254,7 +254,10 @@
     <div class="catpane" data-cat="hlth">
     <!-- GW 상황판 (11/15 KM "2주안 기획들 실행해", 기획안 14번): 자료마다 마지막으로 들어온 날 · PC 신호 · 합계 대조 · 학습 기록 · 오늘 86 · 품절 -->
     <div class="sect" id="hlthH"><span>GW 상황판</span><small id="hlthSum"></small></div>
+    <!-- 12/31 GW 에이전트 2.0: 점수와 까닭 한 줄 · 줄마다 할 일 · 매장 PC가 한 일(오늘·어제) · 지난 전송 -->
+    <div class="hs" id="hlthTop"></div>
     <div class="group" id="hlth"></div>
+    <div id="gwLog"></div>
     </div>
     <div class="catpane" data-cat="learn">
     <div class="xp" aria-label="데이터 학습량">
@@ -317,6 +320,16 @@
     <div class="sect"><span>최근 배운 기록</span></div>
     <div class="group xp-log" id="brLog"></div>
     </div>
+  </section>
+
+  <!-- 기기 등록 · 보내기 잠금 (12/31, 설정에서 들어옴 · 이 기능을 아는 서버일 때만 줄이 보임) -->
+  <section class="view" id="v-dev" aria-label="기기 등록" hidden>
+    <div class="nav">
+      <button type="button" class="back" data-go="set" aria-label="뒤로"><svg width="11" height="18" viewBox="0 0 11 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 1.5L2 9l7.5 7.5"/></svg></button>
+      <h2>기기 등록</h2>
+      <span class="right"></span>
+    </div>
+    <div id="devBody"></div>
   </section>
 
   <!-- 설정 (11/28 KM "Forecast·리포트·데이터 파일을 하나로 합치고 설정 · 깔끔하고 직관적으로"): 하단 메뉴 5개. 묶음마다 줄 = 이름 + 지금 상태 한 줄 + 확인할 것 표시 -->
@@ -436,6 +449,8 @@
 </nav>
 <dialog id="misDlg" class="mdlg" aria-label="GW 전송 확인"></dialog>
 <dialog id="misGapDlg" class="mdlg mw" aria-label="발주 없는 업체 확인"></dialog>
+<dialog id="gwDlg" class="mdlg gwd" aria-labelledby="gwT"><form method="dialog"><h3 id="gwT" tabindex="-1" autofocus></h3><p class="gw-left" id="gwL"></p><div class="gw-body" id="gwBody"></div><div class="gw-btns" id="gwBtns"></div></form></dialog>
+<dialog id="devDlg" class="mdlg mw" aria-label="이 폰 등록"></dialog>
 <dialog id="a2hsDlg" class="mdlg a2" aria-label="홈 화면에 추가"></dialog>
 <dialog id="recDlg" class="mdlg rec-dlg" aria-label="레시피"></dialog>
 <dialog id="chatDlg" class="chat" aria-label="쿠리 채팅">

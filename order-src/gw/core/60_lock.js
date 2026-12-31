@@ -17,13 +17,14 @@ function lockNeed(b, cur) {
   }
   if (/^input\./.test(k)) return ["phone", "pc", "helper"];
   if (k === "misKnown") return ["pc", "phone", "helper"];
+  if (k === "invPush" || (k === "salesPush" && ((str(v.status) === "pending" && v.kind === "stockreg") || (isObj(v.also) && v.also.stockreg)))) return ["phone", "helper"]; /* 실사재고등록(12/31)은 조회가 아니라 MIS 에 재고를 씀 */
   if (/^master\./.test(k) || k === "btnLock") return ["phone", "helper"];
   if (/^gw(Runs|Days|Learn|Push|Lock)/.test(k)) return a === "set" && b.value === null ? ["phone", "helper"] : ["server"]; /* 통째로 지우기만: 배운 것이 틀렸을 때 다시 배우게 */
   return [];
 }
 function lockOk(b, who, cur) { const n = lockNeed(b, cur); return !n.length || n.indexOf(who || "") >= 0; }
 // 수집 요청(salesPush)은 표가 없어도 받되, 정해진 모양만 (남이 이상한 요청을 넣어 매장 창을 계속 열지 못하게)
-const SALES_KINDS = /^(gross|menu|now|scout|hour|orders|ordtoday|recv|sets|xfer|linecheck|ledger|stockscout)$/;
+const SALES_KINDS = /^(gross|menu|now|scout|hour|orders|ordtoday|recv|sets|xfer|linecheck|ledger|stockscout|stockreg)$/;
 function salesBad(v, now) {
   if (!isObj(v)) return v == null ? "" : "모양이 이상함"; if (v.status !== "pending") return "";
   if (v.kind != null && !SALES_KINDS.test(v.kind)) return "모르는 종류"; if (typeof v.id !== "number" || Math.abs(now - v.id) > 30 * 60e3) return "시각이 이상함";

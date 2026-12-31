@@ -1,5 +1,856 @@
 (() => {
   "use strict";
+  // GW 공통 규칙: 서버·매장 PC와 같은 판단을 쓰게 order-src/gw/core 를 tools/gw_core.py 가 아래에 넣음 (손으로 고치지 않음) → GWC.이름
+  /* <GW_CORE 00 10 20 30 40 50 60 74> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
+var GWC = (function () {
+const DAY = 864e5;
+const KST = 9 * 3600e3;
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const arr = (v) => (Array.isArray(v) ? v : []);
+const str = (v) => (v == null ? "" : String(v));
+const pad2 = (n) => String(n).padStart(2, "0");
+const UNIT = { "천원": 1e3, "만원": 1e4, "백만원": 1e6 };
+function num(v) {
+  if (typeof v === "number") return isFinite(v) ? { v: v, ok: true } : { v: null, ok: false };
+  let s = str(v).replace(/[\s\u00a0\u3000]/g, "").replace(/[\uff10-\uff19]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  if (!s) return { v: null, ok: true, empty: 1 };
+  if (/^[-–—]$/.test(s)) return { v: null, ok: true, empty: 1 }; /* 빈칸 대신 줄 하나를 긋는 표 */
+  let neg = false, mul = 1;
+  const par = /^[(（](.+)[)）]$/.exec(s); if (par) { neg = true; s = par[1]; }
+  if (/^[△▲\-−–]/.test(s)) { neg = !neg || !!par; s = s.slice(1); }
+  s = s.replace(/^\+/, "").replace(/[₩￦\\]/g, "");
+  const u = /(백만원|만원|천원)$/.exec(s); if (u) { mul = UNIT[u[1]]; s = s.slice(0, -u[1].length); }
+  s = s.replace(/원$/, "");
+  const pct = /%$/.test(s); if (pct) s = s.slice(0, -1);
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, "");
+  else if (/^\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, "");
+  else if (/,/.test(s)) { if (!/^\d+(,\d+)*(\.\d+)?$/.test(s)) return { v: null, ok: false }; s = s.replace(/,/g, ""); }
+  if (!/^(\d+(\.\d+)?|\.\d+)$/.test(s)) return { v: null, ok: false };
+  const n = parseFloat(s) * mul;
+  return { v: neg && n ? -n : n, ok: true, ...(pct ? { pct: 1 } : {}) };
+}
+const n0 = (v) => { const r = num(v); return r.ok && r.v != null ? r.v : 0; };
+const utc = (d) => Date.parse(d + "T00:00:00Z");
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(str(d)) && !isNaN(utc(d)) && new Date(utc(d)).toISOString().slice(0, 10) === d;
+const addDay = (d, n) => new Date(utc(d) + n * DAY).toISOString().slice(0, 10);
+const diffDay = (a, b) => Math.round((utc(b) - utc(a)) / DAY); /* b − a */
+const dow = (d) => new Date(utc(d)).getUTCDay(); /* 0 일 … 6 토 */
+const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+const days = (from, to, max) => { const out = []; for (let d = from; d <= to && out.length < (max || 400); d = addDay(d, 1)) out.push(d); return out; };
+const md = (d) => (isDay(d) ? `${+d.slice(5, 7)}/${+d.slice(8)}` : str(d));
+const mdw = (d) => (isDay(d) ? `${md(d)}(${DOW[dow(d)]})` : str(d));
+function day(v, from, to) {
+  if (v instanceof Date) return isNaN(v) ? "" : new Date(v.getTime() + KST).toISOString().slice(0, 10);
+  const s = str(v).trim(); if (!s) return "";
+  const ok = (y, m, d) => { const x = `${y}-${pad2(m)}-${pad2(d)}`; return isDay(x) ? x : ""; };
+  let m = /^(\d{4})(\d{2})(\d{2})(\d{4}|\d{6})?(?!\d)/.exec(s); if (m) return ok(m[1], m[2], m[3]);
+  m = /^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?!\d)/.exec(s); if (m) return ok(m[1], m[2], m[3]);
+  m = /^(\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?!\d)/.exec(s); if (m) return ok("20" + m[1], m[2], m[3]);
+  m = /^(\d{1,2})\s*[-./월]\s*(\d{1,2})(?!\d)/.exec(s); if (!m) return "";
+  const ref = isDay(to) ? to : isDay(from) ? from : ""; if (!ref) return "";
+  const y = +ref.slice(0, 4), cand = [y - 1, y, y + 1].map((k) => ok(k, m[1], m[2])).filter(Boolean);
+  const inside = cand.filter((x) => (!isDay(from) || x >= from) && (!isDay(to) || x <= to));
+  return (inside.length ? inside : cand).sort((a, b) => Math.abs(diffDay(a, ref)) - Math.abs(diffDay(b, ref)))[0] || "";
+}
+const kst = (ms) => { const d = new Date((ms == null ? Date.now() : ms) + KST), t = d.toISOString(); return { day: t.slice(0, 10), hm: d.getUTCHours() * 60 + d.getUTCMinutes(), t: t.slice(11, 16), dow: d.getUTCDay() }; };
+const hhmm = (ms) => kst(ms).t;
+const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(str(t)); return m ? +m[1] * 60 + +m[2] : null; };
+const minT = (n) => `${pad2(Math.floor(n / 60) % 24)}:${pad2(Math.round(n) % 60)}`;
+const atK = (d, hm) => utc(d) - KST + hm * 60e3; /* 한국 날짜 d 의 hm 분 → ms */
+function hash(s) {
+  s = str(s); let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+const nums = (a) => arr(a).filter((x) => typeof x === "number" && isFinite(x)).sort((x, y) => x - y);
+const quant = (a, q) => { const s = nums(a); if (!s.length) return null; const p = (s.length - 1) * q, i = Math.floor(p); return s[i] + (s[Math.min(s.length - 1, i + 1)] - s[i]) * (p - i); };
+const med = (a) => quant(a, 0.5);
+const mad = (a) => { const m = med(a); return m == null ? null : med(nums(a).map((x) => Math.abs(x - m))); };
+const comma = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const man = (n) => { const x = Math.round(n / 1e4), s = x < 0 ? "-" : "", y = Math.abs(x); return y >= 1e4 ? `${s}${comma(Math.floor(y / 1e4))}억${y % 1e4 ? " " + comma(y % 1e4) + "만" : ""}` : `${s}${comma(y)}만`; };
+const pct = (x, d) => `${(Math.round(x * 100 * Math.pow(10, d == null ? 1 : d)) / Math.pow(10, d == null ? 1 : d)).toFixed(d == null ? 1 : d)}%`;
+const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분${s % 60 && s < 600 ? " " + (s % 60) + "초" : ""}` : `${Math.floor(s / 3600)}시간${Math.floor((s % 3600) / 60) ? " " + Math.floor((s % 3600) / 60) + "분" : ""}`; };
+const josa = (w, a, b) => { const c = str(w).replace(/[)\]"'\s]+$/, "").slice(-1), k = c.charCodeAt(0); if (k >= 0xac00 && k <= 0xd7a3) return w + ((k - 0xac00) % 28 ? a : b); if (/\d/.test(c)) return w + (/[013678]/.test(c) ? a : b); return w + (/[lmnrLMNR]/.test(c) ? a : b); };
+const tidy = (s, n) => str(s).replace(/\s+/g, " ").trim().slice(0, n || 120);
+const mask = (s, n) => tidy(str(s).replace(/https?:\/\/[^\s)]+/g, (u) => (/^https?:\/\/([^/?#]+)/.exec(u) || [])[1] || "주소").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "(메일)").replace(/01[016789][-\s]?\d{3,4}[-\s]?\d{4}/g, "(전화)"), n);
+const CODES = {
+  cancel:    { t: "폰에서 취소함", lv: 0, who: "phone", gap: [], d: "다시 보내려면 [GW 전송]을 누르면 돼요" },
+  newreq:    { t: "새 요청으로 바뀜", lv: 0, who: "auto", gap: [], d: "새 요청이 이어서 처리돼요" },
+  yield:     { t: "발주 전송에 순서를 비켜 줌", lv: 0, who: "auto", gap: [30], d: "발주가 끝나면 스스로 다시 읽어요" },
+  busy:      { t: "다른 입력이 도는 중", lv: 0, who: "auto", gap: [2, 5], d: "앞의 입력이 끝나면 이어서 해요" },
+  deadline:  { t: "MIS 주문 시간이 지남", lv: 2, who: "phone", gap: [], d: "MIS 주문 마감이 지났어요. 업체나 구매팀에 전화로 넣어야 해요" },
+  noitems:   { t: "오늘 발주 수량이 없음", lv: 1, who: "phone", gap: [], d: "발주 화면에서 오늘 수량을 확인하고 다시 [GW 전송]" },
+  nocode:    { t: "품목코드가 없는 품목이 있음", lv: 1, who: "phone", gap: [], d: "코드가 없는 품목은 MIS에 직접 넣고, 품목 설정에 코드를 적어 주세요" },
+  nogroup:   { t: "MIS 주문그룹에 없는 품목이 있음", lv: 2, who: "phone", gap: [], d: "그 품목은 MIS에서 직접 넣거나 코드가 바뀌었는지 구매팀 공지를 확인" },
+  mismatch:  { t: "저장한 뒤 수량이 다름", lv: 2, who: "phone", gap: [], d: "[GW 전송]을 한 번 더 누르고, 그래도 다르면 MIS에서 그 품목을 직접 고쳐 주세요" },
+  unsure:    { t: "저장됐는지 확인하지 못함", lv: 2, who: "phone", gap: [1], d: "[GW 전송]을 한 번 더 누르면 MIS 값을 읽어 확인하고 모자란 것만 넣어요" },
+  stale:     { t: "화면이 새로 불러와지지 않음", lv: 2, who: "phone", gap: [1], d: "[GW 전송]을 한 번 더 눌러 주세요. 두 번 연속이면 MIS가 느린 것이라 직접 넣는 편이 빨라요" },
+  badreq:    { t: "보낸 수량이 깨짐", lv: 2, who: "phone", gap: [], d: "앱을 새로고침한 뒤 수량을 확인하고 다시 [GW 전송]" },
+  held:      { t: "수량이 이상해 멈춤", lv: 2, who: "phone", gap: [], d: "표시된 품목 수량을 확인하고 맞으면 다시 [GW 전송]" },
+  dialog:    { t: "처음 보는 MIS 확인창", lv: 1, who: "phone", gap: [], d: "결과 글의 확인창 내용을 보고 MIS에서 한 번 확인해 주세요" },
+  ver:       { t: "확장이 옛 판", lv: 2, who: "pc", gap: [], d: "매장 PC에서 새 gw-agent.zip을 받아 폴더에 덮어쓰고 chrome://extensions 에서 [새로고침]" },
+  gwlock:    { t: "GW 로그인을 잠시 쉬는 중", lv: 1, who: "auto", gap: [31], login: 1, d: "계정 잠김을 막으려고 30분에 2번까지만 로그인해요. 비밀번호가 바뀌었으면 매장 PC 확장 설정에서 새로 저장", od: "30분에 2번까지만 로그인해서 잠시 쉬는 중이에요. 매장 PC에서 GW에 직접 로그인하면 바로 이어지고, 급하면 MIS에 직접 넣기" },
+  gwlogin:   { t: "GW 로그인이 안 됨", lv: 2, who: "pc", gap: [31], login: 1, d: "매장 PC 확장(GW Agent) 설정에 GW 아이디·비밀번호를 새로 넣고 [저장]" },
+  gwpw:      { t: "GW 비밀번호가 저장돼 있지 않음", lv: 2, who: "pc", gap: [], d: "매장 PC 확장(GW Agent) 설정에 GW 아이디·비밀번호를 넣고 [저장]" },
+  popup:     { t: "MIS 새 창이 막힘", lv: 2, who: "pc", gap: [10], d: "매장 PC 크롬 주소창 오른쪽의 팝업 차단 표시를 눌러 gw.madforgarlic.com 팝업을 허용" },
+  gwmenu:    { t: "GW에서 경영정보 메뉴를 못 찾음", lv: 2, who: "auto", gap: [10, 40], d: "GW 첫 화면이 늦게 뜬 경우가 많아 스스로 다시 해요. 계속되면 GW 화면이 바뀐 것" },
+  mislogin:  { t: "MIS 로그인이 풀림", lv: 2, who: "pc", gap: [10, 40], d: "매장 PC 크롬에서 GW의 '경영정보'를 눌러 MIS가 열리는지 한 번 확인" },
+  session:   { t: "읽는 중에 MIS 연결이 끊김", lv: 1, who: "auto", gap: [15, 60], d: "처음부터 다시 들어가 못 읽은 것만 스스로 다시 읽어요" },
+  vpn:       { t: "GW·MIS에 연결이 안 됨", lv: 2, who: "pc", gap: [5, 15, 45], d: "매장 PC의 SSLVPN을 다시 연결하고 GW 화면이 뜨는지 확인" },
+  hang:      { t: "매장 PC 화면이 멈춤", lv: 2, who: "pc", gap: [5, 20], d: "매장 PC에 알림창이 떠 있으면 [확인]을 누르고, 없으면 크롬을 껐다 켜기" },
+  sheet:     { t: "발주앱 시트에 연결이 안 됨", lv: 2, who: "auto", gap: [3, 5, 15], d: "매장 인터넷이 잠깐 끊긴 것. 스스로 다시 해요. 10분 넘으면 매장 인터넷(공유기)을 확인" },
+  key:       { t: "가게 키가 필요함", lv: 2, who: "pc", gap: [], d: "매장 PC 확장 설정에 가게 키를 넣고 [저장]" },
+  script:    { t: "자동입력 프로그램을 못 받음", lv: 2, who: "auto", gap: [3, 10], d: "인터넷이 잠깐 끊긴 것. 스스로 다시 해요" },
+  closed:    { t: "자동 창이 닫힘", lv: 1, who: "auto", gap: [1, 5], d: "매장 PC에서 자동으로 뜬 창을 닫으면 멈춰요. 끝날 때까지 두세요", od: "다시 [GW 전송]을 누르고, 매장 PC에 뜬 창은 끝날 때까지 닫지 마세요" },
+  nowin:     { t: "크롬이 창을 못 엶", lv: 2, who: "pc", gap: [5], d: "매장 PC 크롬을 껐다 켜 주세요" },
+  slow:      { t: "정해진 시간 안에 못 끝냄", lv: 2, who: "auto", gap: [10, 40], d: "MIS가 느린 것. 스스로 다시 해요" },
+  short:     { t: "시간이 모자라 남김", lv: 1, who: "auto", gap: [2, 10], d: "남은 것만 이어서 스스로 읽어요" },
+  menu:      { t: "MIS 메뉴를 못 찾음", lv: 2, who: "dev", gap: [15, 60], d: "한 번은 스스로 다시 해요. 계속되면 MIS 메뉴 이름이 바뀐 것이라 프로그램을 고쳐야 해요" },
+  screen:    { t: "MIS 화면 모양이 바뀜", lv: 2, who: "dev", gap: [30], d: "칸 이름이 달라져 저장하지 않았어요. 프로그램을 고쳐야 해요", od: "MIS 화면이 바뀌어 안전하게 멈췄어요. 오늘은 MIS에 직접 넣고, 이 화면을 찍어 보내 주세요" },
+  empty:     { t: "조회가 실패해 빈 표가 나옴", lv: 1, who: "auto", gap: [15, 60], d: "지난 자료는 그대로 두고 스스로 다시 읽어요" },
+  partial:   { t: "일부만 읽힘", lv: 1, who: "auto", gap: [15, 60], d: "지난 자료를 지우지 않고 스스로 다시 읽어요" },
+  sum:       { t: "합계가 안 맞음", lv: 1, who: "auto", gap: [20, 60], d: "저장하지 않았어요. 스스로 다시 읽어 맞을 때만 넣어요" },
+  range:     { t: "값이 평소와 너무 다름", lv: 1, who: "auto", gap: [30], d: "저장하지 않았어요. 한 번 더 읽어 같은 값이면 확인을 부탁드려요" },
+  store:     { t: "다른 매장 자료가 섞임", lv: 2, who: "auto", gap: [20], d: "저장하지 않았어요. 매장을 다시 고르고 스스로 다시 읽어요" },
+  date:      { t: "날짜가 요청한 날과 다름", lv: 1, who: "auto", gap: [15, 60], d: "저장하지 않았어요. 날짜를 다시 넣고 스스로 다시 읽어요" },
+  save:      { t: "시트에 저장을 못 함", lv: 2, who: "auto", gap: [3, 10], d: "읽은 값을 시트에 못 적었어요. 스스로 다시 해요", od: "MIS에는 들어갔을 수 있어요. [GW 전송]을 한 번 더 누르면 MIS 값을 읽어 확인해요" },
+  kind:      { t: "모르는 일이라 건너뜀", lv: 1, who: "dev", gap: [], d: "새 종류의 일이에요. 확장이나 프로그램 판을 맞춰야 해요" },
+  nodata:    { t: "MIS에 자료가 없음", lv: 0, who: "auto", gap: [], d: "휴무이거나 MIS에 아직 안 올라온 날이에요" },
+  hrlogin:   { t: "플젝 HR 로그인이 필요함", lv: 1, who: "pc", gap: [60], d: "매장 PC에서 플젝 HR에 한 번 로그인하거나 확장 설정에 HR 아이디·비밀번호를 저장" },
+  hrpage:    { t: "플젝 HR 화면을 못 읽음", lv: 1, who: "auto", gap: [60], d: "다음 시간에 스스로 다시 읽어요" },
+  pcoff:     { t: "매장 PC가 꺼져 있음", lv: 2, who: "pc", gap: [], d: "매장 PC를 켜고 크롬을 열어 두면 스스로 이어서 해요", od: "매장 PC를 켜고 크롬을 열면 바로 이어서 넣어요. 급하면 MIS에 직접 넣기" },
+  unknown:   { t: "까닭을 모르는 멈춤", lv: 1, who: "phone", gap: [10], d: "한 번 더 해 보고 또 멈추면 이 화면을 찍어 보내 주세요" },
+};
+const RULES = [
+  ["cancel", /전송 취소함|취소됨|⏹/], ["newreq", /새 요청이 들어와|새 전송이 들어|새 매출 요청/], ["yield", /발주 전송이 먼저|양보/], ["busy", /이미 입력 중/],
+  ["deadline", /주문 가능 시간이 아|주문 ?시간.{0,6}(지났|지남|초과)|주문 ?마감/],
+  ["hrlogin", /login_required|HR 로그인/], ["hrpage", /no_menu|no_page|HR.{0,12}(화면|메뉴)|숨은 탭/],
+  ["key", /가게 키/],
+  ["ver", /확장이 낮|버전이 낮|새 zip|확장을 새로|옛 판/], ["kind", /모르는 종류|사라진 종류/],
+  ["script", /스크립트를 (못|기다)|스크립트를 못 받|프로그램을 못 받|자동입력 못 켬|가져오기 못 켬|자동 대기를 켜/],
+  ["gwpw", /비밀번호가 저장 안|아이디·비밀번호가 없/], ["gwlock", /로그인 2번 실패|계정 잠김|분 쉬고 다시/],
+  ["popup", /팝업|새 탭이 안 (생|열)|새 탭을 기다|MIS 주소를 직접 열었지만|새 창이 막/],
+  ["gwlogin", /GW 로그인이 안 됨|GW 로그인 (화면|안)|GW 아이디/],
+  ["mislogin", /MIS[^\n]{0,24}로그인|로그인 화면으로 나옴|MIS 세션|로그인이 풀/],
+  ["stale", /주문그룹을 새로 불러오지 못|넣기 직전에 바뀜/],
+  ["nowin", /창을 못 엶|창 열기/], ["closed", /창이 닫힘|탭이 닫힘|닫혀 있음/],
+  ["vpn", /연결 안 됨 \(매장 인터넷|연결 오류|VPN|errpage|GW에 연결|MIS에 연결|ERR_/], ["hang", /응답 없음|알림창이 떠/],
+  ["sheet", /시트.{0,14}(못|안|오류|연결)|데이터를 못 불러|앱 자료를 못|인터넷 연결을 확인/],
+  ["badreq", /수량이 깨|요청이 깨/], ["held", /수량이 이상해 멈/],
+  ["noitems", /발주수량이 없|발주 수량이 없/], ["nocode", /품목코드가 없|코드 없는 품목/], ["nogroup", /못 찾은 품목|주문그룹에 없/],
+  ["unsure", /저장 확인 못|저장됐는지|확인하지 못함|결과를 못 적/],
+  ["mismatch", /앱 \d+(\.\d+)? \/ MIS|저장.{0,10}수량이 다|수량이 달라/], ["dialog", /처음 보는 (MIS )?확인창|모르는 확인창/],
+  ["save", /시트에 (저장|적)|못 적음|저장 실패|저장을 못/],
+  ["store", /다른 매장|매장 줄을 못|매장이 달|매장코드 칸이 없/], ["date", /날짜가 (다|달|요청)|같은 날짜가 두 번|범위 밖|앞 날(과| 자료)/],
+  ["sum", /합계가 (다|달|안 맞)|합계 다름|합계와 다/], ["range", /값이 이상|평소와|곡선이 이상|범위를 벗/],
+  ["session", /연결이 끊|세션이 끊|중간에 끊/], ["partial", /일부만|줄이 줄|여러 쪽|자료가 적/],
+  ["screen", /칸을 못 찾|열을 못 찾|열을 못 읽|버튼을 못 찾|jQuery가 없|모양이 바뀜|머리글|'일자별'을 못|표를 못 찾/],
+  ["gwmenu", /경영정보/], ["menu", /메뉴를 못|메뉴 못 찾|메뉴 이름을 못|못 열었어요|왼쪽 메뉴|메뉴에서 주문등록/],
+  ["short", /시간이 모자|시작 못 함|남은 (날 )?\d+일/], ["slow", /안에 못 끝|시간 초과|안에 (답|응답)이 없|분 안에|초가 지나|기다렸지만|기다림|넘게 답이 없|준비하는 중|조회 결과가 \d+초/],
+  ["empty", /비어 있어요|빈 표|조회 결과 없음|조회가 실패/], ["nodata", /판매 없음|자료가 없|발주 없는 날|휴무/],
+];
+const DOWN = /^(gwlock|gwlogin|gwpw|mislogin|popup|vpn|hang|nowin|key|ver)$/; /* 한 가지 자료가 아니라 GW·MIS 에 들어가는 길 자체의 문제 → 발주 전송도 안 될 수 있음 */
+const HUMAN = /^(gwpw|key|ver)$/; /* 사람이 고치기 전에는 다시 해도 안 됨 */
+const code = (why) => { const w = str(why); if (!w.trim()) return ""; for (let i = 0; i < RULES.length; i++) if (RULES[i][1].test(w)) return RULES[i][0]; return "unknown"; };
+const codeOf = (k) => CODES[k] || CODES.unknown;
+function advice(k, o) {
+  const c = codeOf(k), x = o || {}; let d = c.d;
+  if (x.kind === "order" && k !== "cancel" && k !== "deadline" && c.lv > 0) {
+    if (x.left != null && x.left <= 0) return `${CODES.deadline.d}`;
+    if (x.left != null && x.left <= 12) return `마감 ${Math.max(1, Math.round(x.left))}분 전이에요. 기다리지 말고 MIS에 직접 넣는 것이 안전해요`;
+    if (c.od) return c.od;
+    if (/스스로|한 번은/.test(d)) d = d.split(". ").filter((p) => !/스스로|한 번은|계속되면/.test(p)).concat("다시 [GW 전송]을 누르고, 또 멈추면 MIS에 직접 넣기").join(". ");
+    else if (/^(ver|gwlogin|gwpw|mislogin|vpn|hang|nowin|popup|pcoff|key)$/.test(k)) d += ". 급하면 MIS에 직접 넣기";
+  } else if (c.who === "auto" && (x.stop || (x.n || 0) > (c.gap || []).length) && (c.gap || []).length) d = `스스로 ${x.n}번 해 봤지만 안 됐어요. ${/^(vpn|hang|session|slow|empty|sheet|script)$/.test(k) ? "매장 PC의 인터넷·VPN과 MIS 화면을 확인해 주세요" : "이 화면을 찍어 보내 주세요"}`;
+  return d;
+}
+const retryIn = (k, n) => { const g = codeOf(k).gap || []; return n >= 1 && n <= g.length ? g[n - 1] * 60e3 : null; };
+const DEADLINE = 14 * 60 + 30; /* 기본 주문 마감 14:30 (계획 파일 deadline 이 있으면 그것) */
+const reqText = (day_, items, zero) => day_ + "|" + Object.keys(items).sort().map((c) => c + ":" + items[c]).join(",") + "|" + arr(zero).slice().sort().join(",");
+function req(day_, lines, zero) {
+  const items = {}, bad = [];
+  arr(lines).forEach((l) => { const q = num(l.q), c = str(l.code).trim(); if (!q.ok || q.v == null || q.v === 0) return; if (!c) { bad.push(str(l.name)); return; } items[c] = (items[c] || 0) + q.v; });
+  const z = [...new Set(arr(zero).map((c) => str(c).trim()).filter((c) => c && !(c in items)))];
+  const n = Object.keys(items).length, sum = Object.keys(items).reduce((a, c) => a + items[c], 0);
+  return { v: 1, day: day_, items: items, zero: z, n: n, sum: Math.round(sum * 1000) / 1000, h: hash(reqText(day_, items, z)), ...(bad.length ? { nocode: bad.slice(0, 20) } : {}) };
+}
+function reqBad(r, today) {
+  if (!isObj(r) || !isObj(r.items)) return "보낸 목록이 없음";
+  if (r.v !== 1) return "모르는 꼴의 요청";
+  if (r.day !== today) return `${mdw(r.day)} 발주라 오늘(${mdw(today)}) 넣지 않음`;
+  const ks = Object.keys(r.items), sum = Math.round(ks.reduce((a, c) => a + n0(r.items[c]), 0) * 1000) / 1000;
+  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, r.items, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
+  return "";
+}
+function cell(r) {
+  const m = n0(r.m), has = (v) => v !== undefined && v !== null; if (!r.app) return m > 0 ? { act: "keep", q: m } : { act: "same", q: 0 };
+  const want = r.q > 0 ? r.q : r.z ? 0 : null, ours = has(r.p) ? m === n0(r.p) || m === n0(r.k) : has(r.u) ? true : has(r.k) ? m === n0(r.k) : m === 0;
+  if (want === null) return !(m > 0) ? { act: "same", q: 0 } : ours ? { act: "left", q: m } : { act: "follow", q: m };
+  if (m === want) return { act: "same", q: m };
+  return ours ? { act: "set", q: want } : { act: "follow", q: m };
+}
+function knownNext(prev, day_, got, pend, now) {
+  const same = isObj(prev) && prev.date === day_, q = Object.assign({}, same && isObj(prev.q) ? prev.q : {}, got || {}), p = Object.assign({}, same && isObj(prev.p) ? prev.p : {}), u = Object.assign({}, same && isObj(prev.u) ? prev.u : {});
+  Object.keys(got || {}).forEach((c) => { delete p[c]; delete u[c]; }); Object.keys(pend || {}).forEach((c) => { p[c] = n0(pend[c]); });
+  return { date: day_, at: now, q: q, ...(Object.keys(p).length ? { p: p } : {}), ...(Object.keys(u).length ? { u: u } : {}) };
+}
+function zeroOf(known, day_, items, isApp) {
+  if (!isObj(known) || known.date !== day_) return []; const all = Object.assign({}, known.q || {}, known.p || {});
+  return Object.keys(all).filter((c) => all[c] > 0 && !(n0((items || {})[c]) > 0) && (!isApp || isApp(c))).sort();
+}
+function ranges(days_, upTo) {
+  const by = {}; Object.keys(days_ || {}).sort().forEach((d) => { if (upTo && d >= upTo) return; const one = {}; arr(days_[d]).forEach((r) => { const q = n0(r.qty), c = str(r.code); if (c && q > 0) one[c] = (one[c] || 0) + q; }); Object.keys(one).forEach((c) => { (by[c] = by[c] || []).push(one[c]); }); });
+  const out = {}; Object.keys(by).forEach((c) => { const a = by[c]; out[c] = [Math.max.apply(null, a), med(a), a.length]; }); return out;
+}
+function check(lines, ctx) {
+  const x = ctx || {}, stop = [], warn = [], seen = {}, rg = x.ranges || {}, top = x.max || 999; let sum = 0, n = 0;
+  arr(lines).forEach((l) => {
+    const c = str(l.code), q = num(l.q), nm = str(l.name) || c, add = (to, k, why) => to.push({ code: c, name: nm, q: l.q, k: k, why: why });
+    if (!q.ok || q.v == null) return add(stop, "nan", "수량을 읽을 수 없음");
+    if (q.v < 0) return add(stop, "neg", "수량이 0보다 작음");
+    if (q.v !== Math.round(q.v)) return add(stop, "dec", `수량이 소수(${q.v})`);
+    if (q.v > top) return add(stop, "top", `한 줄 최대 ${top}개를 넘음`);
+    if (!c) { if (q.v > 0) add(warn, "nocode", "품목코드가 없어 MIS에 못 넣음"); return; }
+    if (c in seen) { add(stop, "dup", "같은 품목코드가 두 번 있음"); return; } seen[c] = 1;
+    if (!q.v) return; n++; sum += q.v;
+    const r = rg[c];
+    if (r && r[2] >= 4) {
+      const mx = r[0], md_ = r[1];
+      if (q.v >= 10 && q.v === md_ * 10) add(warn, "typo", `평소 ${md_}개의 10배 · 0이 하나 더 붙었는지 확인`);
+      else if (q.v >= 11 && q.v % 11 === 0 && q.v / 11 <= mx && q.v > mx * 2) add(warn, "typo", `평소 많아야 ${mx}개 · 숫자가 두 번 눌렸는지 확인`);
+      else if (q.v > mx * 2 && q.v > md_ * 3 && q.v - mx >= 4) add(warn, "big", `지금까지 많아야 ${mx}개(보통 ${md_}개)`);
+    } else if (q.v > 50) add(warn, "big", r ? `기록이 ${r[2]}번뿐인 품목인데 ${q.v}개` : `발주 기록이 없는 품목인데 ${q.v}개`);
+  });
+  const kinds = {}; warn.forEach((w) => { kinds[w.k] = (kinds[w.k] || 0) + 1; });
+  return { stop: stop, warn: warn, n: n, sum: Math.round(sum * 1000) / 1000, kinds: kinds };
+}
+const LIVE = 45e3; /* 이 안에 소식이 있으면 '아직 넣는 중'으로 봄 */
+function guardPush(cur, next, ctx) {
+  const x = ctx || {}, now = x.now || Date.now(), W = (value, why) => ({ act: "write", why: why || "", ...(value ? { value: value } : {}) }), K = (why) => ({ act: "keep", why: why });
+  if (!isObj(next)) return next == null ? K("비우기는 안 됨") : K("모양이 이상함");
+  if (!isObj(cur) || cur.id == null) return next.id == null || next.status === "pending" ? W() : K("맡은 적 없는 전송의 결과");
+  const st = str(cur.status), to = str(next.status);
+  if (next.id !== cur.id) {
+    if (to !== "pending") return K("지난 전송의 늦은 결과");
+    if (typeof next.id === "number" && typeof cur.id === "number" && next.id < cur.id) return K("더 새 전송이 이미 있음");
+    if (next.date && next.date !== kst(now).day) return K("오늘 발주가 아님");
+    return W();
+  }
+  if (to === st && st !== "running") return x.mine || st === "pending" || st === "cancel" ? W() : K("이미 끝난 전송");
+  if (st === "pending") {
+    if (to === "running") return next.by ? W() : K("맡은 창 이름이 없음");
+    if (to === "error" || to === "cancel") return W();
+    return K("맡지 않은 전송은 끝낼 수 없음");
+  }
+  if (st === "running" || st === "cancel") {
+    if (to === "pending") return x.mine ? W() : K("이미 맡은 전송");
+    if (x.mine) return W();
+    if (to === "cancel") return st === "running" ? W() : K("이미 취소하는 중");
+    if (to === "running") return next.by && next.by === cur.by ? W() : K("다른 창이 맡음");
+    if (to === "error") { /* 확장이 '창이 닫힘·시간 넘김'으로 적는 길: 아직 소식이 오는 중이면 안 덮음. 소식이 끊겼으면 적되, 어디까지 넣었는지 모른다는 표시를 함 */
+      if (x.alive && now - x.alive < LIVE) return K("아직 넣는 중");
+      return W({ ...next, ext: 1, by: cur.by, startAt: cur.startAt, unsure: 1 }, "소식 끊김");
+    }
+    return K("맡은 창이 아님");
+  }
+  /* done · error 뒤: 맡았던 창의 늦은 진짜 결과만 받음 (확장이 먼저 '멈춤'으로 적은 뒤에 실제로는 끝까지 넣은 경우) */
+  if (st === "error" && cur.ext && x.mine && /^(done|error)$/.test(to)) { const v = { ...next }; delete v.ext; delete v.unsure; return W(v, "늦게 온 진짜 결과"); }
+  return K("이미 끝난 전송");
+}
+const DLG_OK = /저장\s*하시겠습니까|저장되었습니다|저장\s*(이\s*)?완료|정상(적으로)?\s*(처리|저장)|최근 ?\d+일|조회되었습니다|변경된 (내용|데이터)이 없/;
+const DLG_BAD = /마감|시간이 (지|아)|주문 ?가능|실패|오류|에러|권한이|로그인|세션|중복|불가|할 수 없/;
+const DLG_NOTE = /확인하세요|없습니다|아닙니다|초과|부족|단종|중지/;
+function dlg(text, known) {
+  const t = tidy(text, 200), key = tidy(t.replace(/\d+(,\d{3})*/g, "#"), 80); if (!t) return { k: "ok", key: "" };
+  const k = DLG_BAD.test(t) && !DLG_OK.test(t) ? "bad" : DLG_OK.test(t) ? "ok" : DLG_NOTE.test(t) ? "note" : arr(known).indexOf(key) >= 0 ? "ok" : "new";
+  return { k: k, key: key, t: t };
+}
+const leftMin = (now, end) => (end == null ? DEADLINE : end) - kst(now).hm;
+function match(items, rows, o) {
+  const x = o || {}, name = x.names || {}, alt = x.alt || {}, mis = {}, used = {}, diff = [], miss = [], extra = [], nm = (c) => str(name[c]) || c; let same = 0;
+  arr(rows).forEach((r) => { const c = str(r.code), q = n0(r.qty); if (!c) return; mis[c] = (mis[c] || 0) + q; if (!name[c] && r.name) name[c] = r.name; });
+  Object.keys(items || {}).forEach((c) => {
+    const q = n0(items[c]); if (!(q > 0)) return; const cs = [c].concat(arr(alt[c]).map(str)).filter((k) => mis[k] > 0); cs.forEach((k) => { used[k] = 1; });
+    const got = cs.reduce((a, k) => a + mis[k], 0);
+    if (!got) miss.push({ code: c, name: nm(c), app: q, mis: 0 }); else if (Math.abs(got - q) > 1e-9) diff.push({ code: c, name: nm(c), app: q, mis: got }); else same++;
+  });
+  Object.keys(mis).forEach((c) => { if (!used[c] && mis[c] > 0) extra.push({ code: c, name: nm(c), app: 0, mis: mis[c] }); });
+  const n = same + diff.length + miss.length;
+  return { n: n, same: same, diff: diff, miss: miss, extra: extra, pct: n ? same / n : null };
+}
+function matchSay(m, o) {
+  const x = o || {}; if (!m || !m.n) return "";
+  const li = (a, f) => a.slice(0, x.max || 6).map(f).join(", ") + (a.length > (x.max || 6) ? ` 외 ${a.length - (x.max || 6)}개` : "");
+  if (!m.diff.length && !m.miss.length) return `MIS 최종 주문과 ${m.n}개 모두 같아요${m.extra.length ? ` · MIS에만 있는 ${m.extra.length}개(${li(m.extra, (r) => `${r.name} ${r.mis}`)})` : ""}`;
+  return `MIS 최종 주문과 다른 품목 ${m.diff.length + m.miss.length}개` + (m.miss.length ? ` · MIS에 없음: ${li(m.miss, (r) => `${r.name} ${r.app}`)}` : "") + (m.diff.length ? ` · 수량 다름: ${li(m.diff, (r) => `${r.name} 앱 ${r.app}/MIS ${r.mis}`)}` : "");
+}
+function pushSay(p, o) {
+  const x = o || {}, now = x.now || Date.now(), st = str(p && p.status), r = (p && p.res) || {}, lines = [], left = x.left == null ? leftMin(now) : x.left;
+  const li = (a, n) => arr(a).slice(0, n || 8).join(", ") + (arr(a).length > (n || 8) ? ` 외 ${arr(a).length - (n || 8)}개` : "");
+  const k = st === "done" ? "" : p && p.code ? p.code : code(p && p.text), took = p && p.doneAt && p.at ? dur(p.doneAt - p.at) : "";
+  let head = "", lv = 0;
+  if (st === "done") head = `${hhmm(p.doneAt)} MIS 저장 완료 · ${p.saved == null ? "" : `${p.total}개 중 ${p.saved}개`}${took ? ` · ${took}` : ""}`;
+  else if (st === "error") { lv = codeOf(k).lv; head = k === "cancel" ? "전송을 취소했어요" : `${hhmm(p.doneAt || now)} ${codeOf(k).t}${p.total ? ` · ${p.total}개 중 ${p.saved || 0}개 저장` : ""}`; }
+  else if (st === "cancel") head = "취소하는 중이에요"; else if (st === "running") head = `MIS에 넣는 중이에요 (${dur(now - (p.startAt || p.at || now))}째)`; else if (st === "pending") head = `매장 PC가 받기를 기다려요 (${dur(now - (p.at || now))}째)`;
+  if (p && p.unsure) lines.push("어디까지 들어갔는지 확인하지 못했어요. 다시 보내면 MIS 값을 읽고 모자란 것만 넣어요");
+  arr(r.miss).length && lines.push(`안 들어간 품목 ${r.miss.length}개: ${li(r.miss)}`);
+  arr(r.adopt).length && lines.push(`MIS에서 직접 고친 값으로 앱을 맞춤 ${r.adopt.length}개: ${li(r.adopt)}`);
+  arr(r.zero).length && lines.push(`앱에서 지워 MIS도 0으로 ${r.zero.length}개: ${li(r.zero)}`);
+  arr(r.left).length && lines.push(`앱 칸은 비었는데 MIS에 남아 있는 품목 ${r.left.length}개: ${li(r.left)} · 지우려면 앱에서 0을 넣고 다시 보내기`);
+  arr(r.keep).length && lines.push(`MIS에만 있어 그대로 둔 품목 ${r.keep.length}개: ${li(r.keep)}`);
+  arr(r.nocode).length && lines.push(`품목코드가 없어 못 넣은 품목 ${r.nocode.length}개: ${li(r.nocode)}`);
+  arr(r.warn).length && lines.push(`수량 확인 ${r.warn.length}개: ${li(r.warn, 5)}`);
+  arr(r.dlg).length && lines.push(`MIS 안내: ${li(r.dlg, 3)}`);
+  return { head: head.replace(/ · $/, ""), lines: lines, do: st === "error" ? advice(k, { kind: "order", left: left }) : "", lv: lv, code: k };
+}
+const KIND_T = { gross: "Gross", menu: "메뉴 판매", sets: "Set판매현황", orders: "주문현황", recv: "입고현황", xfer: "매장간재고이동", now: "오늘 Gross", menuToday: "오늘 메뉴", setsToday: "오늘 Set", hour: "시간대별매출", linecheck: "라인체크", ordtoday: "오늘 주문현황", stock: "월 수불", scout: "MIS 메뉴", push: "발주 전송", hr: "HR 읽기", snap: "마감 스냅샷" };
+const kindT = (k) => KIND_T[k] || str(k);
+function verdict(how, n, o) {
+  const x = o || {}, prev = x.prev || 0, span = x.span || 1;
+  if (how === "login") return { ok: false, code: "session" };
+  if (how === "error") return { ok: false, code: "session" };
+  if (how === "timeout") return { ok: false, code: "slow" };
+  if (how === "same") return { ok: false, code: "empty" };
+  if (n > 0) return { ok: true, code: "" };
+  if (prev > 0) return { ok: false, code: "empty" };          /* 있던 자료가 0줄이 될 수 없음 */
+  if (span >= (x.sure || 5)) return { ok: false, code: "empty" }; /* 닷새 넘게 한 줄도 없을 수 없는 자료 */
+  return { ok: true, code: "nodata", none: 1 };
+}
+function dedupe(rows, fields) {
+  const seen = {}, out = []; let dup = 0;
+  arr(rows).forEach((r) => { const k = fields.map((f) => str(r[f])).join("\u0001"); if (seen[k]) { dup++; return; } seen[k] = 1; out.push(r); });
+  return { rows: out, dup: dup };
+}
+const rowsSig = (rows, fields) => hash(arr(rows).map((r) => fields.map((f) => str(r[f])).join("\u0001")).sort().join("\u0002"));
+function guardDay(prev, next, o) {
+  const x = o || {}, id = x.id || "code", key = (r) => str(r[id]), P = {}, N = {};
+  arr(prev).forEach((r) => { P[key(r)] = 1; }); arr(next).forEach((r) => { N[key(r)] = 1; });
+  const pk = Object.keys(P), lost = pk.filter((k) => !N[k]);
+  if (!pk.length) return { act: "write", why: "", lost: [] };
+  if (x.sig && x.prevSig && x.sig === x.prevSig) return { act: "same", why: "바뀐 것 없음", lost: [] };
+  const big = !Object.keys(N).length || (lost.length >= 3 && lost.length / pk.length > (x.drop || 0.25));
+  if (big && !(x.sig && x.hold === x.sig)) return { act: "hold", why: `있던 ${pk.length}줄 가운데 ${lost.length}줄이 안 보임 · 한 번 더 읽어 같으면 바꿈`, lost: lost };
+  return { act: "write", why: big ? "두 번 읽어 같은 결과라 바꿈" : "", lost: lost };
+}
+function covers(from, to, gotDays) {
+  const g = arr(gotDays).filter(isDay).sort(); if (!g.length) return { ok: true, why: "" };
+  const out = g.filter((d) => d < from || d > to); if (out.length) return { ok: false, code: "date", why: `요청(${md(from)}~${md(to)}) 밖 날짜가 섞임: ${out.slice(0, 3).map(md).join(", ")}` };
+  const lead = diffDay(from, g[0]), span = diffDay(from, to) + 1;
+  if (span >= 10 && lead >= Math.max(5, span * 0.4)) return { ok: false, code: "date", why: `앞 ${lead}일이 통째로 없음 (${md(g[0])}부터만 나옴) · 조회 시작 날짜가 안 먹힌 것 같음` };
+  return { ok: true, why: "" };
+}
+function band(vals, o) {
+  const x = o || {}, a = arr(vals).filter((v) => v > 0).map(Math.log), n = a.length; if (n < (x.need || 5)) return null;
+  const m = med(a), w = Math.max((mad(a) || 0) * 1.4826 * 4, Math.log(x.lo || 1.3), n < 8 ? Math.LN2 : 0);
+  return [Math.exp(m - w), Math.exp(m), Math.exp(m + w), n];
+}
+function track(vals, o) {
+  let win = [], out = [], shift = 0;
+  arr(vals).forEach((v) => {
+    if (!(v > 0)) return; const b = band(win, o), side = !b ? 0 : v > b[2] ? 1 : v < b[0] ? -1 : 0;
+    if (!side) { win.push(v); out = []; if (win.length > 35) win.shift(); return; }
+    if (out.length && out[0][1] !== side) out = [];
+    out.push([v, side]); if (out.length >= 3) { win = out.map((e) => e[0]); out = []; shift++; }
+  });
+  return { win: win, out: out.length, shift: shift };
+}
+function rel(v) {
+  const o = {}, x = v || {}, d = (a, b) => (a > 0 && b > 0 ? a / b : null);
+  o.tg = d(x.total, x.gross); o.nt = d(x.net, x.total); o.gc = d(x.gross, x.cust); o.qc = d(x.menuQ, x.cust); o.gq = d(x.gross, x.menuQ); o.menuN = x.menuN > 0 ? x.menuN : null; o.gf = d(x.gross, x.fc);
+  return o;
+}
+const REL_T = { tg: "Total Sales ÷ Gross", nt: "순매출 ÷ Total Sales", gc: "객단가(Gross ÷ 객수)", qc: "손님 한 명당 메뉴 수", gq: "메뉴 하나당 Gross", menuN: "메뉴 가짓수", gf: "Gross ÷ Forecast", gross: "Gross", same: "다른 날과 똑같음", over: "Total Sales 가 Gross 만큼 큼" };
+const REL_LO = { tg: 1.3, nt: 1.18, gc: 1.75, qc: 1.45, gq: 1.9, menuN: 2.4, gf: 2.8 };
+function learnRel(hist, upTo) {
+  const ds = Object.keys(hist || {}).sort().filter((d) => !upTo || d < upTo).slice(-90), by = {}, out = { g: {}, shift: {} }, g = {};
+  ds.forEach((d) => { const r = rel(hist[d]); Object.keys(r).forEach((k) => { if (r[k] != null) (by[k] = by[k] || []).push(r[k]); }); if (hist[d].gross > 0) (g[dow(d)] = g[dow(d)] || []).push(hist[d].gross); });
+  Object.keys(by).forEach((k) => { const o = { lo: REL_LO[k] }, t = track(by[k], o), b = band(t.win, o); if (b) out[k] = b.map((x) => +x.toPrecision(5)); if (t.shift) out.shift[k] = t.shift; });
+  Object.keys(g).forEach((w) => { const b = band(g[w].slice(-10), { need: 4, lo: 3.2 }); if (b) out.g[w] = b.map((x) => Math.round(x)); });
+  return out;
+}
+function odd(d, v, lr, prev) {
+  const L = lr || {}, x = v || {}, r = rel(x), out = [];
+  const f = (k, y) => (/^(tg|nt|gf)$/.test(k) ? pct(y, 0) : k === "gc" || k === "gq" ? comma(y) + "원" : String(Math.round(y * 10) / 10));
+  if (x.gross > 0 && x.total >= x.gross * 0.9995) out.push({ k: "over", t: REL_T.over, v: x.total, lo: 0, hi: x.gross, say: `Total Sales ${man(x.total)} · Gross ${man(x.gross)}: Total Sales 는 늘 더 작아야 함 (칸이 밀렸을 수 있음)` });
+  Object.keys(r).forEach((k) => { const b = L[k]; if (r[k] == null || !b) return; if (r[k] < b[0] || r[k] > b[2]) out.push({ k: k, t: REL_T[k], v: r[k], lo: b[0], hi: b[2], say: `${REL_T[k]} ${f(k, r[k])} (평소 ${f(k, b[0])}~${f(k, b[2])})` }); });
+  const g = L.g && isDay(d) ? L.g[dow(d)] : null, nearFc = r.gf != null && r.gf > 0.35 && r.gf < 2.8; /* 점장이 큰 날로 예상했으면(연휴·행사) 요일 평소와 달라도 정상 */
+  if (g && x.gross > 0 && !nearFc && (x.gross < g[0] || x.gross > g[2])) out.push({ k: "gross", t: REL_T.gross, v: x.gross, lo: g[0], hi: g[2], say: `Gross ${man(x.gross)} (${DOW[dow(d)]}요일 평소 ${man(g[1])})` });
+  Object.keys(prev || {}).some((p) => { const y = prev[p]; if (p === d || !y) return false; const s = x.gross > 0 && x.gross === y.gross ? "Gross" : x.msig && x.msig === y.msig ? "메뉴 판매" : ""; if (s) out.push({ k: "same", t: REL_T.same, v: 0, lo: 0, hi: 0, say: `${josa(s, "이", "가")} ${mdw(p)}과 똑같음 (앞 날 자료가 들어온 것일 수 있음)` }); return !!s; });
+  return out;
+}
+function print(cols, need) {
+  const c = arr(cols).map((x) => `${str(x.field)}=${tidy(x.title, 30)}`).filter((s) => s !== "="), miss = [];
+  Object.keys(need || {}).forEach((k) => { if (!arr(cols).some((x) => need[k].test(str(x.title)) || need[k].test(str(x.field)))) miss.push(k); });
+  return { h: hash(c.slice().sort().join("|")), cols: c.slice(0, 60), miss: miss };
+}
+function printDiff(a, b) {
+  const A = arr(a && a.cols), B = arr(b && b.cols), t = (s) => str(s).split("=").slice(1).join("=") || str(s).split("=")[0];
+  const gone = A.filter((x) => B.indexOf(x) < 0).map(t), add = B.filter((x) => A.indexOf(x) < 0).map(t);
+  return gone.length || add.length ? [gone.length ? `없어진 칸 ${gone.slice(0, 5).join(", ")}` : "", add.length ? `새 칸 ${add.slice(0, 5).join(", ")}` : ""].filter(Boolean).join(" · ") : "";
+}
+function settle(chk) {
+  const a = arr(chk).filter((e) => e && e.final > 0 && e.night > 0), lateA = a.filter((e) => Math.abs(e.final - e.night) >= 1), by = {}, slot = {};
+  a.forEach((e) => { const w = dow(e.day); by[w] = by[w] || [0, 0]; by[w][1]++; if (e.night !== e.final) by[w][0]++;
+    arr(e.reads).concat(e.nAt ? [[e.nAt, e.night]] : []).forEach((r) => { const k = kst(r[0]), m = k.day === e.day ? k.hm : k.hm + 1440, s = Math.floor(m / 20) * 20; slot[s] = slot[s] || [0, 0]; slot[s][1]++; if (r[1] === e.final) slot[s][0]++; }); });
+  const ks = Object.keys(slot).map(Number).sort((x, y) => x - y), good = ks.filter((s) => slot[s][1] >= 8 && slot[s][0] / slot[s][1] >= 0.9)[0];
+  const tried = ks.length ? ks[ks.length - 1] : null;
+  return { n: a.length, late: a.length ? lateA.length / a.length : null, avg: lateA.length ? lateA.reduce((x, e) => x + (e.final - e.night) / e.final, 0) / lateA.length : 0, dow: by, slot: slot, at: good == null ? "" : minT(good % 1440), try: good != null ? "" : minT(Math.min(23 * 60 + 10, Math.max(22 * 60 + 20, (tried == null ? 0 : tried) + 30))) };
+}
+const RUN_MAX = 300;
+const DAYS_MAX = 45;
+const runList = (log) => (Array.isArray(log) ? log : arr(log && log.list)).filter((r) => isObj(r) && r.k && r.t1 > 0);
+function runAdd(log, run, max) {
+  const r = { id: run.id, k: str(run.k).slice(0, 12), src: str(run.src).slice(0, 14), t0: Math.round(run.t0 || run.t1), t1: Math.round(run.t1), ok: run.ok ? 1 : 0 };
+  const c = run.ok ? run.c || "" : run.c || code(run.s) || "unknown"; if (c) r.c = c;
+  if (run.s) r.s = mask(run.s, 90); if (run.n != null && isFinite(run.n)) r.n = +run.n; if (run.m != null && isFinite(run.m)) r.m = +run.m; if (run.v) r.v = str(run.v).slice(0, 16); if (run.d) r.d = str(run.d).slice(0, 10); if (isObj(run.tm)) r.tm = run.tm;
+  const list = runList(log).filter((x) => !(x.id === r.id && x.k === r.k)); /* 같은 실행의 더 늦은(진짜) 결과가 앞의 것을 갈아치움 */
+  list.push(r); list.sort((a, b) => a.t1 - b.t1);
+  return { v: 1, at: r.t1, list: list.slice(-(max || RUN_MAX)) };
+}
+function runsOf(key, v, now) {
+  if (!isObj(v) || !/^(done|error)$/.test(str(v.status))) return [];
+  const t1 = v.doneAt || now, t0 = v.startAt || v.at || t1;
+  if (key === "misPush") return [{ id: v.id, k: "push", src: "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
+  const kinds = isObj(v.parts) ? Object.keys(v.parts).filter((k) => isObj(v.parts[k]) && v.parts[k].doneAt >= (v.at || 0)) : [];
+  if (!kinds.length) return [{ id: v.id, k: v.kind || "gross", src: v.src, t0: t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.days, v: v.sv, d: v.to }];
+  let a = t0; return kinds.sort((x, y) => v.parts[x].doneAt - v.parts[y].doneAt).map((k) => { const p = v.parts[k], one = { id: v.id, k: k, src: v.src, t0: p.startAt || a, t1: p.doneAt, ok: p.status === "done", c: p.code, s: p.status === "done" ? "" : p.text, n: p.n != null ? p.n : p.days, v: v.sv, d: p.to || (k === (v.kind || "gross") ? v.to : ((v.also || {})[k] || {}).to) || v.to }; a = p.doneAt; return one; });
+}
+function runStat(log, now, span) {
+  const T = kst(now).day, out = {}, from = now - (span || 28) * DAY;
+  runList(log).filter((r) => r.t1 >= from && r.t1 <= now + 6e4).forEach((r) => {
+    const o = (out[r.k] = out[r.k] || { n: 0, ok: 0, fail: 0, today: 0, own: 0, tries: 0, lastOk: 0, lastBad: 0, c: "", s: "", d: "", _t: [] });
+    o.n++; const isT = kst(r.t1).day === T; if (isT) o.tries++;
+    if (r.ok) { o.ok++; o.fail = 0; o.today = 0; o.own = 0; o.lastOk = r.t1; o.c = ""; o.s = ""; if (r.d && r.d > o.d) o.d = r.d; const ms = r.t1 - r.t0; if (ms > 0 && ms < 30 * 60e3) o._t.push(ms); }
+    else if (!/^(cancel|newreq|yield|busy)$/.test(r.c || "")) { o.fail++; if (isT) { o.today++; if (!DOWN.test(r.c || "")) o.own++; } o.lastBad = r.t1; o.c = r.c || "unknown"; o.s = r.s || ""; } /* 비켜 준 것·취소는 실패로 안 셈 */
+  });
+  Object.keys(out).forEach((k) => { const a = out[k]._t.slice(-40); out[k].med = med(a); out[k].p95 = quant(a, 0.95); delete out[k]._t; });
+  return out;
+}
+function slow(ms, st, o) {
+  const x = o || {}, floor = x.floor || 45e3, m = st && st.med ? st.med : x.med || 0, p = st && st.p95 ? st.p95 : 0;
+  const lim = Math.max(floor, m * 2.5, p * 1.5); if (!(ms > lim)) return "";
+  return m ? `평소 ${dur(m)}, 지금 ${dur(ms)}째` : `${dur(ms)}째`;
+}
+const KINDS = {
+  recv:   { lag: 1, by: 9 * 60, w: 10, scan: "misRecvScan", pre: "misRecv.", span: 31 },
+  orders: { lag: 1, by: 9 * 60, w: 10, scan: "misOrderScan", pre: "misOrder.", span: 15 },
+  xfer:   { lag: 0, by: 9 * 60 + 30, w: 3, scan: "misXferScan", pre: "misXfer.", span: 31 },
+  gross:  { lag: 1, by: 9 * 60, w: 10, pre: "" },
+  menu:   { lag: 1, by: 9 * 60, w: 8, pre: "menuDay." },
+  sets:   { lag: 1, by: 9 * 60, w: 6, pre: "setDay." },
+};
+const FINAL_HM = 5 * 60; /* 다음 날 05시 뒤에 읽은 값이면 그날 확정값 */
+function cellOf(D, k, d) {
+  const g = D.gwDays && isObj(D.gwDays.days) && isObj(D.gwDays.days[d]) ? D.gwDays.days[d][k] : null; if (isObj(g) && g.at) return g;
+  const cd = D.closeDay || {};
+  if (k === "gross") { if (!(n0(((D.forecast || {})[d] || {}).act) > 0)) return null; return cd.day === d ? { at: cd.ok ? cd.fAt || cd.at : cd.at, ng: cd.ok ? 0 : 1 } : { at: 0 }; }
+  const v = D[KINDS[k].pre + d]; if (v) return { at: +v.at || 0, n: arr(v.rows || v).length };
+  return D._has && D._has[KINDS[k].pre + d] ? { at: 0 } : null;
+}
+const isFinal = (k, d, c) => !!c && (c.none ? 1 : c.at === 0 || (!c.ng && c.at >= atK(addDay(d, 1), /^(gross|menu|sets)$/.test(k) ? FINAL_HM : 0)) || (k === "orders" && c.at >= atK(d, DEADLINE + 3)));
+function kindState(D, k, now) {
+  const K = KINDS[k], T = kst(now).day, to = addDay(T, -K.lag);
+  if (K.scan) {
+    const s = D[K.scan] || {}, zero = s.at > 0 && s.n0 !== 1 && !(s.days > 0) && s.to; /* 한 달을 읽었는데 한 줄도 없다고 적힌 것 = 조회 실패를 성공으로 적은 옛 기록 */
+    const have = zero ? "" : str(s.to); return { k: k, to: to, have: have, st: have >= to ? "final" : zero ? "zero" : have ? "old" : "none", at: +s.at || 0 };
+  }
+  const c = cellOf(D, k, to); let have = ""; for (let i = 0; i < 14; i++) { const d = addDay(to, -i); if (cellOf(D, k, d)) { have = d; break; } }
+  return { k: k, to: to, have: have, st: !c ? "none" : isFinal(k, to, c) ? "final" : "night", at: c ? c.at : 0 };
+}
+const HEAL = { slots: [[6 * 60, 12 * 60 + 15], [14 * 60 + 50, 20 * 60 + 45]], perDay: 10, perOpen: 5, gapMin: 15, max: 3, back: 35, backDays: 5 };
+function downOf(log, now) {
+  const T = kst(now).day, by = {}, ids = []; let n = 0, at = 0, c = "";
+  runList(log).filter((r) => kst(r.t1).day === T && r.k !== "hr").forEach((r) => { if (!by[r.id]) { by[r.id] = []; ids.push(r.id); } by[r.id].push(r); });
+  ids.forEach((id) => { const rs = by[id], d = rs.filter((r) => !r.ok && DOWN.test(r.c || "")); if (rs.some((r) => r.ok || !(DOWN.test(r.c || "") || /^(cancel|newreq|yield|busy)$/.test(r.c || "")))) { n = 0; c = ""; } else if (d.length) { n++; at = d[d.length - 1].t1; c = d[d.length - 1].c; } });
+  const wait = !n ? 0 : HUMAN.test(c) ? Infinity : codeOf(c).login ? 31 * n : [5, 15, 45, 60][Math.min(3, n - 1)];
+  return { n: n, at: at, c: c, next: n ? at + wait * 60e3 : 0 };
+}
+function heal(D, now, cfg) {
+  const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, Y = addDay(T, -1), rs = runStat(D.gwRuns, now), dn = downOf(D.gwRuns, now), tasks = [], stuck = [], wait = [];
+  const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
+  const add = (k, x) => {
+    const s = rs[k] || {}, n = s.own || 0; let c = "";
+    if (n > 0) { c = s.c; const w = retryIn(c, n); if (w == null) { stuck.push({ k: k, c: c, n: n, s: s.s, t: kindT(k) }); return; } if (now < s.lastBad + w) { wait.push({ k: k, c: c, at: s.lastBad + w }); return; } }
+    tasks.push({ k: k, ...x, ...(c ? { c: c, n: n } : {}) });
+  };
+  if (dn.n && (HUMAN.test(dn.c) || dn.n >= 3)) stuck.push({ k: "login", c: dn.c, n: dn.n, s: "", t: "GW·MIS 연결" });
+  ["recv", "orders", "xfer"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: addDay(s.to, -(KINDS[k].span - 1)), to: s.to, why: s.st === "zero" ? "지난번 조회가 빈 표였음" : `${mdw(s.to)} 자료가 아직 없음` }); });
+  if (t.hm >= FINAL_HM) ["gross", "menu", "sets"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: Y, to: Y, ...(k === "gross" ? {} : { redo: [Y] }), why: s.st === "night" ? "마감 직후 값이라 확정값으로 다시 읽음" : `${mdw(Y)} 자료가 아직 없음` }); });
+  /* 빈 날 채우기: 어제 것이 다 있을 때만, 하루 한 번, 많아야 5일 */
+  if (!tasks.length && !wait.length && !runList(D.gwRuns).some((r) => r.src === "srv-heal" && r.bf && kst(r.t1).day === T)) {
+    for (const k of ["gross", "menu", "sets"]) {
+      const miss = days(addDay(T, -C.back), addDay(T, -2)).filter((d) => !cellOf(D, k, d) || (cellOf(D, k, d).ng && !isFinal(k, d, cellOf(D, k, d)))); if (!miss.length) continue;
+      const got = miss.slice(-C.backDays); add(k, { from: got[0], to: got[got.length - 1], redo: got, why: `빈 날 ${miss.length}일 가운데 ${got.length}일 채움`, bf: 1 }); if (tasks.length) break;
+    }
+  }
+  const mp = D.misPush || {}, sp = D.salesPush || {}, ag = D.misAgent || {}, w = D.misWarm || {}; let hold = "";
+  if (!tasks.length) hold = wait.length ? `${minT(kst(wait.reduce((a, x) => Math.min(a, x.at), Infinity)).hm)}에 다시 읽음` : "할 일 없음";
+  else if (!C.slots.some((s) => t.hm >= s[0] && t.hm <= s[1])) hold = "발주·마감·밤 시간이라 쉼";
+  else if (/^(pending|running|cancel)$/.test(str(mp.status)) && now - (mp.at || 0) < 20 * 60e3) hold = "발주 전송 중";
+  else if (w.day === T && now - (w.at || 0) < 10 * 60e3) hold = "발주를 입력하는 중";
+  else if (sp.status === "running" && now - (sp.startAt || sp.at || 0) < 14 * 60e3) hold = "다른 자료를 읽는 중";
+  else if (sp.status === "pending" && now - (sp.at || 0) < 20 * 60e3) hold = "다른 요청이 기다리는 중";
+  else if (!(ag.at > 0) || now - ag.at > 20 * 60e3) hold = "매장 PC 신호가 없음";
+  else if (dn.n && now < dn.next) hold = dn.next === Infinity ? `${codeOf(dn.c).t} · 사람이 확인해야 함` : `${codeOf(dn.c).t} · ${hhmm(dn.next)}에 다시 들어가 봄`;
+  else if (cnt(0) >= C.perDay || (t.hm >= 9 * 60 && cnt(9 * 60) >= C.perOpen)) hold = `오늘 ${cnt(0)}번 해서 그만함`;
+  else if (now - (sp.at || 0) < C.gapMin * 60e3) hold = "조금 전에 읽음";
+  const pick = tasks.slice(0, C.max);
+  return { tasks: tasks, stuck: stuck, wait: wait, hold: hold, pick: hold ? [] : pick, why: pick.map((x) => `${kindT(x.k)}: ${x.why}`).join(" · ") };
+}
+function healReq(pick, sp, now, src) {
+  const arg = (x) => ({ from: x.from, to: x.to, ...(x.redo ? { redo: x.redo } : {}) }), h = pick[0], also = {}, parts = {}, ks = {}; if (!h) return null;
+  pick.forEach((x) => { ks[x.k] = 1; }); pick.slice(1).forEach((x) => { also[x.k] = { ...arg(x), at: now }; });
+  Object.keys(isObj(sp && sp.parts) ? sp.parts : {}).forEach((k) => { const v = sp.parts[k]; if (v && v.doneAt && now - v.doneAt < 12 * 3600e3 && !ks[k]) parts[k] = v; });
+  return { id: now, at: now, status: "pending", src: src || "srv-heal", kind: h.k, ...arg(h), ...(h.bf ? { bf: 1 } : {}), ...(Object.keys(also).length ? { also: also } : {}), ...(Object.keys(parts).length ? { parts: parts } : {}) };
+}
+const pcAt = (D) => Math.max(+D._pcSeen || 0, +((D.misAgent || {}).at) || 0);
+const verOld = (v, m) => { const a = str(v).split(".").map(Number), b = str(m).split(".").map(Number); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); return false; };
+const ago = (ms) => (ms < 90e3 ? "방금" : `${dur(ms)} 전`);
+function health(D, now, o) {
+  const x = o || {}, t = kst(now), T = t.day, rs = runStat(D.gwRuns, now), H = heal(D, now, x.heal), rows = [], biz = t.hm >= 9 * 60 && t.hm < 21 * 60 + 30;
+  const put = (k, name, v, s, w, why, act) => rows.push({ k: k, t: name, v: v, s: s, w: w, why: why || "", do: act || "" });
+  /* 1 매장 PC */
+  const at = pcAt(D), age = at ? now - at : Infinity, ver = str((D.misAgent || {}).ver), old = x.minVer && ver && verOld(ver, x.minVer);
+  const ps = !at ? "bad" : age < 25 * 60e3 ? "ok" : !biz ? (age < 16 * 3600e3 ? "ok" : "warn") : age < 60 * 60e3 ? "warn" : "bad";
+  put("pc", "매장 PC", at ? `${ago(age)} 신호` : "신호 없음", old && ps === "ok" ? "warn" : ps, 20, ps === "bad" ? codeOf("pcoff").t : old ? `확장 ${ver} (새 판 ${x.minVer})` : "", ps === "bad" || ps === "warn" ? codeOf("pcoff").d : old ? codeOf("ver").d : "");
+  /* 2 GW·MIS 로그인: 마지막으로 된 때보다 뒤에 로그인·연결 까닭으로 실패했나 */
+  let okAt = 0, bad = null; Object.keys(rs).forEach((k) => { okAt = Math.max(okAt, rs[k].lastOk); if (rs[k].lastBad && DOWN.test(rs[k].c) && (!bad || rs[k].lastBad > bad.lastBad)) bad = rs[k]; });
+  if (okAt || bad) put("login", "GW·MIS 연결", bad && bad.lastBad > okAt ? codeOf(bad.c).t : `${ago(now - okAt)} 확인`, bad && bad.lastBad > okAt ? (codeOf(bad.c).lv === 2 ? "bad" : "warn") : now - okAt < 26 * 3600e3 ? "ok" : "warn", 12, bad && bad.lastBad > okAt ? `${hhmm(bad.lastBad)} ${bad.s || codeOf(bad.c).t}` : "", bad && bad.lastBad > okAt ? advice(bad.c, { n: bad.today }) : "");
+  /* 3 발주 전송 */
+  const mp = D.misPush || {}, st = str(mp.status);
+  if (mp.date === T || (/^(pending|running)$/.test(st) && now - (mp.at || 0) < 36 * 3600e3)) {
+    const say = pushSay(mp, { now: now }), wait = now - (mp.at || 0), sl = slow(wait, rs.push, { floor: 60e3, med: 21e3 });
+    const s = st === "done" ? "ok" : st === "error" ? (say.lv > 0 ? "bad" : "ok") : st === "cancel" ? "ok" : wait > 180e3 ? "bad" : sl ? "warn" : "ok";
+    put("push", "발주 전송", say.head, s, 25, s === "ok" ? "" : sl || say.lines[0] || "", s === "ok" ? "" : say.do || (st === "pending" ? "매장 PC가 켜져 있고 크롬이 열려 있는지 확인" : "MIS 주문등록 화면에서 들어갔는지 확인"));
+  } else put("push", "발주 전송", "오늘은 아직 없음", "ok", 25);
+  /* 4 자료: 어제까지 확정본이 있나 */
+  Object.keys(KINDS).forEach((k) => {
+    const K = KINDS[k], s = kindState(D, k, now), late = t.hm >= 12 * 60 ? "bad" : t.hm >= K.by ? "warn" : "wait", r = rs[k] || {}, w8 = H.wait.find((e) => e.k === k), stop = H.stuck.find((e) => e.k === k);
+    let lv = s.st === "final" ? "ok" : s.st === "night" ? (t.hm >= 12 * 60 ? "warn" : "wait") : late; if (stop && lv !== "ok") lv = "bad"; if (k === "xfer" && lv === "bad") lv = "warn";
+    const v = s.st === "final" ? `${md(s.have)}까지` : s.st === "night" ? `${md(s.to)} 마감 직후 값` : s.have ? `${md(s.have)}까지` : s.st === "zero" ? "조회 실패" : "없음";
+    const why = s.st === "final" ? "" : r.today > 0 ? `${hhmm(r.lastBad)} ${codeOf(r.c).t}` : s.st === "zero" ? "지난번 조회가 빈 표였음" : s.st === "night" ? "아침에 확정값으로 다시 읽음" : `${mdw(s.to)} 자료가 아직 없음`;
+    put(k, kindT(k), v, lv, K.w, why, lv === "ok" ? "" : stop ? advice(stop.c, { n: stop.n, stop: 1 }) : w8 ? `${minT(kst(w8.at).hm)}에 스스로 다시 읽어요` : "스스로 다시 읽어요");
+  });
+  /* 5 마감 수집 (21:45 뒤) · 오늘 주문현황 최종본 (15:35 뒤, 오늘 전송했으면) */
+  if (t.hm >= 21 * 60 + 45) { const c = cellOf(D, "gross", T); put("close", "마감 수집", c ? "오늘 값 읽음" : "아직", c ? "ok" : t.hm >= 22 * 60 + 30 ? "bad" : "warn", 6, c ? "" : "문 닫은 뒤 매출을 아직 못 읽음", c ? "" : "매장 PC를 켜 두면 스스로 다시 읽어요"); }
+  if (t.hm >= 15 * 60 + 35 && mp.date === T && st === "done") { const a = +((D["misOrder." + T] || {}).at) || 0, ok = a >= atK(T, DEADLINE) || (D.misOrderToday || {}).day === T; put("fin", "MIS 최종 주문", ok ? "대조함" : "아직 못 읽음", ok ? "ok" : "warn", 4, ok ? "" : "마감 뒤 주문현황을 아직 못 읽음", ok ? "" : "다음 창이 열릴 때 같이 읽어요"); }
+  /* 6 HR (건수만) */
+  const hr = D.hrStatus || {}; if (hr.at) { const a = now - hr.at; put("hr", "HR 읽기", `${ago(a)}`, a < 50 * 3600e3 ? "ok" : "warn", 2, a < 50 * 3600e3 ? "" : hr.err ? codeOf(code(hr.err)).t : "이틀 넘게 새로 못 읽음", a < 50 * 3600e3 ? "" : codeOf("hrlogin").d); }
+  const VAL = { ok: 1, wait: 1, warn: 0.5, bad: 0 }, W = rows.reduce((a, r) => a + r.w, 0), score = Math.round((100 * rows.reduce((a, r) => a + r.w * VAL[r.s], 0)) / (W || 1));
+  const pb = rows.filter((r) => r.s === "bad").concat(rows.filter((r) => r.s === "warn")).sort((a, b) => VAL[a.s] - VAL[b.s] || b.w - a.w);
+  return { score: score, s: pb.some((r) => r.s === "bad") ? "bad" : pb.length ? "warn" : "ok", rows: rows, line: pb.length ? `건강 ${score}점 · ${pb.slice(0, 2).map((r) => `${r.t} ${r.why || r.v}`).join(" · ")}${pb.length > 2 ? ` 외 ${pb.length - 2}개` : ""}` : `건강 ${score}점 · 모두 정상`, heal: H };
+}
+const EUN = (w) => josa(w, "을", "를");
+function diary(log, d, o) {
+  const x = o || {}, list = runList(log).filter((r) => kst(r.t1).day === d), out = [], failed = {}, by = {}, ids = [];
+  list.forEach((r) => { if (!by[r.id]) { by[r.id] = []; ids.push(r.id); } by[r.id].push(r); });
+  ids.forEach((id) => {
+    const rs = by[id], ok = rs.filter((r) => r.ok), no = rs.filter((r) => !r.ok), t1 = rs[rs.length - 1].t1, self = /^srv-heal$/.test(rs[0].src) ? "스스로 다시 확인해 " : "";
+    if (ok.length) {
+      const p = ok.find((r) => r.k === "push"); if (p) out.push({ t: hhmm(p.t1), s: "ok", text: `발주 ${p.m || p.n || ""}개 전송 완료 (${dur(p.t1 - p.t0)})` });
+      const z = ok.filter((r) => r.k !== "push"); if (z.length) { const again = z.filter((r) => failed[r.k]); out.push({ t: hhmm(t1), s: "ok", text: `${self}${EUN(z.map((r) => kindT(r.k) + (r.n > 1 && /^(orders|recv|menu|sets)$/.test(r.k) && x.n ? ` ${comma(r.n)}줄` : "")).join(" · "))} 읽음${again.length ? ` (${again.map((r) => `${kindT(r.k)} ${failed[r.k] + 1}번째에 성공`).join(", ")})` : ""}` }); z.forEach((r) => { delete failed[r.k]; }); }
+    }
+    no.forEach((r) => { failed[r.k] = (failed[r.k] || 0) + 1; const c = codeOf(r.c), g = retryIn(r.c, failed[r.k]); out.push({ t: hhmm(r.t1), s: c.lv === 2 ? "bad" : c.lv ? "warn" : "ok", text: r.k === "push" ? `발주 전송이 멈춤: ${c.t}` : `${EUN(kindT(r.k))} 못 읽음: ${c.t}${g ? ` → ${Math.round(g / 60e3)}분 뒤 다시` : ""}` }); });
+  });
+  return out;
+}
+function precheck(D, now, o) {
+  const x = o || {}, T = kst(now).day, at = pcAt(D), rs = runList(D.gwRuns).filter((r) => kst(r.t1).day === T), good = rs.filter((r) => r.ok && r.k !== "hr").pop(), bad = rs.filter((r) => !r.ok && DOWN.test(r.c || "")).pop(), left = leftMin(now, x.end);
+  if (!at || now - at > 25 * 60e3) return { ok: 0, s: "bad", k: "pcoff", text: "매장 PC 신호가 없어요", why: at ? `마지막 신호 ${hhmm(at)}` : "신호를 받은 적이 없음", do: codeOf("pcoff").d, left: left };
+  if (bad && (!good || bad.t1 > good.t1)) return { ok: 0, s: "bad", k: bad.c, text: codeOf(bad.c).t, why: `${hhmm(bad.t1)} ${bad.s || ""}`.trim(), do: advice(bad.c, { kind: "order", left: left }), left: left };
+  if (x.minVer && verOld((D.misAgent || {}).ver, x.minVer)) return { ok: 0, s: "warn", k: "ver", text: codeOf("ver").t, why: `지금 ${(D.misAgent || {}).ver}`, do: codeOf("ver").d, left: left };
+  if (!good) return { ok: 1, s: "wait", k: "", text: "매장 PC는 켜져 있어요. 오늘 MIS 로그인은 아직 확인 전이에요", why: "", do: "", left: left };
+  return { ok: 1, s: "ok", k: "", text: `발주 보낼 준비가 됐어요 (${hhmm(good.t1)} MIS 접속 확인)`, why: "", do: "", left: left };
+}
+function alerts(D, now, sent, o) {
+  const x = o || {}, S = sent || {}, t = kst(now), T = t.day, mp = D.misPush || {}, st = str(mp.status), out = [], rs = runStat(D.gwRuns, now), wait = now - (mp.at || 0), left = leftMin(now, x.end);
+  const add = (key, lv, title, body) => { if (!S[key]) out.push({ key: key, lv: lv, title: tidy(title, 40), body: tidy(body, 160) }); };
+  if (mp.date === T) {
+    const say = pushSay(mp, { now: now });
+    if (st === "error" && say.lv > 0 && wait < 3 * 3600e3) add(`push:${mp.id}:error`, 2, "발주 전송이 멈췄어요", `${say.head}. ${say.do}`);
+    else if (st === "pending" && wait > 60e3 && wait < 3 * 3600e3) add(`push:${mp.id}:wait`, 2, "매장 PC가 전송을 안 받아요", `${dur(wait)}째 기다리는 중. ${left > 0 && left < 30 ? "마감이 가까우니 MIS에 직접 넣는 것이 안전해요" : "매장 PC와 크롬이 켜져 있는지 확인해 주세요"}`);
+    else if (st === "running") { const sl = slow(wait, rs.push, { floor: 90e3, med: 21e3 }); if (sl && wait < 3 * 3600e3) add(`push:${mp.id}:slow`, 1, "발주 전송이 오래 걸려요", `${sl}. ${left > 0 && left < 30 ? "MIS 화면에서 들어갔는지 확인해 주세요" : "끝나면 앱에 표시돼요"}`); }
+    if (isObj(mp.fin) && mp.fin.n > 0 && (arr(mp.fin.diff).length || arr(mp.fin.miss).length)) add(`fin:${T}`, 2, "MIS 최종 주문이 앱과 달라요", matchSay(mp.fin, { max: 4 }));
+  }
+  if (t.hm >= 12 * 60 + 5 && t.hm <= 14 * 60 && t.dow !== 0 && mp.date !== T) { const p = precheck(D, now, x); if (!p.ok) add(`pre:${T}`, p.s === "bad" ? 2 : 1, "발주 전송 준비가 안 됐어요", `${p.text}${p.why ? ` (${p.why})` : ""}. ${p.do}`); }
+  if (t.hm >= 9 * 60 + 30) heal(D, now).stuck.forEach((s) => add(`data:${T}:${s.k}`, 1, `${EUN(kindT(s.k))} 오늘 못 읽었어요`, `${codeOf(s.c).t}. ${advice(s.c, { n: s.n + 1 })}`));
+  if (t.hm >= 22 * 60 + 30 && !cellOf(D, "gross", T)) add(`close:${T}`, 1, "오늘 마감 매출을 못 읽었어요", "매장 PC가 켜져 있으면 스스로 다시 읽어요. 내일 아침에도 다시 봐요");
+  return out.slice(0, Math.max(0, (x.max || 6) - Object.keys(S).filter((k) => k.indexOf(T) >= 0).length));
+}
+function brief(D, now, o) {
+  const T = kst(now).day, H = health(D, now, o), mp = D.misPush || {}, p = mp.date === T ? pushSay(mp, { now: now }) : null, need = H.rows.filter((r) => r.s === "bad" || r.s === "warn"), dataBad = need.filter((r) => KINDS[r.k]), self = runList(D.gwRuns).filter((r) => r.src === "srv-heal" && r.ok && kst(r.t1).day === T).length;
+  return [
+    `전송: ${p ? p.head : "오늘은 아직 없음"}${isObj(mp.fin) && mp.date === T ? ` · ${matchSay(mp.fin, { max: 3 })}` : ""}`,
+    `자료: ${dataBad.length ? dataBad.map((r) => `${r.t} ${r.v}`).join(" · ") : `${md(addDay(T, -1))}까지 모두 있음`}${self ? ` · 스스로 다시 읽어 채운 것 ${self}개` : ""}`,
+    `할 일: ${need.filter((r) => r.do && !/^스스로|에 스스로/.test(r.do)).slice(0, 2).map((r) => `${r.t}: ${r.do}`).join(" / ") || "없음"}`,
+  ];
+}
+const DOC_ACT = { wait: "스스로 다시 할 때까지 기다리기", heal: "자료 다시 읽기(조회만)", phone: "폰에서 할 일이 있음", pc: "매장 PC에서 할 일이 있음", dev: "프로그램을 고쳐야 함" };
+function docIn(D, now, q) {
+  const H = health(D, now), rs = runList(D.gwRuns).filter((r) => r.t1 > now - 3 * DAY).slice(-30), codes = {}; Object.keys(CODES).forEach((k) => { codes[k] = CODES[k].t; });
+  return { ask: mask(q, 200), now: `${mdw(kst(now).day)} ${kst(now).t}`, score: H.score, bad: H.rows.filter((r) => r.s === "bad" || r.s === "warn").map((r) => ({ k: r.k, t: r.t, v: r.v, why: mask(r.why, 100) })),
+    runs: rs.map((r, i) => ({ id: "r" + (i + 1), at: `${md(kst(r.t1).day)} ${hhmm(r.t1)}`, k: r.k, t: kindT(r.k), ok: r.ok, ...(r.c ? { c: r.c } : {}), ...(r.s ? { s: mask(r.s, 90) } : {}), sec: Math.round((r.t1 - r.t0) / 1000), ...(r.n != null ? { n: r.n } : {}) })), screens: arr((D.gwLearn || {}).diff).slice(-5).map((e) => mask(e.t, 120)), codes: codes, acts: DOC_ACT };
+}
+function docOut(a, inp) {
+  if (!isObj(a) || !isObj(inp)) return null;
+  const ids = {}; arr(inp.runs).forEach((r) => { ids[r.id] = r; }); const ev = arr(a.ev).map(str).filter((e) => ids[e]), say = tidy(a.say, 220);
+  if (!CODES[a.cause] || !DOC_ACT[a.act] || !say || !/[가-힣]/.test(say) || (arr(inp.runs).length && !ev.length) || ev.length !== arr(a.ev).length) return null;
+  if (/https?:|<[a-z]|```|비밀번호는|제가 (보냈|고쳤|눌렀|저장)|보냈습니다|고쳤습니다|저장했습니다/i.test(say)) return null;
+  const src = JSON.stringify(inp); if ((say.match(/\d[\d,.:/]*\d|\d/g) || []).some((n) => n.length > 1 && src.indexOf(n) < 0)) return null;
+  return { cause: a.cause, t: CODES[a.cause].t, act: a.act, say: say, ev: ev, sure: a.sure === "high" ? "high" : a.sure === "mid" ? "mid" : "low" };
+}
+const LOCK_WHO = { phone: "등록한 폰", pc: "매장 PC", helper: "도우미" };
+function lockNeed(b, cur) {
+  const a = str(b && b.action), k = str(b && b.key), v = isObj(b && b.value) ? b.value : isObj(b && b.patch) ? b.patch : {};
+  if (a === "restore") return ["phone"];
+  if (a === "claim") return ["pc"];
+  if (!/^(set|merge|append)$/.test(a)) return [];
+  if (k === "misPush") {
+    const st = str(v.status), same = isObj(cur) && (v.id == null || v.id === cur.id);
+    if (st === "error" && same && !v.saved && !isObj(v.res)) return []; /* 확장이 적는 '멈춤' 한 줄: 남의 창이 도는 중이면 guardPush 가 막음 */
+    return st === "pending" || st === "cancel" || (b.if == null && a === "set") ? ["phone", "helper"] : ["pc", "phone", "helper"];
+  }
+  if (/^input\./.test(k)) return ["phone", "pc", "helper"];
+  if (k === "misKnown") return ["pc", "phone", "helper"];
+  if (k === "invPush" || (k === "salesPush" && ((str(v.status) === "pending" && v.kind === "stockreg") || (isObj(v.also) && v.also.stockreg)))) return ["phone", "helper"]; /* 실사재고등록(12/31)은 조회가 아니라 MIS 에 재고를 씀 */
+  if (/^master\./.test(k) || k === "btnLock") return ["phone", "helper"];
+  if (/^gw(Runs|Days|Learn|Push)/.test(k)) return ["server"];
+  return [];
+}
+function lockOk(b, who, cur) { const n = lockNeed(b, cur); return !n.length || n.indexOf(who || "") >= 0; }
+const SALES_KINDS = /^(gross|menu|now|scout|hour|orders|ordtoday|recv|sets|xfer|linecheck|ledger|stockscout|stockreg)$/;
+function salesBad(v, now) {
+  if (!isObj(v)) return v == null ? "" : "모양이 이상함"; if (v.status !== "pending") return "";
+  if (v.kind != null && !SALES_KINDS.test(v.kind)) return "모르는 종류"; if (typeof v.id !== "number" || Math.abs(now - v.id) > 30 * 60e3) return "시각이 이상함";
+  if (["from", "to"].some((k) => v[k] != null && !isDay(v[k]))) return "날짜가 이상함"; if (isDay(v.from) && isDay(v.to) && diffDay(v.from, v.to) > 400) return "기간이 너무 김";
+  if (isObj(v.also) && Object.keys(v.also).some((k) => !SALES_KINDS.test(k))) return "모르는 종류"; if (str(v.src).length > 24) return "보낸 곳이 이상함";
+  return "";
+}
+function pinGate(tries, now) {
+  const a = arr(tries).filter((t) => now - t < 40 * 60e3).sort((x, y) => x - y); for (let i = a.length - 1; i >= 4; i--) if (a[i] - a[i - 4] < 10 * 60e3) { const end = a[i] + 30 * 60e3; return now < end ? { ok: false, wait: end - now } : { ok: true, wait: 0 }; }
+  return { ok: true, wait: 0 };
+}
+const appCode = (r, d) => { const s = (r && r.swap) || {}; return str(s.code && s.at && d >= s.at ? s.code : r && r.code).trim(); };
+const appCodes = (r) => [...new Set([str(r && r.code)].concat(arr(r && r.old).map(str), str(((r && r.swap) || {}).code)).map((c) => c.trim()).filter(Boolean))];
+function appTable(rows, d) {
+  const by = {}, name = {}, alt = {}; arr(rows).forEach((r) => { if (isObj(r) && r.name) by[r.name] = r; });
+  Object.keys(by).forEach((n) => {
+    const c = appCode(by[n], d), all = appCodes(by[n]); all.forEach((k) => { if (!name[k] || k === c) name[k] = n; });
+    if (c) alt[c] = [...new Set(arr(alt[c]).concat(all.filter((k) => k !== c)))];
+  });
+  return { by: by, name: name, alt: alt };
+}
+function appRanges(D, T, d) {
+  const list = {}, from = addDay(d, -60), now_ = (c) => { const n = T.name[c]; return (n && appCode(T.by[n], d)) || str(c); }, mis = (x) => arr((D["misOrder." + x] || {}).rows);
+  Object.keys(D || {}).forEach((k) => {
+    const m = /^(misOrder|input)\.(\d{4}-\d\d-\d\d)$/.exec(k), x = m && m[2]; if (!m || x < from || x >= d) return;
+    if (mis(x).length) list[x] = mis(x).map((r) => ({ code: now_(r && r.code), qty: r && r.qty }));
+    else if (m[1] === "input" && isObj(D[k])) list[x] = Object.keys(D[k]).filter((n) => T.by[n]).map((n) => ({ code: appCode(T.by[n], d), qty: (D[k][n] || {}).o }));
+  });
+  return ranges(list, d);
+}
+function appPlan(T, inp, d, o) {
+  const x = o || {}, k = x.known || {}, lines = [], nocode = [], join = [], one = {}, items = {}, raw = [];
+  Object.keys(inp || {}).forEach((n) => {
+    const v = inp[n], q = isObj(v) && n !== "_at" ? num(v.o) : { ok: true }; if (q.ok && !q.v) return; /* 빈칸·0 */
+    const r = T.by[n] || {}, c = appCode(r, d), rec = num(v.r), l = { code: c, name: n, q: q.ok ? q.v : str(v.o), r: rec.ok && rec.v != null ? rec.v : null, vendor: str(r.vendor), unit: str(r.unit) };
+    if (!c) { nocode.push(l); return; } raw.push(Object.assign({}, l));
+    const a = one[c]; if (!a) { one[c] = l; lines.push(l); return; }
+    if (!q.ok || typeof a.q !== "number") { a.q = str(v.o); return; } /* 못 읽는 수량이 하나라도 있으면 그 줄은 멈춤 */
+    a.also = arr(a.also).concat(n); a.q += l.q; if (join.indexOf(a) < 0) join.push(a); /* 같은 코드의 품목이 둘이면 더해서 한 줄로 (예전엔 뒤의 것만 들어갔음) */
+  });
+  lines.forEach((l) => { items[l.code] = l.q; });
+  const mine = (c) => { const n = T.name[c]; return !!n && !appCodes(T.by[n]).some((z) => n0(items[z]) > 0); }; /* 앱 품목이고, 그 품목이 다른 코드로 이미 가고 있지 않을 때만 */
+  const zero = zeroOf(k, d, items, mine).map((c) => ({ code: c, name: T.name[c], q: n0((k.p || {})[c]) || n0((k.q || {})[c]) })), ck = check(lines, { ranges: x.rg }), bad = raw.length > lines.length ? check(raw, {}).stop.filter((b) => b.k !== "dup") : []; /* 못 보낼 수량은 합치기 전 칸마다 봄 (-3 과 5 를 더해 2 로 넘어가지 않게) */
+  return { lines: lines, nocode: nocode, join: join, zero: zero, stop: bad.length ? bad : ck.stop, warn: ck.warn, n: ck.n, sum: ck.sum };
+}
+function appReq(pl, d, rg, okd) {
+  const r = req(d, pl.lines.concat(pl.nocode), pl.zero.map((z) => z.code)), g = {}, nm = {};
+  pl.lines.forEach((l) => { nm[l.code] = l.name; if ((rg || {})[l.code]) g[l.code] = rg[l.code]; }); pl.zero.forEach((z) => { nm[z.code] = z.name; });
+  return Object.assign(r, { rg: g, names: nm }, arr(okd).length ? { okd: okd } : {});
+}
+const appBase = (p) => (p && p.mode === "check" && isObj(p.prev) ? Object.assign({ date: p.date, req: p.req, at: p.prev.doneAt }, p.prev) : p);
+function appLast(D, d) {
+  const p = appBase(D.misPush) || {}, h = D["gwPush." + d] || {}, e = arr(h.list).filter((z) => z && z.st === "done" && !z.mode).pop();
+  if (p.date === d && p.status === "done" && isObj(p.req) && isObj(p.req.items)) return { items: p.req.items, names: p.req.names || {}, zero: arr(p.req.zero), at: +p.doneAt || +p.at };
+  return isObj(h.items) && e ? { items: h.items, names: h.names || {}, zero: [], at: +e.doneAt || +e.at } : null;
+}
+function appDiff(last, r, now) {
+  if (!last) return null; const a = last.items, b = r.items, nm = Object.assign({}, last.names, r.names), all = [...new Set(Object.keys(a).concat(Object.keys(b)))];
+  const ch = all.filter((c) => n0(a[c]) !== n0(b[c])).concat(arr(r.zero).filter((c) => !(c in a) && last.zero.indexOf(c) < 0));
+  return { n: ch.length, names: ch.map((c) => nm[c] || c), at: last.at, ms: now - last.at };
+}
+function appSlow(p, D, st, now) {
+  if (!p || !/^(pending|running)$/.test(str(p.status))) return null;
+  const at = +p.at || now, ag = D.misAgent || {}, lim = kst(now).hm >= 14 * 60 + 15 ? 60e3 : 90e3, t0 = +p.startAt - at > 60e3 ? +p.startAt : at; /* PC가 늦게 켜져 맡은 전송은 맡은 때부터 셈 */
+  const t = slow(now - t0, st && st.med ? { med: Math.min(st.med, 60e3) } : null, { floor: lim, med: 21e3 }), news = Math.max(at, +p.startAt || 0, +p.progAt || 0, +ag.stepAt > at ? +ag.stepAt : 0);
+  return t ? { t: t, w: dur(now - t0), stuck: now - news >= lim ? 1 : 0 } : null;
+}
+function appNote(p) {
+  const r = (p && p.res) || {}, n = (k) => arr(r[k]).length, etc = n("left") + n("nocode") + n("warn") + n("dlg") + n("late");
+  return { n: n("adopt") + n("zero") + etc, a: [n("adopt") ? `MIS 값 따름 ${n("adopt")}` : "", n("zero") ? `0으로 ${n("zero")}` : "", etc ? `알릴 것 ${etc}` : ""].filter(Boolean) };
+}
+function appFin(D, p0, T, d, items, now) { /* 마감 뒤이면서 이 전송이 끝난 뒤에 읽은 주문만 */
+  const p = appBase(p0); if (!p || p.status !== "done") return null; const f = (p0 && p0.fin) || p.fin; if (isObj(f) && f.n > 0) return f;
+  const m = D["misOrder." + d], its = isObj(p.req) && isObj(p.req.items) ? p.req.items : items; if (!m || !arr(m.rows).length || !(+m.at >= Math.max(atK(d, DEADLINE), +p.doneAt || 0)) || (now && m.at > now + 10 * 60e3) || !isObj(its)) return null;
+  const nm = Object.assign({}, (p.req || {}).names); Object.keys(its).forEach((c) => { if (!nm[c] && T.name[c]) nm[c] = T.name[c]; });
+  const r = match(its, m.rows, { names: nm, alt: T.alt }); return r.n ? Object.assign({ at: +m.at }, r) : null;
+}
+const appBad = (m) => arr(m && m.diff).length + arr(m && m.miss).length;
+function appAfter(T, inp, known, p0, d) {
+  const p = appBase(p0), k = known || {}, q = isObj(k.q) ? k.q : {}, sent = p && isObj(p.req) && isObj(p.req.items) ? p.req.items : null, sum = {}, nm = {}, out = [];
+  if (!p || p.status !== "done" || p.date !== d || k.date !== d || !(p0.mode === "check" || k.at >= (p.at || 0))) return out;
+  Object.keys(T.by).forEach((n) => { const c = appCode(T.by[n], d), v = n0(((inp || {})[n] || {}).o); if (!c) return; sum[c] = (sum[c] || 0) + v; if (!nm[c] || v > 0) nm[c] = n; });
+  Object.keys(sum).forEach((c) => {
+    const has = c in q, mis = has ? n0(q[c]) : 0; if (!has && !(sent && !(c in sent) && sum[c] > 0)) return; /* 보냈는데 MIS에서 못 찾은 코드는 결과 글이 따로 말함 */
+    if (Math.abs(sum[c] - mis) > 1e-9) out.push({ code: c, name: nm[c], app: sum[c], mis: mis });
+  });
+  return out;
+}
+const appW = (s) => str(s).split("").reduce((a, c) => a + (/[가-힣]/.test(c) ? 11.6 : /\d/.test(c) ? 7.3 : /[ :·/.,()I]/.test(c) ? 3.3 : /[MW⚠⏹✓]/.test(c) ? 10.8 : 8), 0);
+const appFit = (room, wide, a) => a.find((s) => s && (wide || appW)(s) <= room) || a[a.length - 1];
+const APP_C = { gwpw: "GW 비밀번호 없음", gwbad: "GW 비밀번호가 다름", gwchg: "GW 비밀번호 변경 필요", gwdup: "GW 중복 로그인", pair: "PC 등록 안 됨", gwlock: "GW 로그인 쉬는 중", gwmenu: "경영정보를 못 찾음", nogroup: "MIS에 없는 품목", nocode: "품목코드 없음", mismatch: "저장 수량이 다름", unsure: "저장 확인 못 함", stale: "MIS 화면이 안 바뀜", sheet: "시트 연결 안 됨", script: "프로그램 못 받음", slow: "시간 안에 못 끝냄", empty: "MIS가 빈 표를 줌", yield: "순서를 비켜 줌", session: "MIS 연결 끊김", busy: "다른 입력 도는 중", dialog: "처음 보는 확인창", save: "시트 저장 못 함", deadline: "주문 시간 지남", unknown: "까닭 모를 멈춤" };
+const appLn = (k, st, cls, tap) => ({ k: k, st: st, cls: cls || "", tap: tap ? 1 : 0 });
+const appAgo = (t) => t.replace(/(\d+)시간(?: \d+분)? 전/g, (m, h) => (h >= 48 ? `${Math.floor(h / 24)}일 전` : `${h}시간 전`)).replace(/(\d+분) \d+초 전/g, "$1 전"); /* 폰에서는 짧게: '11시간 20분 전' → '11시간 전', '3분 12초 전' → '3분 전', 이틀이 넘으면 'N일 전' */
+const appSig = (D, now) => { const at = pcAt(D); return at ? appAgo(ago(now - at)) : "없음"; };
+const appOn = (D, now) => now - pcAt(D) < 20 * 60e3;
+function appLine(D, now, o) {
+  const x = o || {}, ms = x.ms || {}, p = ms.p, t = kst(now), L = appLn, F = (...a) => appFit(x.room || 150, x.wide, a); if (!p) return appIdle(D, now, x, F);
+  const hm = hhmm(p.doneAt || now), sv = +p.saved || 0, tot = +p.total || 0, cnt = tot ? `${sv}/${tot}개` : p.saved == null ? "" : `${sv}개`, chk = p.mode === "check", k = str(p.code) || code(p.text), sig = appSig(D, now);
+  if (ms.st === "run" || ms.st === "wait") {
+    if (p.status === "cancel") return L("cancel", F("취소하는 중 · 넣던 그룹까지만", "취소하는 중"), "run");
+    if (ms.st === "wait") return L("off", F(`PC 켜면 자동 입력 · 마지막 신호 ${sig}`, "PC 켜면 자동 입력"), "run", 1);
+    if (x.slow) { const w = x.slow.stuck ? "멈춘 것 같아요" : "오래 걸려요"; return L(x.slow.stuck ? "stuck" : "slow", F(`${w} · ${x.slow.t}`, `${w} · ${x.slow.w}째`, w), x.slow.stuck ? "bad" : "run", 1); }
+    if (p.status === "pending" && !x.prog) return now - p.at > 30e3 ? L("late", F(`PC가 아직 안 가져감 · 마지막 신호 ${sig}`, `PC가 아직 안 가져감 · ${dur(now - p.at)}째`, "PC가 아직 안 가져감"), "run", 1) : L("send", "매장 PC로 보내는 중", "run");
+    const m = /전체\s*(\d+)\s*\/\s*(\d+)/.exec(str(x.prog)); return L("run", chk ? "MIS와 대조하는 중" : m ? `입력중 ${m[1]}/${m[2]}개` : "입력중", "run");
+  }
+  if (ms.st === "ok" || (chk && ms.st === "bad" && isObj(p.chk))) { /* 대조가 끝났으면 done 이든 error(다른 것이 있음)든 견준 결과를 말함 */
+    const c = p.chk || {}, n = arr(x.after).length, over = t.hm >= DEADLINE;
+    if (chk) return appBad(c) ? L("chk", F(`⚠ ${hm} MIS와 ${appBad(c)}개 다름`, `⚠ MIS와 ${appBad(c)}개 다름`), "bad", 1) : L("chk", c.n ? F(`✓ ${hm} MIS와 ${c.n}개 모두 같음`, `✓ MIS와 ${c.n}개 모두 같음`) : `✓ ${hm} MIS와 대조함`, "ok", 1);
+    if (n && !(x.fin && over)) return L("after", over ? F(`⚠ 전송 뒤 바꾼 수량 ${n}개 · MIS엔 안 들어감`, `⚠ MIS에 안 들어간 수량 ${n}개`, `⚠ MIS에 안 들어감 ${n}개`) : F(`⚠ 전송 뒤 바꾼 수량 ${n}개 · 다시 전송`, `⚠ 전송 뒤 바꾼 수량 ${n}개`), "bad", 1);
+    if (x.fin) return appBad(x.fin) ? L("fin", F(`⚠ MIS 최종 주문과 ${appBad(x.fin)}개 다름`, `⚠ MIS 최종 ${appBad(x.fin)}개 다름`), "bad", 1) : L("fin", F(`✓ MIS 최종 주문과 ${x.fin.n}개 모두 같음`, "✓ MIS 최종 주문과 모두 같음", "✓ MIS 최종 주문과 같음"), "ok", 1);
+    const m = appNote(p), one = `✓ ${hm} 저장 완료 ${cnt}`.trim(); return L("ok", m.n ? F([one].concat(m.a.slice(0, 2)).join(" · "), `✓ ${hm} 저장 완료 · 알릴 것 ${m.n}개`, `✓ 저장 완료 · 알릴 것 ${m.n}개`) : F(p.doneAt > p.at ? `${one} · ${dur(p.doneAt - p.at)}` : "", one, `✓ 저장 완료 ${cnt}`.trim()), "ok", 1);
+  }
+  if (ms.cancelled || (p.status === "error" && k === "cancel")) return L("stop", sv ? F(`⏹ ${hm} 전송 취소 · ${sv}개는 들어감`, `⏹ 전송 취소 · ${sv}개는 들어감`) : F(appNil(p) ? `⏹ ${hm} 전송 취소 · MIS는 그대로` : "", `⏹ ${hm} 전송 취소`), "", 1);
+  if (p.status !== "error") return ms.st === "bad" ? L("stale", F(appOn(D, now) ? "" : `⚠ PC 응답 없음 · 신호 ${sig}`, "⚠ PC 응답 없음 · 눌러서 보기", "⚠ PC 응답 없음"), "bad", 1) : L("", "");
+  if (chk) return L("bad", F(`${hm} MIS와 대조 못 함 · ${codeOf(k).t}`, `${hm} MIS와 대조 못 함`), "", 1); /* 앞 전송 결과는 그대로라 빨강 아님 */
+  if (p.unsure) return L("bad", sv && sv < tot && k === "unsure" ? F(`⚠ ${hm} ${cnt} 저장 · ${tot - sv}개는 확인 못 함`, `⚠ ${cnt} 저장 · ${tot - sv}개는 모름`) : sv ? F(`⚠ ${hm} ${cnt}까지 넣고 끊김 · 확인 필요`, `⚠ ${hm} ${cnt}까지 넣고 끊김`, `⚠ ${cnt}까지 넣고 끊김`) : F(`⚠ ${hm} 어디까지 들어갔는지 모름`, "⚠ 어디까지 들어갔는지 모름"), "bad", 1);
+  if (sv) return L("bad", sv < tot ? F(`⚠ ${hm} ${cnt}만 저장 · 확인 필요 ${tot - sv}개`, `⚠ ${cnt}만 저장 · 확인 ${tot - sv}개`, `⚠ ${cnt}만 저장`) : F(`⚠ ${hm} ${cnt} 저장 · 확인할 것 있음`, `⚠ ${cnt} 저장 · 확인할 것 있음`, `⚠ ${cnt} 저장 · 확인`), "bad", 1);
+  return L("bad", F(`⚠ ${hm} 확인 필요 · ${codeOf(k).t}`, `⚠ ${hm} ${codeOf(k).t}`, `⚠ ${hm} ${APP_C[k] || codeOf(k).t}`, `⚠ ${codeOf(k).t}`, `⚠ ${APP_C[k] || codeOf(k).t}`), "bad", 1);
+}
+const appNil = (p) => p.saved === 0 || /시작하기 전|아무것도/.test(str(p.text)); /* 아무것도 안 넣고 멈춤 */
+function appPast(D, now, seen) {
+  const p = D.misPush || {}, T = kst(now).day, st = str(p.status); if (!isDay(p.date) || p.date >= T || diffDay(p.date, T) > 4 || p.id === seen || p.mode === "check" || !/^(error|pending|running|cancel)$/.test(st)) return null;
+  return st === "error" && !p.unsure && codeOf(str(p.code) || code(p.text)).lv === 0 ? null : { p: p, day: diffDay(p.date, T) === 1 ? "어제" : mdw(p.date), end: st === "error" };
+}
+const APP_S = { recv: "입고", orders: "주문현황", gross: "매출", menu: "메뉴 판매", sets: "세트 판매", xfer: "이동" };
+const appData = (H) => H.rows.filter((r) => KINDS[r.k] && (r.s === "bad" || (r.s === "warn" && r.k !== "xfer"))).sort((a, b) => (a.s === b.s ? b.w - a.w : a.s === "bad" ? -1 : 1));
+function appIdle(D, now, o, F) {
+  const x = o || {}, t = kst(now), pa = appPast(D, now, x.seen), v = { minVer: x.minVer }, L = appLn;
+  if (pa) { const w = pa.end ? "실패로 끝남" : "끝나지 않음"; return L("past", F(`⚠ ${pa.day} ${hhmm(pa.p.doneAt || pa.p.at)} 전송이 ${w}`, `⚠ ${pa.day} 전송이 ${w}`, `⚠ ${md(pa.p.date)} 전송이 ${w}`), "bad", 1); }
+  const H = x.H || health(D, now, v), rs = appData(H), nm = rs.map((r) => APP_S[r.k]).join("·"), all = rs.length > 1 ? `자료 ${rs.length}가지` : nm, gone = (w) => F(w ? `⚠ 어제 ${nm} 못 읽음 · ${w}` : "", `⚠ 어제 ${nm} 못 읽음`, `⚠ 어제 ${all} 못 읽음`, "⚠ 어제 자료 못 읽음");
+  if (t.dow !== 0 && t.hm >= 9 * 60 && t.hm < DEADLINE) {
+    const c = precheck(D, now, v), at = pcAt(D); if (!c.ok && c.k === "pcoff") return L("pcoff", F(at ? `매장 PC 신호 없음 · 마지막 ${appSig(D, now)}` : "", at ? `매장 PC 신호 없음 · ${appSig(D, now)}` : "", "매장 PC 신호 없음"), now - at > 3600e3 || c.left < 90 ? "bad" : "", 1);
+    if (!c.ok && c.k !== "ver") return L("pre", rs.length && c.left > 150 && /^(hang|nowin)$/.test(c.k) ? gone(c.text) : F(`⚠ 보낼 준비 안 됨 · ${c.text}`, `⚠ ${c.text}`, `⚠ ${APP_C[c.k] || "보낼 준비 안 됨"}`), "bad", 1); /* 아침에 창이 한 번 멈춘 것은 '무엇이 안 됐나'(어제 매출)부터 */
+  }
+  if (H.rows.some((r) => r.k === "close" && r.s === "bad")) return L("close", "⚠ 오늘 마감 매출 못 읽음", "bad", 1);
+  if (rs.length) return rs.some((r) => r.s === "bad") ? L("data", gone(), "bad", 1) : L("data", F(`어제 ${nm} 아직 안 들어옴`, `어제 ${all} 안 들어옴`, "어제 자료 안 들어옴"), "", 1);
+  return H.rows.some((r) => r.k === "pc" && r.s === "warn" && /확장/.test(r.why)) ? L("ver", "매장 PC 확장이 옛 판", "", 1) : L("", "");
+}
+const appPol = (s) => str(s).split(/\.\s+/).map((x) => (/\]$/.test(x) ? josa(x, "을", "를") + " 눌러 주세요" : x.replace(/넣기$/, "넣어 주세요").replace(/켜기$/, "켜 주세요").replace(/(끊긴|느린) 것$/, "$1 것 같아요").replace(/(확인|허용|저장)$/, "$1해 주세요").replace(/프로그램을 고쳐야 해요$/, "$&. 이 화면을 찍어 보내 주세요"))).join(". ");
+const appDo = (k, left) => { const s = advice(k, { kind: "order", left: left }); return /^(vpn|mislogin)$/.test(k) ? s.replace(/급하면 MIS에 직접 넣기$/, "다른 PC에서 MIS가 열리면 목록을 복사해 직접 넣기").replace(/기다리지 말고 MIS에 직접 넣는 것이 안전해요$/, "다른 PC에서 MIS가 열리면 목록을 복사해 직접 넣고, 안 열리면 업체나 구매팀에 전화로 넣어 주세요") : s; };
+const APP_TEL = "주문 마감이 지났어요. 다른 품목은 업체나 구매팀에 전화로 확인해 주세요";
+const appBtn = (s) => s.replace(/다시 \[GW 전송\]/g, "[GW 전송]").replace(/\[GW 전송\]을/g, "[다시 보내기]를").replace(/\[GW 전송\]/g, "[다시 보내기]"); /* 이 창의 단추 이름으로 */
+const appNo = (r) => arr(r.miss).length > 0 && arr(r.dlg).some((t) => /할 수 없|불가|중지|단종|품절|부족|아닙니다|초과|넘(었|습)/.test(t)); /* MIS가 안 받은 품목: 다시 보내도 같음 */
+const appList = (a, f, n) => a.slice(0, n || 12).map(f).join("\n") + (a.length > (n || 12) ? `\n외 ${a.length - (n || 12)}개` : "");
+const appSplit = (s) => {
+  const i = s.indexOf(": "); if (!(i > 0 && i < 40)) return { t: "", x: s };
+  const t = s.slice(0, i), x = s.slice(i + 2).replace(" · 지우려면", "\n지우려면"), a = x.split(", "); return { t: t, x: a.length > 1 && +(/(\d+)개$/.exec(t) || [])[1] === a.length ? a.join("\n") : x };
+};
+const appMiss = (text) => str(text).split("\n").map((s) => { const m = /^\s*(?:\[[^\]]*\]\s*)?(.+?)\s+앱\s+(\S+)\s*\/\s*MIS\s+(\S+)/.exec(s); return m ? `${m[1]} (앱 ${m[2]} · MIS ${/^\d|없음/.test(m[3]) ? m[3] : "확인 못 함"})` : ""; }).filter(Boolean);
+const appRemain = (lines, known, p, d) => { const q = known && known.date === d && isObj(known.q) && p && known.at >= (p.at || 0) ? known.q : null; return q ? lines.filter((l) => !(l.code in q) || n0(q[l.code]) !== n0(l.q)) : lines; };
+const appPairs = (m, put) => {
+  if (arr(m.miss).length) put(`MIS에 없는 품목 ${m.miss.length}개`, appList(m.miss, (r) => `${r.name} ${r.app}`));
+  if (arr(m.diff).length) put(`수량이 다른 품목 ${m.diff.length}개`, appList(m.diff, (r) => `${r.name} 앱 ${r.app} · MIS ${r.mis}`));
+  if (arr(m.extra).length) put(`MIS에만 있는 품목 ${m.extra.length}개`, appList(m.extra, (r) => `${r.name} ${r.mis}`));
+};
+const appSheet = (D, now, o) => { const s = appSheet0(D, now, o); s.do = appPol(s.do); return s; };
+function appSheet0(D, now, o) {
+  const x = o || {}, ms = x.ms || {}, ln = appLine(D, now, x), k = ln.k, left = leftMin(now), rows = [], put = (t, s) => { if (s) rows.push({ t: t, x: s }); }, pa = k === "past" ? appPast(D, now, x.seen) : null, p = pa ? pa.p : ms.p;
+  const out = { k: k, head: "", lv: ln.cls === "bad" ? 2 : 0, left: null, do: "", rows: rows, raw: "", code: "", again: 0, copy: 0, seen: 0 }, v = { minVer: x.minVer }, at = pcAt(D);
+  const sig = () => put("매장 PC 마지막 신호", at ? `${kst(at).day === kst(now).day ? "" : mdw(kst(at).day) + " "}${hhmm(at)} (${appAgo(ago(now - at))})` : "받은 적 없음");
+  /* 전송이 없을 때의 알림 */
+  if (k === "pcoff" || k === "pre") { const c = precheck(D, now, v); put("까닭", c.why); put("아직 안 들어온 자료", appData(x.H || health(D, now, v)).map((r) => APP_T[r.k] || r.t).join(" · ")); return Object.assign(out, { head: c.text, do: left > 150 ? appDo(c.k, left).replace(/\. (급하면|다른 PC에서) [^.]*$/, "") : appDo(c.k, left), left: left, copy: 1 }); } /* 이른 아침에는 고칠 틈이 있음 */
+  if (/^(data|close|ver)$/.test(k)) {
+    const H = x.H || health(D, now, v), rs = k === "data" ? appData(H) : H.rows.filter((r) => r.k === (k === "ver" ? "pc" : "close")); rs.forEach((r) => put(`${APP_T[r.k] || r.t} · ${r.v}`, r.why)); if (k === "data") put("발주 추천", "들어온 날까지의 자료로 계산해요");
+    const g = k === "close" ? runStat(D.gwRuns, now).gross : null; if (g && g.c && kst(g.lastBad).day === kst(now).day) put("까닭", `${hhmm(g.lastBad)} ${codeOf(g.c).t}`);
+    return Object.assign(out, { head: k === "ver" ? "매장 PC 확장이 옛 판이에요" : k === "close" ? "오늘 마감 매출을 아직 못 읽었어요" : `아직 안 들어온 자료가 ${rs.length}가지예요`, do: (rs[0] || {}).do || "" });
+  }
+  if (!p) return out;
+  const say = pushSay(p, { now: now, left: left }), sv = +p.saved || 0, tot = +p.total || 0, r = isObj(p.res) ? p.res : {}, wait = dur(Math.max(0, now - (+p.at || now))), err = p.status === "error", gd = D.gwDiag || {};
+  out.raw = str(p.text).trim(); if (gd.diagMsg && gd.at >= (p.at || 0) && err && say.code !== "cancel") out.raw += `${out.raw ? "\n\n" : ""}매장 PC 진단: ${gd.diagMsg}`;
+  if (err) out.code = say.code;
+  say.lines.forEach((s) => { const l = appSplit(s); if (/저장 확인 못 함/.test(l.x)) l.t = l.t.replace("안 들어간", "확인할"); rows.push(l); }); /* 들어갔을 수도 있는 품목을 '안 들어감'이라고 하지 않음 */ if (arr(r.late).length) put(`보내는 사이 앱에서 바뀌어 안 넣은 품목 ${r.late.length}개`, appList(r.late, str));
+  if (err && !p.res && say.code !== "cancel") { const m = appMiss(p.text); if (m.length) put(`확인할 품목 ${m.length}개`, appList(m, str)); }
+  if (pa) return Object.assign(out, { head: pa.end ? `${pa.day} ${hhmm(p.doneAt || p.at)} 전송 · ${codeOf(say.code).t}${tot ? ` · ${tot}개 중 ${sv}개 저장` : ""}` : `${pa.day} ${hhmm(p.at)} 전송이 끝나지 않았어요`, do: "그날 주문이 다 들어갔는지 MIS 주문현황에서 확인해 주세요", seen: 1 });
+  if (k === "off" || (k === "stale" && !appOn(D, now))) { sig(); put("보낸 때", `${hhmm(p.at)} (${appAgo(ago(now - p.at))})`); if (left > 12) put("켜지면", "14:30까지는 스스로 이어서 넣어요"); return Object.assign(out, { head: "매장 PC가 꺼져 있는 것 같아요", do: appDo("pcoff", left), left: left, copy: 1 }); }
+  if (/^(send|late|slow|stuck|run|stale|cancel)$/.test(k)) {
+    sig(); put(x.slow && x.slow.stuck ? "마지막으로 하던 일" : "지금 하는 일", str(x.prog)); const why = /^(late|stuck|stale)$/.test(k);
+    return Object.assign(out, { head: k === "late" ? `매장 PC가 아직 안 가져갔어요 · ${wait}째` : k === "stale" ? `매장 PC가 ${wait}째 끝을 못 냈어요` : x.slow ? `${x.slow.stuck ? "멈춘 것 같아요" : "평소보다 오래 걸려요"} · ${x.slow.t}` : say.head, left: why || x.slow ? left : null, copy: why || x.slow ? 1 : 0, again: k === "stale" ? 1 : 0,
+      do: !why ? (x.slow ? "아직 넣는 중이에요. 끝나면 여기에 결과가 떠요" : "") : left <= 12 ? appDo("hang", left) : "매장 PC 화면을 봐 주세요. 알림창이 떠 있으면 [확인]을 누르고, 크롬이 닫혀 있으면 켜 주세요. 급하면 MIS에 직접 넣기" });
+  }
+  const f = isObj(x.fin) ? x.fin : null, c = isObj(p.chk) ? p.chk : null, fin = () => { if (!f) return; put("MIS 최종 주문과 대조", `${f.at ? hhmm(f.at) + " · " : ""}${f.n}개 ${appBad(f) ? `중 ${appBad(f)}개 다름` : "모두 같음"}`); appPairs(f, put); };
+  if (k === "chk") { const n = appBad(c); if (c) appPairs(c, put); return Object.assign(out, { head: c && c.n ? (n ? `MIS와 다른 품목 ${n}개` : `MIS와 ${c.n}개 모두 같아요`) : ln.st, do: !n ? "" : left > 0 ? "앱 수량이 맞으면 [다시 보내기], MIS 값이 맞으면 그대로 두면 돼요" : APP_TEL, again: n && left > 0 ? 1 : 0, left: n ? left : null }); }
+  if (k === "after") { rows.unshift({ t: "MIS에는 안 들어감", x: appList(arr(x.after), (a) => `${a.name} 앱 ${a.app} · MIS ${a.mis}`, 20) }); return Object.assign(out, { head: `전송 뒤 앱에서 바꾼 수량이 ${arr(x.after).length}개 있어요`, do: left > 0 ? "[다시 보내기]를 누르면 MIS가 앱 수량으로 맞춰져요" : "주문 마감이 지났어요. 꼭 바꿔야 하면 업체나 구매팀에 전화로 말해 주세요", again: left > 0 ? 1 : 0, left: left }); }
+  if (k === "stop") { /* 취소: 이미 들어간 품목을 이름과 함께 (다시 읽어 확인한 MIS 수량이 보낸 수량과 같은 것) */
+    const q = (D.misKnown || {}).date === p.date && D.misKnown.at >= (p.at || 0) ? D.misKnown.q || {} : {}, its = (p.req || {}).items || {}, nm = (p.req || {}).names || {}, inn = Object.keys(its).filter((c) => n0(its[c]) > 0 && n0(q[c]) === n0(its[c]));
+    if (sv && inn.length) rows.unshift({ t: `MIS에 이미 들어간 품목 ${inn.length}개`, x: appList(inn, (c) => `${nm[c] || c} ${its[c]}`) });
+    return Object.assign(out, { head: `${p.doneAt ? hhmm(p.doneAt) + " " : ""}전송을 취소했어요${sv ? ` · ${tot ? tot + "개 중 " : ""}${sv}개는 MIS에 들어감` : appNil(p) ? " · MIS는 그대로" : ""}`, lv: 0, do: left <= 0 ? codeOf("deadline").d : sv ? "다시 보내면 이미 들어간 품목은 건너뛰고 남은 것만 넣어요" : "필요하면 [다시 보내기]를 눌러 주세요", again: left > 0 ? 1 : 0, left: left });
+  }
+  if (err && p.mode === "check") { const b = appBase(p); put("앞 전송", `${b.doneAt ? hhmm(b.doneAt) + " · " : ""}${b.total ? `${b.total}개 중 ${b.saved || 0}개 저장` : "그대로"}`); return Object.assign(out, { head: `MIS와 대조하지 못했어요 · ${codeOf(say.code).t}`, do: "앞에 보낸 발주는 그대로예요. 조금 뒤 다시 대조하거나 MIS 주문현황에서 확인해 주세요" }); }
+  if (err) {
+    const all = sv && sv === tot && !p.unsure, no = !all && left > 0 && appNo(r), part = sv && !all && !no && !p.unsure && !/^no(group|code)$/.test(say.code) && left > 0, d = appBtn(appDo(say.code, left)).replace(part ? "를 누르고, 또 멈추면" : "", part ? "를 누르면 남은 것만 넣어요. 또 멈추면" : "");
+    if (part && !/것만 넣어요/.test(d)) put("다시 보내면", "이미 들어간 품목은 건너뛰고 남은 것만 넣어요");
+    return Object.assign(out, { head: say.head, do: all ? "보낸 품목은 모두 들어갔어요. 아래 글만 확인해 주세요" : no ? "MIS가 안 받은 품목이라 다시 보내도 같을 수 있어요. 아래 MIS 안내를 보고 그 품목만 MIS에서 직접 확인해 주세요" : d, again: say.code === "deadline" || left <= 0 ? 0 : 1, copy: all ? 0 : 1, left: all ? null : left });
+  }
+  if (k === "fin" && appBad(f)) Object.assign(out, { head: `MIS 최종 주문과 ${appBad(f)}개가 달라요`, do: APP_TEL }); else out.head = say.head;
+  fin(); return out;
+}
+function appHist(D, now, max) {
+  const out = [], have = {}, add = (e, d) => {
+    if (!isObj(e) || have[e.id] || !(e.doneAt || e.at)) return; have[e.id] = 1;
+    const ok = e.st === "done", k = ok ? "" : str(e.code) || code(e.text), C = codeOf(k), cnt = e.total ? `${+e.saved || 0}/${e.total}개 저장` : e.n ? `${e.n}개` : "저장", sec = e.doneAt > e.at ? dur(e.doneAt - e.at) : "";
+    out.push({ id: e.id, d: d, at: +e.doneAt || +e.at, t: hhmm(e.doneAt || e.at), s: ok ? "ok" : C.lv === 2 || e.unsure ? "bad" : C.lv ? "warn" : "none", text: (ok ? [e.mode === "check" ? "MIS와 대조함" : cnt, sec] : [C.t, +e.saved ? cnt : ""]).filter(Boolean).join(" · "), why: ok ? "" : str(e.text) });
+  };
+  Object.keys(D || {}).forEach((k) => { const m = /^gwPush\.(\d{4}-\d\d-\d\d)$/.exec(k); if (m) arr((D[k] || {}).list).forEach((e) => add(e, m[1])); });
+  const p = (D && D.misPush) || {}; if (/^(done|error)$/.test(str(p.status))) add(Object.assign({}, p, { st: p.status }), p.date);
+  runList(D && D.gwRuns).forEach((r) => { if (r.k === "push" || r.k === "check") add({ id: r.id, mode: r.k === "check" ? "check" : "", at: r.t0, doneAt: r.t1, st: r.ok ? "done" : "error", saved: r.n, total: r.m, code: r.c, text: r.s }, kst(r.t1).day); });
+  return out.sort((a, b) => b.at - a.at).slice(0, max || 20);
+}
+const APP_T = { pc: "매장 PC 연결", push: "발주 전송", gross: "실제 매출", xfer: "이동현황" };
+const APP_P = { ok: "완료", warn: "오래 걸림", bad: "확인 필요" }; /* 전송 줄은 글이 길어 값 자리에는 한마디만, 글은 아래 줄로 */
+function appHealth(D, now, o) {
+  const H = health(D, now, o), mp = D.misPush || {}, RANK = { bad: 0, warn: 1 }, why = (r) => (r.k === "push" && /^(error|done)$/.test(str(mp.status)) && /지금 .+째$/.test(r.why) ? "" : r.why); /* 이미 끝난 전송에 '지금 몇 분째'는 안 붙임 */
+  /* 맨 위 한 줄: 급한 것 둘의 까닭 */
+  const pb = H.rows.filter((r) => r.s in RANK).sort((a, b) => RANK[a.s] - RANK[b.s] || b.w - a.w), line = pb.length ? pb.slice(0, 2).map((r) => `${APP_T[r.k] || r.t} ${why(r) || r.v}`).join(" · ") + (pb.length > 2 ? ` 외 ${pb.length - 2}가지` : "") : "모두 정상";
+  const rows = H.rows.map((r) => {
+    const st = KINDS[r.k] && r.k !== "xfer" && r.s !== "ok" ? kindState(D, r.k, now) : null, cut = st && st.have && diffDay(st.have, st.to) > 2;
+    const p = r.k === "push" && (D.misPush || {}).status && !/아직 없음/.test(r.v), v = !p ? r.v : r.s !== "ok" ? APP_P[r.s] : /^(pending|running|cancel)$/.test(D.misPush.status) ? "보내는 중" : D.misPush.status === "error" ? "취소" : APP_P.ok;
+    return { k: r.k, t: APP_T[r.k] || r.t, sub: p ? [r.v, why(r)].filter(Boolean).join(" · ") : r.why, v: appAgo(v), s: cut ? "bad" : r.s === "wait" ? "none" : r.s, do: appPol(r.do) };
+  });
+  return { score: H.score, line: appAgo(line), rows: rows, H: H };
+}
+const APP_L = [[/^misPush/, "발주 전송"], [/^input\./, "재고·발주 수량"], [/^misKnown/, "MIS 대조값"], [/^master\./, "품목표"], [/^btnLock/, "비밀번호"], [/^restore/, "자료 되돌리기"]];
+function appLock(log, now) {
+  const from = addDay(kst(now).day, -6), by = {}; let n = 0;
+  Object.keys(isObj(log) ? log : {}).forEach((d) => { if (isDay(d) && d >= from) Object.keys(log[d] || {}).forEach((k) => { const t = (APP_L.find((x) => x[0].test(k)) || ["", "그 밖"])[1], q = n0(log[d][k]); by[t] = (by[t] || 0) + q; n += q; }); });
+  return { n: n, rows: Object.keys(by).map((t) => ({ t: t, n: by[t] })).sort((a, b) => b.n - a.n) };
+}
+return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, isFinal, kindState, HEAL, downOf, heal, healReq, pcAt, verOld, ago, health, EUN, diary, precheck, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate, appCode, appCodes, appTable, appRanges, appPlan, appReq, appBase, appLast, appDiff, appSlow, appNote, appFin, appBad, appAfter, appW, appFit, APP_C, appLn, appAgo, appSig, appOn, appLine, appNil, appPast, APP_S, appData, appIdle, appPol, appDo, APP_TEL, appBtn, appNo, appList, appSplit, appMiss, appRemain, appPairs, appSheet, appSheet0, appHist, APP_T, APP_P, appHealth, APP_L, appLock };
+})();
+/* </GW_CORE> */
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const num = (v) => { const n = parseFloat(String(v ?? "").replace(/,/g, "")); return isFinite(n) ? n : NaN; };
@@ -71,19 +922,30 @@
   // 시트가 키를 요구하면 한 번만 물어봄 (여러 요청이 동시에 거절돼도 창은 하나)
   const askKey = () => askingKey || (askingKey = new Promise((ok) => setTimeout(() => { const v = prompt("가게 키를 입력해 주세요 (점장·KM에게 받은 키)"); askingKey = null; if (v && v.trim()) { setAppKey(v); ok(true); } else ok(false); }, 0)));
   const withKey = (u) => u + (appKey ? (u.includes("?") ? "&" : "?") + "k=" + encodeURIComponent(appKey) : "");
+  // 등록 표(12/31 보내기 잠금): 이 폰이 우리 매장 기기라는 증표. 서버가 등록할 때 주고, 쓰기 요청마다 실음. 이 기기에만 둠 (시트·저장소·기록에는 안 남김)
+  const LS_TK = "gw-tk"; let gwTk = ""; try { gwTk = localStorage.getItem(LS_TK) || ""; } catch {}
+  const setTk = (v) => { gwTk = String(v || ""); try { if (gwTk) localStorage.setItem(LS_TK, gwTk); else localStorage.removeItem(LS_TK); } catch {} };
+  // 쓰기 요청 하나 → 서버 답 그대로 (기기 등록처럼 답이 data 밖에 오는 것도 씀)
+  async function apiPost(body, signal) {
+    const res = await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...body, ...(appKey ? { k: appKey } : {}), ...(gwTk ? { tk: gwTk } : {}) }), ...(signal ? { signal } : {}) });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
+  // 등록 창은 한 번에 하나. 닫으면 5분 동안은 저절로 안 뜸(저장할 때마다 뜨지 않게) · 사람이 누른 일(now)은 바로 띄움
+  const LOCK_SAY = "이 폰은 등록 전이라 시트에 못 보냈어요 · 설정 › 기기 등록";
+  let askingDev = null, devNoAt = 0;
+  const askDev = (now) => askingDev || (!now && Date.now() - devNoAt < 5 * 60e3 ? Promise.resolve(false) : (askingDev = devJoin().then((ok) => { askingDev = null; devNoAt = ok ? 0 : Date.now(); return ok; })));
   async function apiCall(body, retried) {
     // 12/11: 칸 저장(merge·set·append)은 30초 안에 답이 없으면 끊고 다시 보냄 — 신호가 약한 곳에서 떠난 요청이 영영 안 끝나면 그 키가 앱을 다시 켤 때까지 안 갔음. 쿠리 답·파일 올리기 같은 긴 요청은 그대로
     const ac = body && /^(merge|set|append)$/.test(body.action) && typeof AbortController === "function" ? new AbortController() : null, acT = ac ? setTimeout(() => ac.abort(), 30000) : 0;
-    let res;
+    let j;
     try {
-      res = body
-        ? await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(appKey ? { ...body, k: appKey } : body), ...(ac ? { signal: ac.signal } : {}) })
-        : await fetch(withKey(API + "?api=1&t=" + Date.now()));
+      if (body) j = await apiPost(body, ac ? ac.signal : null);
+      else { const res = await fetch(withKey(API + "?api=1&t=" + Date.now())); if (!res.ok) throw new Error("HTTP " + res.status); j = await res.json(); }
     } finally { clearTimeout(acT); }
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const j = await res.json();
     if (!j.ok && j.auth && !retried && (await askKey())) return apiCall(body, true);
-    if (!j.ok) throw new Error(j.error || "응답 오류");
+    if (!j.ok && j.lock && !retried && (j.need || ["phone"]).includes("phone") && (await askDev())) return apiCall(body, true); // 12/31 보내기 잠금: 등록 안 된 폰 → 등록 창을 한 번 띄우고, 등록하면 이어서 보냄
+    if (!j.ok) throw Object.assign(new Error(j.error || "응답 오류"), j.lock ? { lock: true } : {});
     if (j.ver && !body) lastVer = j.ver; // 저장 응답은 바꾼 키만 오므로 버전은 전체를 받을 때만 맞춤 (다른 기기 변경을 놓치지 않게)
     return j.data;
   }
@@ -218,7 +1080,8 @@
       savePend();
       Object.keys(pend.add).forEach((k) => { const arr = Array.isArray(remote[k]) ? remote[k].slice() : []; pend.add[k].forEach((it) => { if (!arr.some((x) => JSON.stringify(x) === JSON.stringify(it))) arr.push(it); }); remote[k] = arr; });
       if (remote["onhand.archive"] || remote.onhand || db.onhand) remote.onhand = mergeLogs(remote["onhand.archive"], remote.onhand, db.onhand);
-      pullKeys = changed ? Object.keys(remote).filter((k) => db0[k] !== remote[k] && JSON.stringify(db0[k]) !== JSON.stringify(remote[k])) : [];
+      pullKeys = changed ? Object.keys(remote).filter((k) => !/^gw/.test(k) /* 매장 PC 기록: 계산에 안 씀 */ && db0[k] !== remote[k] && JSON.stringify(db0[k]) !== JSON.stringify(remote[k])) : [];
+      if (misPutting) remote.misPush = misPutting; // 방금 누른 전송이 시트에 닿기 전이면 앞 전송으로 되돌리지 않음 (12/31)
       db = { ...db, ...remote }; online = true; pulled = true; pullTried = true; dropBadMenu(); lsSave();
       if (Object.keys(pend.set).length || Object.keys(pend.add).length) flush();
       return changed;
@@ -261,7 +1124,7 @@
     inflight[key] = 1;
     pushKey(key)
       .then(() => { online = true; })
-      .catch(() => { online = false; hadFail = true; toast("시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요"); setTimeout(flush, 15000); })
+      .catch((e) => { online = false; hadFail = true; toast(e && e.lock ? LOCK_SAY : "시트 저장 실패 · 이 기기에 저장해 두고 다시 보낼게요", e && e.lock ? 5000 : 0); setTimeout(flush, 15000); })
       .finally(() => { const again = inflight[key] === 2; delete inflight[key]; if (again) send(key); });
   }
   // 덧붙이기는 한 번에 하나씩 보냄 (11/6: 재고 130개를 한꺼번에 넣은 날마다 시트의 재고 기록이 통째로 사라진 적이 있어 동시 요청을 없앰)
@@ -2352,7 +3215,7 @@
   // =========================================================
   // 화면
   // =========================================================
-  const views = { main: "v-main", forecast: "v-forecast", files: "v-files", report: "v-report", help: "v-help", loc: "v-loc", log: "v-log", veg: "v-veg", inv: "v-inv", rec: "v-rec", item: "v-item", alerts: "v-alerts", set: "v-set" };
+  const views = { main: "v-main", forecast: "v-forecast", files: "v-files", report: "v-report", help: "v-help", loc: "v-loc", log: "v-log", veg: "v-veg", inv: "v-inv", rec: "v-rec", item: "v-item", alerts: "v-alerts", set: "v-set", dev: "v-dev" };
   // ---------- 모션 (폰 설정에서 "동작 줄이기"면 전부 끔) ----------
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const CK = '<svg class="ck" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.2 6.4 4.9 9 9.8 3.4"/></svg>';
@@ -2439,6 +3302,7 @@
     if (to === "item") renderItem();
     if (to === "alerts") renderAlerts();
     if (to === "set") renderSet();
+    if (to === "dev") renderDev();
     try { dockOn(dockKeyOf(to)); } catch (e) {}
     enterIn($(views[to]));
   }
@@ -2958,7 +3822,7 @@
       try { L.push("[앞으로 3일 하루 매출 · 앱 계산에 쓰는 값] " + D3.map((d) => { const g = dayGross(d, false); return `${mmdd(d)}(${DOW[dow(d)]}) ${won(g.v)}원(${srcN[g.src] || g.src})`; }).join(" · ")); } catch (e) { /* */ }
       const notes = memoNotes(); if (notes.length) { L.push("[메모 · 자동]"); notes.forEach((n) => L.push(`- ${n.t}${n.s ? ` (${n.s})` : ""}`)); }
       const m = db.boardMemo || {}; if (memoOn(m) && String(m.text || "").trim()) L.push("[메모 · 직접 적은 것]\n" + String(m.text).trim());
-      const mp = db.misPush || {}; if (mp.date) L.push(`[GW 전송] ${mp.date} ${mp.status || ""}${mp.text ? " · " + String(mp.text).split("\n")[0] : ""}`);
+      const mp = db.misPush || {}; if (mp.date) { const s = GWC.pushSay(mp, { now: Date.now() }); L.push(`[GW 전송] ${mp.date} ${[s.head, ...s.lines.slice(0, 5)].join(" · ")}`); } /* 화면·알림과 같은 말로 (GWC) */
       const byName = chatByName();
       // 12/10 KM "아는게 없는데": 품목마다 이 앱이 계산한 숫자를 같이 (발주 카드와 같은 calc). 재고 = 오늘 센 값(안 셌으면 카드의 예상 재고) · 입고 예정 = 이미 시킨 것
       // 12/12 KM "쿠리가 못하는 부분이 너무 많음 · 예상재고 다 나와있잖아": 오늘 아직 안 센 품목은 줄이 아예 안 갔음(사전발주일 때만 예상 재고를 썼음) → 카드와 같은 예상 재고로 늘 보냄.
@@ -3625,62 +4489,66 @@
     if (wk.length >= 3) misMissed().forEach((w) => { if (w.r >= 2 && !gapV.has(w.vendor) && wk.every((d) => num((d[w.key] || d[w.name] || {}).o) > 0)) out.push({ k: "miss", w, u: usual(w.key) }); });
     return out;
   }
-  function misGapConfirm(list) {
-    const gs = misGaps(list), od = misOdds(list, new Set(gs.map((g) => g.v))); if (!gs.length && !od.length) return Promise.resolve(true);
-    const names = gs.map((g) => shortV(g.v)).join(" · "), wd = DOW[dow(TODAY)], f1 = (x) => Math.round(x * 10) / 10;
-    const line = (g) => { const p = g.past.filter((n) => n > 0); return [g.deliv ? `${mmdd(g.deliv)}(${DOW[dow(g.deliv)]}) 도착분` : "", g.rec ? `앱 추천 ${g.rec}개` : "", p.length >= 3 ? `\n지난 ${wd}요일 ${Math.min(...p) === Math.max(...p) ? Math.min(...p) : Math.min(...p) + "~" + Math.max(...p)}개 넣음` : ""].filter(Boolean).join(" · ").replace(" · \n", "\n"); };
-    const nm = (w) => { const it = keyItem && keyItem.get(w.key || w.name); return it ? cardName(it) : shortNm(w.name); };
-    const TAG = { gap: "업체 없음", miss: "빠짐", many: "많음", few: "적음" };
-    const rows = [...gs.map((g) => ({ k: "gap", n: `${shortV(g.v)} 전체`, sub: line(g).split("\n").map((x) => x.replace(/^.*도착분 · /, "").replace(/ 넣음$/, "")).join(" · ") })),
-      ...od.map((o) => ({ k: o.k, n: nm(o.w), sub: o.k === "miss" ? `추천 ${f1(o.w.r)}${o.w.unit} · 매주 ${wd}요일 넣던 품목` : `넣은 ${f1(o.w.q)}${o.w.unit} · 추천 ${f1(o.w.r)} · 평소 ${f1(o.u)}` }))];
-    const title = od.length ? "보내기 전에 확인해 주세요" : `${names} 발주가 없어요`;
-    const dlg = $("misGapDlg"); if (!dlg || !dlg.showModal) return Promise.resolve(confirm(`${title}\n\n${rows.map((r) => `[${TAG[r.k]}] ${r.n} · ${r.sub}`).join("\n")}\n\n그대로 보낼까요?`));
-    dlg.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3>` + (od.length
-      ? `<p class="mw-sub">평소와 많이 다른 것 ${rows.length}개</p><div class="mw-list">${rows.map((r) => `<div class="mw-row k-${r.k}"><div><b>${esc(r.n)}</b><small>${esc(r.sub)}</small></div><span class="mw-tag">${TAG[r.k]}</span></div>`).join("")}</div>`
-      : `<div class="mw-lines">${gs.map((g) => `<p>${gs.length > 1 ? `<b>${esc(shortV(g.v))}</b> ` : ""}${esc(line(g)).replace("\n", "<br>")}</p>`).join("")}</div>`) +
-      `<div class="md-btns"><button value="ok" class="md-no mw-skip">${od.length ? "그대로 보내기" : "없이 보내기"}</button><button value="no" class="md-ok">${od.length ? "돌아가서 고치기" : "돌아가서 넣기"}</button></div></form>`;
+  // 이 앱 모양의 물음 창. rows = [{ k, n 이름, sub, tag }] · lines = 글 줄 · go = '그대로' 단추(없으면 단추 하나) · back = 눌러도 안전한 단추 → go 를 눌렀으면 true
+  function misAsk(o) {
+    const dlg = $("misGapDlg"), rows = o.rows || [], lines = o.lines || [];
+    if (!dlg || !dlg.showModal) { const t = [o.title, ...lines, ...rows.map((r) => `[${r.tag}] ${r.n} · ${r.sub}`)].join("\n"); if (o.go) return Promise.resolve(confirm(t + "\n\n" + o.go + "?")); alert(t); return Promise.resolve(false); }
+    dlg.innerHTML = `<form method="dialog"><h3>${esc(o.title)}</h3>` + (o.sub ? `<p class="mw-sub">${esc(o.sub)}</p>` : "") + (lines.length ? `<div class="mw-lines">${lines.map((t) => `<p>${esc(t)}</p>`).join("")}</div>` : "") +
+      (rows.length ? `<div class="mw-list">${rows.map((r) => `<div class="mw-row k-${r.k}"><div><b>${esc(r.n)}</b><small>${esc(r.sub)}</small></div><span class="mw-tag">${esc(r.tag)}</span></div>`).join("")}</div>` : "") +
+      `<div class="md-btns${o.go ? "" : " one"}">${o.go ? `<button value="ok" class="md-no mw-skip">${esc(o.go)}</button>` : ""}<button value="no" class="md-ok">${esc(o.back)}</button></div></form>`;
     return new Promise((res) => { dlg.addEventListener("close", () => res(dlg.returnValue === "ok"), { once: true }); dlg.returnValue = "no"; dlg.showModal(); const l = dlg.querySelector(".mw-list"); if (l) l.scrollTop = 0; dlg.querySelector(".md-ok").focus(); });
   }
-  function misConfirm(list) {
-    const dlg = $("misDlg"); if (!dlg || !dlg.showModal) return Promise.resolve(confirm(`오늘(${mmdd(TODAY)}) 발주 ${list.length}개를 PC의 그룹웨어(MIS)에 넣고 저장할까요?\n\n${list.map((w) => `${w.vendor ? "[" + w.vendor + "] " : ""}${w.name}  ${w.q}`).join("\n")}`));
+  const misNm = (w) => { const it = keyItem && keyItem.get(w.key || w.name); return it ? cardName(it) : shortNm(w.name); };
+  function misGapConfirm(list, pl) {
+    const gs = misGaps(list), od = misOdds(list, new Set(gs.map((g) => g.v))), warn = pl ? pl.warn.filter((w) => w.k !== "nocode") : []; if (!gs.length && !od.length && !warn.length && !(pl && pl.zero.length > 3)) return Promise.resolve(true);
+    const names = gs.map((g) => shortV(g.v)).join(" · "), wd = DOW[dow(TODAY)], f1 = (x) => Math.round(x * 10) / 10;
+    const line = (g) => { const p = g.past.filter((n) => n > 0); return [g.deliv ? `${mmdd(g.deliv)}(${DOW[dow(g.deliv)]}) 도착분` : "", g.rec ? `앱 추천 ${g.rec}개` : "", p.length >= 3 ? `\n지난 ${wd}요일 ${Math.min(...p) === Math.max(...p) ? Math.min(...p) : Math.min(...p) + "~" + Math.max(...p)}개 넣음` : ""].filter(Boolean).join(" · ").replace(" · \n", "\n"); };
+    const TAG = { gap: "업체 없음", miss: "빠짐", many: "많음", few: "적음", typo: "숫자 확인", zero: "지움" };
+    /* 12/31 (GWC.check): 0이 하나 더 붙었거나 두 번 눌린 숫자 · 지금까지 넣은 적 없는 큰 수. 위의 '많음'과 같은 품목이면 한 줄로 · MIS에서 0으로 지우는 품목이 셋을 넘으면 여기서 한 번 멈춤 */
+    const typo = new Map(warn.map((w) => [w.name, w])), seen = new Set(od.map((o) => o.w.name)), zs = pl && pl.zero.length > 3 ? pl.zero : [];
+    const rows = [...gs.map((g) => ({ k: "gap", n: `${shortV(g.v)} 전체`, sub: line(g).split("\n").map((x) => x.replace(/^.*도착분 · /, "").replace(/ 넣음$/, "")).join(" · ") })),
+      ...od.map((o) => { const w = typo.get(o.w.name); return w && w.k === "typo" ? { k: "typo", n: misNm(o.w), sub: `넣은 ${f1(o.w.q)}${o.w.unit} · ${w.why}` } : { k: o.k, n: misNm(o.w), sub: o.k === "miss" ? `추천 ${f1(o.w.r)}${o.w.unit} · 매주 ${wd}요일 넣던 품목` : `넣은 ${f1(o.w.q)}${o.w.unit} · 추천 ${f1(o.w.r)} · 평소 ${f1(o.u)}` }; }),
+      ...warn.filter((w) => !seen.has(w.name)).map((w) => ({ k: w.k === "typo" ? "typo" : "many", n: misNm(w), sub: `넣은 ${w.q} · ${w.why}` })),
+      ...zs.map((z) => ({ k: "zero", n: misNm(z), sub: z.q ? `MIS에 ${z.q} → 0` : "MIS를 0으로" }))].map((r) => ({ ...r, tag: TAG[r.k] }));
+    if (!od.length && !warn.length && !zs.length) return misAsk({ title: `${names} 발주가 없어요`, lines: gs.flatMap((g) => `${gs.length > 1 ? shortV(g.v) + " " : ""}${line(g)}`.split("\n")), go: "없이 보내기", back: "돌아가서 넣기" });
+    const nOdd = rows.length - zs.length;
+    return misAsk({ title: "보내기 전에 확인해 주세요", sub: [nOdd ? `평소와 많이 다른 것 ${nOdd}개` : "", zs.length ? `MIS에서 0으로 지우는 품목 ${zs.length}개` : ""].filter(Boolean).join(" · "), rows, go: "그대로 보내기", back: "돌아가서 고치기" });
+  }
+  function misConfirm(list, pl, last) {
+    /* 12/31: 말없이 빠지던 것(품목코드 없음)과 MIS에서 0이 될 것을 이름과 함께 맨 위에 · 지난 전송에서 무엇이 바뀌었는지 */
+    const P = pl || { nocode: [], zero: [], join: [] }, since = last ? `지난 전송(${GWC.hhmm(last.at)})${last.n ? `에서 바뀐 품목 ${last.n}개: ${last.names.slice(0, 3).map((n) => misNm({ name: n })).join(", ")}${last.n > 3 ? " 외" : ""}` : "과 같은 목록이에요"}` : "";
+    const xt = (t, k, ws, f) => (ws.length ? `<div class="md-v ${k}">${t} <small>${ws.length}</small></div>` + ws.map((w) => { const [a, q] = f(w); return `<div class="md-row add ${k}"><span class="md-n">${esc(misNm(w))}</span><span class="md-r">${esc(a)}</span><span class="md-d"></span><b class="md-q">${esc(q)}</b><small class="md-u">${esc(w.unit || "")}</small></div>`; }).join("") : "");
+    const extra = xt("품목코드가 없어 MIS에 못 넣음", "no", P.nocode, (w) => ["코드 없음", w.q]) + xt("MIS에서 0으로 지움", "zero", P.zero, (z) => [z.q ? `MIS ${z.q}` : "", 0]) + xt("코드가 같아 합쳐서 보냄", "join", P.join, (w) => [`+${w.also.length}품목`, w.q]);
+    const dlg = $("misDlg"); if (!dlg || !dlg.showModal) return Promise.resolve(confirm(`오늘(${mmdd(TODAY)}) 발주 ${list.length}개를 PC의 그룹웨어(MIS)에 넣고 저장할까요?\n${[since, P.nocode.length ? `품목코드가 없어 못 넣음: ${P.nocode.map((w) => w.name).join(", ")}` : "", P.zero.length ? `MIS에서 0으로 지움: ${P.zero.map((w) => w.name).join(", ")}` : ""].filter(Boolean).join("\n")}\n${list.map((w) => `${w.vendor ? "[" + w.vendor + "] " : ""}${w.name}  ${w.q}`).join("\n")}`));
     // 11/19 KM "특이사항 있는 애들(빨강) 품목순으로 상단 정렬": 업체 안에서 빨강(추천과 많이 다름) → 파랑(추천인데 안 넣음) → 나머지, 같은 묶음 안은 발주품목순
     const missed = misMissed(), all = [...list, ...missed], ord = new Map(model().items.map((it, i) => [it.key, i]));
     const rank = (w) => (w.missed ? 1 : misOdd(w) ? 0 : 2), pos = (w) => ord.get(w.key || w.name) ?? 1e6;
     const by = new Map(); all.forEach((w) => { const v = w.vendor || "기타"; if (!by.has(v)) by.set(v, []); by.get(v).push(w); });
     by.forEach((ws) => ws.sort((a, b) => rank(a) - rank(b) || pos(a) - pos(b)));
     const odd = list.filter(misOdd).length;
-    dlg.innerHTML = `<form method="dialog"><h3>오늘(${mmdd(TODAY)}) 발주 ${list.length}개</h3><p class="md-sub">${odd || missed.length ? [odd ? `<b class="md-red">추천과 많이 다름 ${odd}</b>` : "", missed.length ? `<b class="md-blue">추천인데 안 넣음 ${missed.length}</b>` : ""].filter(Boolean).join(" · ") + " · 확인 뒤 전송" : "PC의 그룹웨어(MIS)에 넣고 저장해요"}</p><div class="md-list">` +
+    dlg.innerHTML = `<form method="dialog"><h3>오늘(${mmdd(TODAY)}) 발주 ${list.length}개</h3><p class="md-sub">${odd || missed.length ? [odd ? `<b class="md-red">추천과 많이 다름 ${odd}</b>` : "", missed.length ? `<b class="md-blue">추천인데 안 넣음 ${missed.length}</b>` : ""].filter(Boolean).join(" · ") + " · 확인 뒤 전송" : "PC의 그룹웨어(MIS)에 넣고 저장해요"}${since ? `<span class="md-since">${esc(since)}</span>` : ""}</p><div class="md-list">` + extra +
       [...by].map(([v, ws]) => `<div class="md-v">${esc(shortV(v))} <small>${ws.filter((w) => !w.missed).length}${ws.some((w) => w.missed) ? ` · 안 넣음 ${ws.filter((w) => w.missed).length}` : ""}</small></div>` + ws.map((w) => { const o = misOdd(w), d = w.r == null ? "" : w.q - w.r;
         return `<div class="md-row${w.missed ? " miss" : o ? " odd" : ""}"><span class="md-n">${esc(keyItem && keyItem.get(w.name) ? cardName(keyItem.get(w.name)) : shortNm(w.name))}</span><span class="md-r">${w.r == null ? "추천 없음" : `추천 ${w.r}`}</span><span class="md-d">${d ? `${d > 0 ? "+" : ""}${Math.round(d * 10) / 10}` : ""}</span><b class="md-q">${w.missed ? "–" : w.q}</b><small class="md-u">${esc(w.unit)}</small></div>`; }).join("")).join("") +
       `</div><div class="md-btns"><button value="no" class="md-no">취소</button><button value="ok" class="md-ok">GW 전송</button></div></form>`;
     return new Promise((res) => { dlg.addEventListener("close", () => res(dlg.returnValue === "ok"), { once: true }); dlg.returnValue = "no"; dlg.showModal(); dlg.querySelector(".md-list").scrollTop = 0; });
   }
-  function misItems() {
-    const byName = new Map([...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].map((r) => [r.name, r])); // 11/19: FOH 발주 품목도 같이 보냄
-    return Object.entries(todayInput()).filter(([k, v]) => num((v || {}).o) > 0 && (byName.get(k) || {}).code).map(([k, v]) => ({ name: k, q: num(v.o), r: v.r === "" || v.r == null || !isFinite(num(v.r)) ? null : num(v.r), vendor: (byName.get(k) || {}).vendor || "", unit: (byName.get(k) || {}).unit || "" }));
-  }
+  // 보낼 목록 (12/31: 판단은 GWC core 74). 11/19: FOH 발주 품목도 같이 보냄. 품목표가 그대로면 표는 다시 안 만듦
+  let misTm = null;
+  const misT = () => { const f = db["master.foh"], o = db["master.order"]; if (!misTm || misTm.f !== f || misTm.o !== o) misTm = { f, o, T: GWC.appTable([...((f || {}).rows || []), ...((o || {}).rows || [])], TODAY) }; return misTm.T; };
+  const misPlan = (rg) => GWC.appPlan(misT(), todayInput(), TODAY, { known: db.misKnown, rg });
+  const misItems = () => misPlan().lines;
   /* 12/21 전체 점검(11일 중 4일): GW 전송이 끝난 뒤 앱 발주 칸을 고치면 MIS에는 안 들어가는데 막대는 ✓ 그대로였음.
-     PC가 저장 뒤 다시 읽은 MIS 수량(misKnown.q, 품목코드별)과 지금 앱 발주 칸을 견줘 다른 품목을 돌려줌. MIS에서 못 찾은 코드(q 없음)는 mis.js 결과 글이 따로 알림 */
-  function misAfter() {
-    const mk = db.misKnown || {}, q = mk.q || {}, p = db.misPush || {};
-    if (mk.date !== TODAY || !(mk.at >= (p.at || 0))) return [];
-    const inp = todayInput(), out = [], seen = new Set();
-    [...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])].forEach((r) => {
-      if (!r || !r.code || seen.has(r.code) || !(r.code in q)) return; seen.add(r.code);
-      const app = num((inp[r.name] || {}).o) || 0, mis = num(q[r.code]) || 0;
-      if (Math.abs(app - mis) > 1e-9) out.push({ name: r.name, app, mis });
-    });
-    return out;
-  }
+     PC가 저장 뒤 다시 읽은 MIS 수량(misKnown.q, 품목코드별)과 지금 앱 발주 칸을 견줘 다른 품목을 돌려줌. MIS에서 못 찾은 코드(q 없음)는 결과 글이 따로 알림 · 12/31: 보낸 목록에 없던 품목을 새로 넣은 것도 봄 */
+  const misAfter = (p) => GWC.appAfter(misT(), todayInput(), db.misKnown, p || misState().p, TODAY);
   // 자동입력이 안 될 때 MIS에 직접 넣을 목록 (업체별, "품목 수량단위")
-  const misListText = () => {
-    const by = new Map(); misItems().forEach((w) => { const v = w.vendor || "기타"; if (!by.has(v)) by.set(v, []); by.get(v).push(w); });
+  const misListText = (list) => {
+    const by = new Map(); (list || misItems()).forEach((w) => { const v = w.vendor || "기타"; if (!by.has(v)) by.set(v, []); by.get(v).push(w); });
     return [...by].map(([v, ws]) => `[${v}] ${ws.length}개\n` + ws.sort((a, b) => a.name.localeCompare(b.name, "ko")).map((w) => `${w.name} ${w.q}${w.unit}`).join("\n")).join("\n\n");
   };
   // ===== 상태 한 곳에서 (11/16 "상태 머신 헌터": 화면마다 그 자리에서 다시 판단하던 것을 함수 하나로. 목록·전환은 order-src/STATES.md) =====
   // 매장 PC가 살아 있나: 확장(ondemand)은 10분마다 신호 → 20분 안이면 켜짐. 예전 북마크 방식은 2분마다 → 3분. (collect.py·gw-agent도 같은 값 — test/states.mjs가 맞춰 봄)
   const PC_ALIVE = { ondemand: 20 * 60e3, legacy: 180000 };
-  function pcAlive(ondemandMs) { const ag = db.misAgent || {}; return !!ag.at && Date.now() - ag.at < (ag.mode === "ondemand" ? ondemandMs || PC_ALIVE.ondemand : PC_ALIVE.legacy); }
+  function pcAlive(ondemandMs) { const ag = db.misAgent || {}, at = GWC.pcAt(gwD()); /* 12/31: 서버가 PC를 마지막으로 본 때도 봄 */ return !!at && Date.now() - at < (ag.mode === "ondemand" ? ondemandMs || PC_ALIVE.ondemand : PC_ALIVE.legacy); }
   // 발주 GW 전송(misPush) 상태: idle 없음 · run PC가 넣는 중 · wait PC가 꺼져 있어 기다림 · ok 저장 완료 · bad 오류 또는 응답 없음(stale)  (매출 쪽 salesState와 같은 낱말)
   //  응답 없음: 확장은 6분(입력 시작 뒤 12분) 안에 끝내거나 멈춘 곳을 적고 닫음 → 그보다 1분 넘으면(7분·13분). 예전 북마크 방식은 5분
   const MIS_STALE = { pending: 7 * 60e3, running: 13 * 60e3, legacy: 300000, slow: 2 * 60e3 };
@@ -3742,88 +4610,180 @@
     const act = !!p && /pending|running|cancel/.test(p.status), age = act ? Date.now() - (p.startAt || p.at) : 0;
     const stale = act && age > (ag.mode === "ondemand" ? MIS_STALE[p.status === "cancel" ? "running" : p.status] : MIS_STALE.legacy);
     const st = !p ? "idle" : act && !stale ? (agOn ? "run" : "wait") : p.status === "done" ? "ok" : p.status === "error" || stale ? "bad" : "idle";
-    return { st, p, agOn, stale, cancelled: !!p && p.status === "error" && /^⏹/.test(p.text || ""), busy: !!p && /running|cancel/.test(p.status) && !stale, failed: !!p && (p.status === "error" || stale), slow: act && age > MIS_STALE.slow };
+    return { st, p, agOn, stale, cancelled: !!p && p.status === "error" && (/^⏹/.test(p.text || "") || p.code === "cancel"), busy: !!p && /running|cancel/.test(p.status) && !stale, failed: !!p && (p.status === "error" || stale), slow: act && age > MIS_STALE.slow };
   }
-  let misTick = 0;
+  // ===== GW 전송 칸 (12/31 GW 에이전트 2.0: 글과 판단은 GWC, 여기는 그리고 누르는 것만) =====
+  // 서버가 상태 답에 얹어 주는 것: lock 보내기 잠금 단계(있으면 새 서버) · pcAt 매장 PC를 마지막으로 본 때
+  const srv = { lock: "", pcAt: 0 };
+  const gwD = () => (srv.pcAt ? { ...db, _pcSeen: srv.pcAt } : db); // GWC 에 넘기는 자료 = 시트 사본 + PC를 마지막으로 본 때
+  let gwMin = "", gwMinAt = 0, gwHm = null, misUm = null, gwSeen = null; try { gwSeen = JSON.parse(localStorage.getItem("gw-seen")); } catch {} // gwSeen: [확인했어요]를 누른 지난 전송 번호
+  const gwH = () => { const now = Date.now(); if (!gwHm || gwHm.db !== db || now - gwHm.at > 20e3) gwHm = { db, at: now, H: GWC.health(gwD(), now, { minVer: gwMin }) }; return gwHm.H; }; // 20초 안에는 다시 안 셈 (칸을 칠 때마다 그리므로)
+  const misUsual = () => { if (!misUm || misUm.log !== db.gwRuns) misUm = { log: db.gwRuns, st: GWC.runStat(db.gwRuns, Date.now()).push }; return misUm.st; }; // 지난 전송들이 걸린 시간
+  // 카드 첫 줄과 눌러서 보는 창이 같은 값을 보게 한 곳에서 모음
+  function misView() {
+    const now = Date.now(), D = gwD(), ag = db.misAgent || {}, ms = misState(), p = ms.p, pl = misPlan(), end = ms.st === "ok";
+    // 11/17 KM "로딩바 위에 어떤 상황인지 (화면 띄웠고, 넣는중이고, 저장했고)": PC가 적는 단계 글 중 새것 — 확장(misAgent.step: GW 로그인·화면 열기) · 자동 대기(misPush.prog: 넣는 중·저장·확인)
+    const step = ag.step && ag.stepAt > ((p && p.at) || 0) && now - ag.stepAt < 4 * 60e3 ? ag.step : "", prog = p && p.prog && p.progAt && now - p.progAt < 4 * 60e3 && (!step || p.progAt >= (ag.stepAt || 0)) ? p.prog : "";
+    return { now, D, ms, step, pg: prog, prog: prog || step, list: pl.lines, zero: pl.zero, seen: gwSeen, minVer: gwMin, H: p ? null : gwH(), after: end ? misAfter(p) : [],
+      fin: end ? GWC.appFin(D, p, misT(), TODAY, Object.fromEntries(pl.lines.map((w) => [w.code, w.q])), now) : null, slow: ms.st === "run" ? GWC.appSlow(p, D, misUsual(), now) : null };
+  }
+  let misTick = 0, misWas = null, misRm = null, misRest = [];
+  const txt = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
+  // 첫 줄이 두 줄이 되면 카드가 커짐 → 카드 안쪽 폭(room)과 이 폰 글꼴의 글 폭(wide)을 재서 GWC 가 한 줄에 들어가는 가장 자세한 글을 고르게 (창 크기·글꼴이 바뀔 때만 다시 잼)
+  function misFit() {
+    if (!misRm || misRm.w !== innerWidth || !(misRm.room > 0)) {
+      const el = $("misBar"), c = getComputedStyle(el), g = document.createElement("canvas").getContext("2d"), ls = parseFloat(c.letterSpacing) || 0; if (g) g.font = `600 12px ${c.fontFamily}`; /* .mis-s 글씨 */
+      misRm = { w: innerWidth, room: Math.floor(el.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)), wide: g ? (s) => g.measureText(s.replace(/\d/g, "0")).width + s.length * ls + 3 /* 화면 숫자는 폭이 모두 같음(캔버스는 1을 좁게 잼) */ : null };
+    }
+    return { room: misRm.room, wide: misRm.wide };
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { misRm = null; if (API && !$("v-main").hidden) renderMis(); });
   function renderMis() {
     const el = $("misBar"); if (!el) return;
     clearTimeout(misTick); // 11/12: 기다리는 중이면 다시 그림 (시트가 안 바뀌어도 시간 기준 상태가 바뀜)
-    // 11/16: 시간이 지나 "응답 없음"으로 바뀌는 것을 1초 안에 보여 주려고 30초 → 1초 (html이 같으면 다시 안 그림)
-    if (db.misPush && db.misPush.date === TODAY && /pending|running|cancel/.test(db.misPush.status)) misTick = setTimeout(() => { if (!$("v-main").hidden) renderMis(); }, 1000);
+    // 11/16: 시간이 지나 "응답 없음"으로 바뀌는 것을 1초 안에 보여 주려고 30초 → 1초 (html이 같으면 다시 안 그림) · 12/31: 마감 30분 안에는 남은 분을 20초마다
+    const ms0 = misState(), act = !!db.misPush && db.misPush.date === TODAY && /pending|running|cancel/.test(db.misPush.status), left = GWC.leftMin(Date.now());
+    if (act || (left > 0 && left <= 31)) misTick = setTimeout(() => { if (!$("v-main").hidden || $("gwDlg").open) renderMis(); }, act ? 1000 : 20e3);
+    // 다른 화면을 보는 사이 끝났으면 토스트로 알림
+    if (misWas && ms0.p && misWas.id === ms0.p.id && /run|wait/.test(misWas.st) && /ok|bad/.test(ms0.st) && $("v-main").hidden) toast(GWC.pushSay(ms0.p, { now: Date.now() }).head, 6000);
+    misWas = ms0.p ? { id: ms0.p.id, st: ms0.st } : null;
     const tf = $("tileFiles");
     if (preMode || dow(TODAY) === 0 || !API) { el.hidden = true; if (tf) tf.hidden = false; return; }
-    el.hidden = false; if (tf) tf.hidden = true; el.dataset.phase = misState().st;
-    const ag = db.misAgent || {}, ms = misState(), { p, agOn, stale, busy, failed, slow } = ms, list = misItems();
-    if (p && misStopId === p.id && p.status === "running" && Date.now() - misStopAt > 4e3 && Date.now() - misStopAt < 10 * 60e3) { misStopAt = Date.now(); setKey("misPush", { ...p, status: "cancel", cancelAt: Date.now() }); } /* PC가 맡으며 취소를 덮었으면 다시 */
-    const hhmm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
-    const stepNow = ag.step && ag.stepAt > ((p && p.at) || 0) && Date.now() - ag.stepAt < 4 * 60e3 ? ag.step : ""; // 확장 1.7이 적는 지금 단계 (GW 로그인 시도, 경영정보 열기 …)
-    // 11/13 KM: 평소엔 상태 글 없이 버튼만 · 보내서 들어가는 중일 때만 "입력중" · 끝났거나 확인 필요할 때만 결과
-    let st = "", cls = "";
-    if ((ms.st === "run" || ms.st === "wait") && p && p.status === "cancel") { st = "취소하는 중 · 넣던 그룹까지만"; cls = "run"; }
-    else if (ms.st === "run" || ms.st === "wait") { st = ms.st === "run" ? "입력중" : "PC 켜면 자동 입력"; cls = "run"; }
-    else if (ms.cancelled) { st = `⏹ ${hhmm(p.doneAt)} 전송 취소`; cls = ""; }
-    else if (ms.st === "ok" && misAfter().length) { st = `⚠ 전송 뒤 바꾼 수량 ${misAfter().length}개 · 다시 전송`; cls = "bad"; }
-    else if (ms.st === "ok") { st = `✓ ${hhmm(p.doneAt)} 저장 완료 ${p.saved ?? ""}${p.total ? "/" + p.total : ""}개`; cls = "ok"; }
-    else if (ms.st === "bad" && p.status === "error") { st = `⚠ ${hhmm(p.doneAt)} 확인 필요`; cls = "bad"; } // 눌러서 내용 보기 (밑줄)
-    else if (ms.st === "bad") { st = "⚠ PC 응답 없음 · 다시 보내 주세요"; cls = "bad"; }
-    // busy: 넣는 중(running)에만 버튼을 잠금 — 기다리는 중(pending)이어도 다시 누를 수 있게 · failed: 안 됐으면 MIS 직접 입력용 목록 복사 버튼
-    // 11/12: 실패·응답 없음이 아니어도 PC 꺼짐·확장 없음이거나 보낸 지 2분 넘게 안 끝나면 작은 [목록 복사]를 미리 보임 (6~13분 기다리지 않고 직접 넣을 수 있게)
-    const copyCls = failed ? "" : !agOn || slow ? " soft" : null;
+    el.hidden = false; if (tf) tf.hidden = true;
+    const v = misView(), { ms, list, slow } = v, { p, agOn, busy, failed } = ms, now = v.now; el.dataset.phase = ms.st;
+    if (p && misStopId === p.id && p.status === "running" && now - misStopAt > 4e3 && now - misStopAt < 10 * 60e3) { misStopAt = now; setKey("misPush", { ...p, status: "cancel", cancelAt: now }); } /* PC가 맡으며 취소를 덮었으면 다시 */
+    // 11/13 KM: 평소엔 상태 글 없이 버튼만 · 보내서 들어가는 중일 때 · 끝났거나 확인 필요할 때만. 12/31: 한 줄로 결론(까닭·몇 개·몇 초)까지, 누르면 자세히
+    Object.assign(v, misFit()); const ln = GWC.appLine(v.D, now, v), st = ln.st, rest = failed ? GWC.appRemain(list, db.misKnown, p, TODAY) : list;
+    // 11/12: 안 됐으면 [MIS 목록 복사], 실패가 아니어도 PC 꺼짐·확장 없음이거나 평소보다 오래 걸리면 작은 것을 미리 보임 (기다리지 않고 직접 넣을 수 있게) · 12/31: 이미 들어간 품목은 목록에서 뺌, 다 들어갔으면 안 보임
+    const copyCls = ms.st === "ok" || (p && p.mode === "check") ? null : failed ? (rest.length ? "" : null) : !agOn || slow ? " soft" : null;
     // 로딩바 (11/16): 누른 즉시 run → 도는 중 · PC 꺼져 있으면 wait · 끝나면 ok·bad를 잠깐 채우고 접힘
     const lbSt = lbPressed("mis") && (!ms.st || ms.st === "idle") ? "run" : ms.st; // 누른 직후(시트에 적히기 전)만 대신 run
-    // 11/17 KM "로딩바 위에 어떤 상황인지 (화면 띄웠고, 넣는중이고, 저장했고)": PC가 적는 단계 글 중 새것 — 확장(misAgent.step: GW 로그인·화면 열기) · 자동 대기(misPush.prog: 넣는 중·저장·확인)
-    const progNow = p && p.prog && p.progAt && Date.now() - p.progAt < 4 * 60e3 && (!stepNow || p.progAt >= (ag.stepAt || 0)) ? p.prog : "";
-    const lbText = lbSt === "run" ? (ms.st === "idle" ? "폰 → PC로 보내는 중…" : progNow ? progNow + "…" : stepNow ? stepNow + "…" : p && p.status === "pending" ? "PC가 요청 받음 · 그룹웨어 화면 여는 중…" : "PC가 그룹웨어에 넣는 중…")
-      : lbSt === "wait" ? "PC가 켜지면 자동으로 넣어요"
+    const lbText = lbSt === "run" ? (ms.st === "idle" ? "폰 → PC로 보내는 중…" : v.prog ? v.prog + "…" : p && p.status === "pending" ? (now - p.at > 30e3 ? `매장 PC 마지막 신호 ${GWC.appSig(v.D, now)}` : "매장 PC로 보내는 중… 보통 10초 안") : p && p.mode === "check" ? "PC가 MIS를 읽는 중…" : "PC가 그룹웨어에 넣는 중…")
+      : lbSt === "wait" ? `매장 PC 꺼짐 · 마지막 신호 ${GWC.appSig(v.D, now)}`
       : lbSt === "ok" ? (p && p.saved ? `저장 완료 ${p.saved}${p.total ? "/" + p.total : ""}개 · 다시 읽어 확인함` : "저장 완료")
-      : lbSt === "bad" ? (p && p.status === "error" ? (ms.cancelled ? "전송 취소함 · 눌러서 보기" : "확인 필요 · 눌러서 보기") : "PC 응답 없음 · 다시 보내 주세요") : "";
+      : lbSt === "bad" ? (p && p.status === "error" ? (ms.cancelled ? "전송 취소함 · 눌러서 보기" : "확인 필요 · 눌러서 보기") : "PC 응답 없음 · 눌러서 보기") : "";
     // 12/9 KM "발주전송 오류있으면 전송취소 버튼" → "보내는 중만 멈추기": 기다림·넣는 중·응답 없음일 때 [전송 취소]. 이미 저장된 MIS 수량은 그대로
     const canStop = !!p && ((/pending|running/.test(p.status) && (ms.st === "run" || ms.st === "wait" || ms.stale)) || (p.status === "cancel" && ms.stale)); /* 취소가 PC에 안 닿고 시간이 지나면 다시 눌러 끝냄 */
     // 12/11 KM "상단 카드 두개 UI 너무 삐뚤어짐": 옆 Forecast 카드와 같은 뼈대 — 윗줄 [아이콘 | 제목 | 잠금] · 상태 한 줄 · 맨 아래 단추 한 줄.
     //  잠금(버튼 비밀번호)은 단추 줄에서 윗줄 오른쪽(Forecast의 › 자리)으로 · 보내는 중엔 어차피 못 누르는 [GW 전송] 대신 [전송 취소] 하나만(폭 175px에 단추 셋이 넘쳐 잘렸음)
-    const goOff = busy || lbSt === "run" || lbSt === "wait" || !list.length, stopOnly = canStop && goOff;
-    const html = `<div class="mis-h"><span class="ic gw" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></span><span class="mis-t"><b>GW 자동입력</b></span>${pinBtn()}</div>` +
-      (st ? `<span class="mis-s ${cls}${p && (p.status === "error" || (ms.st === "ok" && cls === "bad")) ? " tap" : ""}">${esc(st)}</span>` : "") +
-      (copyCls != null && list.length ? `<button type="button" class="mis-copy${copyCls}" id="misCopy">MIS 목록 복사 · ${list.length}개</button>` : "") +
-      `<span class="mis-act${canStop && !stopOnly ? " two" : ""}">${canStop ? `<button type="button" class="btn ghost" id="misStop">${stopOnly ? "전송 취소" : "취소"}</button>` : ""}<button type="button" class="btn" id="misGo"${goOff ? " disabled" : ""}${stopOnly ? " hidden" : ""}>${canStop && !stopOnly ? "다시 전송" : `GW 전송 ${list.length}`}</button></span>`; /* 응답 없음: [취소] [다시 전송] 두 개가 한 줄에 들어가게 짧게 */
-    if (el.__html !== html) { // 그대로면 다시 안 그림 (로딩바가 매초 끊겨 보이지 않게, 누르던 버튼이 바뀌지 않게)
+    const nGo = list.length || !v.zero.length ? ` ${list.length}` : ` · 지움 ${v.zero.length}`; /* 다 지웠어도 MIS를 0으로 맞추러 보낼 수 있게 (12/31) */
+    const goOff = busy || lbSt === "run" || lbSt === "wait" || !(list.length || v.zero.length), stopOnly = canStop && goOff;
+    const hot = left > 0 && left <= 30 && list.length > 0 && (!p || failed || ms.st === "wait" || !!slow); /* 마감 30분 안인데 아직 안 들어갔으면 제목 자리에 남은 분 (카드 높이는 그대로) */
+    const html = `<div class="mis-h"><span class="ic gw" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg></span><span class="mis-t"><b${hot ? ' class="hot"' : ""}></b></span>${pinBtn()}</div>` +
+      (st ? `<span class="mis-s ${ln.cls}${ln.tap ? " tap" : ""}"${ln.tap ? ' role="button" tabindex="0"' : ""}><span></span></span>` : "") +
+      (copyCls != null && rest.length ? `<button type="button" class="mis-copy${copyCls}" id="misCopy">MIS 목록 복사 · ${rest.length}개</button>` : "") +
+      `<span class="mis-act${canStop && !stopOnly ? " two" : ""}">${canStop ? `<button type="button" class="btn ghost" id="misStop">${stopOnly ? "전송 취소" : "취소"}</button>` : ""}<button type="button" class="btn" id="misGo"${goOff ? " disabled" : ""}${stopOnly ? " hidden" : ""}>${canStop && !stopOnly ? "다시 전송" : `GW 전송${nGo}`}</button></span>`; /* 응답 없음: [취소] [다시 전송] 두 개가 한 줄에 들어가게 짧게 */
+    if (el.__html !== html) { // 그대로면 다시 안 그림 (로딩바가 매초 끊겨 보이지 않게, 누르던 버튼이 바뀌지 않게). 초·분이 바뀌는 두 글은 아래에서 글자만 (12/31)
       el.__html = html; el.innerHTML = html;
       bindPin(el);
-      el.querySelector(".mis-s.tap")?.addEventListener("click", () => { const d = ms.st === "ok" ? misAfter() : []; alert(d.length ? `GW 전송 뒤 앱에서 바꾼 수량 ${d.length}개 (MIS에는 안 들어감)\n[GW 전송]을 다시 누르면 맞춰져요\n\n` + d.map((x) => `${x.name}  앱 ${x.app} · MIS ${x.mis}`).join("\n") : p.text || ""); });
-      el.querySelector("#misCopy")?.addEventListener("click", async () => {
-        const t = misListText();
-        try { await navigator.clipboard.writeText(t); toast("복사했어요 · MIS 주문등록에 이 목록대로 넣어 주세요"); }
-        catch (e) { prompt("길게 눌러 복사하세요", t); }
-      });
+      const s = el.querySelector(".mis-s.tap"); if (s) { s.addEventListener("click", misSheet); s.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); misSheet(); } }); }
+      el.querySelector("#misCopy")?.addEventListener("click", () => misCopy(misRest));
       el.querySelector("#misStop")?.addEventListener("click", () => misStop());
-      el.querySelector("#misGo").addEventListener("click", async () => {
-        const now = misItems();
-        if (!now.length || !(await unlock())) return;
-        /* 12/11: 확인 창을 보는 동안 PC가 곧 읽을 칸(오늘 발주·품목표·지난 대조값)을 서버 거울에 올려 둠 (읽기만 · 자료는 안 받음 · 옛 서버면 그냥 읽기) */
-        if (API) fetch(withKey(API + "?api=1&warm=1&keys=" + encodeURIComponent(["input." + TODAY, "master.foh", "master.order", "misKnown"].join(",")) + "&t=" + Date.now())).catch(() => {});
-        if (!(await misGapConfirm(now))) return;
-        if (!(await misConfirm(now))) return;
-        lbPress.mis = Date.now(); renderMis(); // 누른 즉시 막대·버튼 잠금 (시트에 적히기까지 1~2초)
-        { const ik = "input." + TODAY; for (let i = 0; i < 40 && (inflight[ik] || pend.set[ik]); i++) await new Promise((r) => setTimeout(r, 200)); // 12/5: PC가 전송을 받자마자 발주 칸을 읽음 → 마지막 수량 저장이 시트에 닿은 뒤에 적음
-          /* 12/11: 8초가 지나도 수량 저장이 안 끝났으면(신호 약함) 전송을 적지 않음 — 예전엔 5초 뒤 그냥 적어서, PC가 옛 수량을 읽어 MIS에 넣을 수 있었음(개수는 같아 '저장 완료'로 보임) */
-          if (inflight[ik] || pend.set[ik]) { lbPress.mis = 0; renderMis(); toast("발주 수량을 아직 저장하는 중이에요 · 신호를 확인하고 다시 눌러 주세요"); return; } }
-        setKey("misPush", { date: TODAY, id: Date.now(), at: Date.now(), status: "pending", n: now.length });
-        misFastUntil = Date.now() + 8 * 60e3; // 11/17: 단계 글을 끝까지 보이게 (결과가 나오면 바로 멈춤)
-        toast(agOn ? "GW 전송했어요 · 1분 안에 결과가 떠요" : "보냈어요 · PC에서 자동 대기를 켜면 바로 넣어요");
-      });
+      el.querySelector("#misGo").addEventListener("click", misGo);
     }
-    lbar(el, "mis", lbSt, lbText, misPct(lbSt, ms, p, progNow, stepNow));
+    txt(el.querySelector(".mis-t b"), hot ? `마감 ${left}분 전` : "GW 자동입력"); txt(el.querySelector(".mis-s > span"), st); misRest = rest;
+    lbar(el, "mis", lbSt, lbText, misPct(lbSt, ms, p, v.pg, v.step));
+    if ($("gwDlg").open) misDraw(v);
+  }
+  async function misCopy(list) {
+    const t = misListText(list);
+    try { await navigator.clipboard.writeText(t); toast("복사했어요 · MIS 주문등록에 이 목록대로 넣어 주세요"); }
+    catch (e) { prompt("길게 눌러 복사하세요", t); }
+  }
+  // 눌러서 보는 창 (12/31, 예전 alert 자리): 까닭 · 할 일 · 마감까지 · 자세히. 열어 둔 사이 상태가 바뀌면 같이 바뀜
+  //  뼈대(제목·남은 시간·본문·단추)는 app-body.html 에 있고 바뀐 곳만 갈아 끼움: 매초 도는 글 때문에 누르던 단추·읽던 자리·펼친 글이 안 사라지게
+  function misSheet() { const dlg = $("gwDlg"); misDraw(); if (dlg.showModal && !dlg.open) { dlg.showModal(); $("gwBody").scrollTop = 0; } }
+  function misDraw(v0) {
+    const dlg = $("gwDlg"), v = v0 || Object.assign(misView(), misFit());
+    const s = GWC.appSheet(v.D, v.now, v), p = v.ms.p, rest = GWC.appRemain(v.list, db.misKnown, p, TODAY), g = p && s.code === "unknown" ? gwGuess[p.id] : null;
+    if (!s.head) { if (dlg.open) dlg.close(); return; }
+    if (p && s.code === "unknown") gwAsk(p);
+    const L = s.left, bs = [], b = (id, t, cls) => bs.push(`<button type="${id === "x" ? "submit" : "button"}" class="${cls || "md-no"}" data-gw="${id}">${esc(t)}</button>`), put = (el, h) => { if (el.__html === h) return false; el.__html = h; el.innerHTML = h; return true; };
+    if (s.copy && rest.length) b("copy", `MIS 목록 복사 · ${rest.length}개`); if (misCanCheck() && p && /ok|bad/.test(v.ms.st)) b("check", "MIS와 대조");
+    if (!p) b("board", "GW 상황판 보기"); if (s.code === "pair") b("dev", "기기 등록 보기"); if (s.seen) b("seen", "확인했어요", "md-ok"); else b("x", "닫기"); if (s.again) b("again", "다시 보내기", "md-ok");
+    if (!dlg.showModal) { alert([s.head, s.do, ...s.rows.map((r) => `${r.t}: ${r.x}`), s.raw].filter(Boolean).join("\n\n")); return; }
+    txt($("gwT"), s.head.replace(/ · /g, "\u00a0· ")); /* 줄이 바뀌어도 가운뎃점이 줄 앞에 오지 않게 */ $("gwT").className = s.lv ? "bad" : ""; const lt = L == null || L <= -600 ? "" : L > 0 ? `주문 마감(14:30)까지 ${GWC.dur(L * 60e3)}` : "주문 마감(14:30)이 지났어요"; $("gwL").hidden = !lt; $("gwL").className = `gw-left${L > 0 && L <= 30 ? " hot" : ""}`; txt($("gwL"), lt);
+    const body = $("gwBody"), y = body.scrollTop, op = body.querySelector("details")?.open;
+    if (put(body, (s.do ? `<p class="gw-do"><b>할 일</b>${esc(s.do)}</p>` : "") + (g ? `<p class="gw-do guess"><b>추정</b>${esc(g)}</p>` : "") +
+      (s.rows.length ? `<dl class="gw-dl">${s.rows.map((r) => `<div><dt>${esc(r.t || "알림")}</dt><dd>${esc(r.x)}</dd></div>`).join("")}</dl>` : "") +
+      (s.raw ? `<details class="gw-raw"${p && p.res ? "" : " open"}><summary>매장 PC가 적은 글 그대로</summary><pre>${esc(s.raw)}</pre></details>` : ""))) { const d = body.querySelector("details"); if (d && op != null && dlg.open) d.open = op; body.scrollTop = y; }
+    $("gwBtns").className = `gw-btns${bs.length % 2 ? " odd" : ""}`; put($("gwBtns"), bs.join("")); dlg.__rest = rest;
+  }
+  $("gwDlg").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-gw]"), k = b && b.dataset.gw; if (!k || k === "x") return; if (k === "copy") { misCopy($("gwDlg").__rest); return; }
+    $("gwDlg").close();
+    if (k === "again") misGo(); if (k === "check") misCheck(); if (k === "board") go("report:hlth"); if (k === "dev") go("dev");
+    if (k === "seen") { gwSeen = (db.misPush || {}).id; try { localStorage.setItem("gw-seen", JSON.stringify(gwSeen)); } catch {} renderMis(); }
+  });
+  // 까닭을 모르는 멈춤: 서버(action "gw")의 AI 진단이 있으면 '추정'으로 보임(규칙으로 낸 답은 이 창의 글과 같으므로 안 보임). 한 전송에 한 번만, 새 서버에만 물음
+  const gwGuess = {};
+  async function gwAsk(p) {
+    if (!srv.lock || p.id in gwGuess) return; gwGuess[p.id] = null;
+    try { const j = await apiPost({ action: "gw", ask: GWC.mask(p.text, 200) }); if (j && j.ok && j.by && j.by !== "rule" && j.say) { gwGuess[p.id] = [j.say, j.do || j.act].filter(Boolean).join(" · "); if ($("gwDlg").open) misDraw(); } } catch {}
+  }
+  // 자정을 넘겨 열려 있던 화면: 오늘(TODAY)이 어제라 이대로 보내면 어제 발주로 적힘 → 넣은 값을 챙기고 새로 고침 (12/31)
+  function dayTurn() {
+    if (iso(new Date()) === TODAY) return false;
+    try { sessionStorage.setItem("gw-day", "1"); } catch {} savePend(); lsSaveNow(); location.reload(); return true;
+  }
+  // [GW 전송]: 날짜 → 보낼 수 없는 수량 → 비밀번호 → 방금 보낸 것과 같나 → 평소와 다른 것 → 목록 확인 → 확인한 그대로(req) 적음
+  let misGoing = false;
+  async function misGo() { if (misGoing) return; misGoing = true; try { await misGo1(); } finally { misGoing = false; } }
+  async function misGo1() {
+    if (dayTurn()) return; const p0 = misPlan(); if (!p0.lines.length && !p0.zero.length) return;
+    if (p0.stop.length) { await misAsk({ title: "보낼 수 없는 수량이 있어요", sub: "고친 뒤 다시 [GW 전송]", rows: p0.stop.map((x) => ({ k: "stop", n: misNm(x), sub: x.why, tag: String(x.q) })), back: "돌아가서 고치기" }); return; }
+    if (!(await unlock())) return;
+    /* 12/11: 확인 창을 보는 동안 PC가 곧 읽을 칸(오늘 발주·품목표·지난 대조값)을 서버 거울에 올려 둠 (읽기만 · 자료는 안 받음 · 옛 서버면 그냥 읽기) */
+    if (API) fetch(withKey(API + "?api=1&warm=1&keys=" + encodeURIComponent(["input." + TODAY, "master.foh", "master.order", "misKnown"].join(",")) + "&t=" + Date.now())).catch(() => {});
+    const rg = GWC.appRanges(db, misT(), TODAY), pl = misPlan(rg), last = GWC.appDiff(GWC.appLast(db, TODAY), GWC.appReq(pl, TODAY, rg, []), Date.now());
+    if (last && !last.n && last.ms < 2 * 60e3 && !(await misAsk({ title: "방금 보낸 것과 같아요", lines: [`${GWC.hhmm(last.at)}에 모두 넣었고, 그 뒤로 바뀐 품목이 없어요.`], go: "그래도 보내기", back: "닫기" }))) return;
+    if (!(await misGapConfirm(pl.lines, pl))) return;
+    if (!(await misConfirm(pl.lines, pl, last))) return;
+    lbPress.mis = Date.now(); renderMis(); // 누른 즉시 막대·버튼 잠금 (시트에 적히기까지 1~2초)
+    { const ik = "input." + TODAY; for (let i = 0; i < 40 && (inflight[ik] || pend.set[ik]); i++) await new Promise((r) => setTimeout(r, 200)); // 12/5: PC가 전송을 받자마자 발주 칸을 읽음 → 마지막 수량 저장이 시트에 닿은 뒤에 적음
+      /* 12/11: 8초가 지나도 수량 저장이 안 끝났으면(신호 약함) 전송을 적지 않음 — 예전엔 5초 뒤 그냥 적어서, PC가 옛 수량을 읽어 MIS에 넣을 수 있었음(개수는 같아 '저장 완료'로 보임) */
+      if (inflight[ik] || pend.set[ik]) { lbPress.mis = 0; renderMis(); toast("발주 수량을 아직 저장하는 중이에요 · 신호를 확인하고 다시 눌러 주세요"); return; } }
+    if (dayTurn()) return;
+    const id = Date.now(), okd = pl.warn.filter((w) => w.k !== "nocode").map((w) => w.code);
+    if (await misSend({ date: TODAY, id, at: id, status: "pending", n: pl.lines.length, mode: "", req: { ...GWC.appReq(pl, TODAY, rg, okd), id } })) toast(pcAlive() ? "GW 전송했어요 · 1분 안에 결과가 떠요" : "보냈어요 · 매장 PC와 크롬이 켜지면 바로 넣어요");
+  }
+  // [MIS와 대조] (12/31): 넣지 않고 읽어서 견주기만. 새 서버이고 매장 PC가 이 요청을 아는 새 스크립트로 한 번이라도 넣었을 때만 보임 (옛 스크립트는 보통 전송으로 넣어 버림)
+  const misCanCheck = () => !!srv.lock && (!!(db.misPush || {}).sv || GWC.runList(db.gwRuns).some((r) => r.k === "push" && r.v));
+  async function misCheck() {
+    if (dayTurn() || !(await unlock())) return; const b = GWC.appBase(misState().p); if (!b) return;
+    const r = b.req && b.req.items ? b.req : GWC.appReq(misPlan(), TODAY, {}, []), id = Date.now(); lbPress.mis = id;
+    if (await misSend({ date: TODAY, id, at: id, status: "pending", n: r.n, mode: "check", req: { ...r, id }, prev: { id: b.id, status: b.status, doneAt: b.doneAt, saved: b.saved, total: b.total, code: b.code } })) toast("MIS와 대조하는 중이에요 · 넣지는 않아요");
+  }
+  async function misSend(v) {
+    misFastUntil = Date.now() + 8 * 60e3; // 11/17: 단계 글을 끝까지 보이게 (결과가 나오면 바로 멈춤)
+    const r = await (misPutP = misPut(v)); lbPress.mis = 0; renderMis(); if (r === "ok") return true;
+    toast(r === "lock" ? LOCK_SAY : r === "other" ? "다른 폰이 방금 보낸 전송이 있어요 · 그 결과를 보여 드려요" : r === "no" ? "서버가 받지 않았어요 · 폰 날짜·시각을 확인하고 새로 고친 뒤 다시 눌러 주세요" : "못 보냈어요 · 신호를 확인하고 다시 눌러 주세요", 6000); return false;
+  }
+  // 전송 요청 적기 (12/31): 칸마다 합치는 길(merge)이 아니라 통째로 — 보낸 목록과 지문이 앞 전송 것과 안 섞이게. 대기열에도 안 둠 → 신호가 없어 못 보냈으면 그 자리에서 알고, 한참 뒤 저절로 떠나지 않음
+  let misPutting = null, misPutP = Promise.resolve();
+  async function misPut(v) {
+    const was = clone(db.misPush), t0 = Date.now(), take = (x) => { const c = db.misPush; db.misPush = x = c && c.id === x.id && c.status !== "pending" ? c : x; /* 답을 기다리는 사이 매장 PC가 벌써 맡았으면(상태 답이 먼저 옴) 되돌리지 않음 */ syncBase.misPush = clone(x); sentSeq.misPush = ++opSeq; lsSave(); }; let why = "net";
+    if (pend.set.misPush) pendDone("misPush"); misPutting = v; db.misPush = v; lsSave(); renderMis();
+    try {
+      for (let i = 0; i < 3 && Date.now() - t0 < 45e3; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 1500 * i));
+        try { const d = await apiCall({ action: "set", key: "misPush", value: { ...v, sent: Date.now() } }), x = (d && d.misPush) || v; take(x); return x.id === v.id ? "ok" : x.id > v.id ? "other" : "no"; /* sent: 부친 때(이 폰 시계) → 서버가 늦게 온 옛 요청과 시계가 늦은 폰을 가림 */ } catch (e) { if (e && e.lock) { why = "lock"; break; } }
+        try { const x = ((await statusGet(1)).status || {}).misPush; if (x && x.id === v.id) { take({ ...v, ...x }); return "ok"; } } catch {} /* 답만 못 받고 시트에는 닿았을 수 있음 → 있으면 다시 안 보냄 */
+      }
+      if (was) db.misPush = was; else delete db.misPush; lsSave(); return why;
+    } finally { misPutting = null; }
   }
   // 전송 취소 (12/9 KM): PC가 아직 안 맡았으면(pending·응답 없음) 바로 끝냄. 넣는 중이면 status "cancel" → PC(mis-agent·mis.js)가 다음 주문그룹 전에 멈추고 결과를 적음
   //  PC가 맡는 순간과 겹쳐 "cancel"이 "running"으로 덮이면 renderMis가 한 번 더 적음(misStopId)
   let misStopId = null, misStopAt = 0;
-  function misStop() {
+  async function misStop() {
+    await misPutP; /* 방금 누른 전송이 시트에 닿은 뒤에 (먼저 닿은 취소를 전송이 덮지 않게) */
     const ms = misState(), p = ms.p; if (!p || !/pending|running|cancel/.test(p.status) || (p.status === "cancel" && !ms.stale)) return;
     const pcOn = p.status === "running" && !ms.stale;
     if (!confirm(pcOn ? "GW 전송을 멈출까요?\n지금 넣는 주문그룹까지만 넣고 멈춰요. 이미 저장된 MIS 수량은 그대로예요." : "GW 전송을 취소할까요?\n" + (ms.stale ? "PC가 끝을 못 냈어요. MIS 주문현황에서 들어갔는지 확인해 주세요." : "PC가 아직 시작 전이라 MIS는 그대로예요."))) return;
     misStopId = p.id; misStopAt = Date.now();
     if (pcOn) setKey("misPush", { ...p, status: "cancel", cancelAt: Date.now() });
-    else setKey("misPush", { ...p, status: "error", doneAt: Date.now(), text: ms.stale ? "⏹ 전송 취소함 · PC가 끝을 못 낸 전송\nMIS 주문현황에서 들어갔는지 확인해 주세요" : "⏹ 전송 취소함 · PC가 시작하기 전\nMIS에 아무것도 안 넣었어요" });
+    else setKey("misPush", { ...p, status: "error", doneAt: Date.now(), code: "cancel", text: ms.stale ? "⏹ 전송 취소함 · PC가 끝을 못 낸 전송\nMIS 주문현황에서 들어갔는지 확인해 주세요" : "⏹ 전송 취소함 · PC가 시작하기 전\nMIS에 아무것도 안 넣었어요" });
     toast(pcOn ? "멈추라고 보냈어요 · 넣던 그룹까지만" : "전송을 취소했어요");
   }
   const todayInput = () => { const t = db["input." + TODAY] || {}; return t; };
@@ -5801,6 +6761,10 @@
     if (document.activeElement !== $("wkIn")) $("wkIn").value = Math.round(weekendPlus() * 100);
     try { renderTop(); } catch (e) {}
     locSumUpdate();
+    if (srv.lock && !$("stDev")) { // 기기 등록 줄(12/31): 이 기능을 아는 새 서버일 때만 GW 상황판 줄 아래에
+      const a = $("stPc").closest(".st-row"), n = a.cloneNode(true); n.dataset.go = "dev"; n.querySelector("svg").innerHTML = '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'; n.querySelector("b").textContent = "기기 등록 · 보내기 잠금"; n.querySelector("small").id = "stDev"; n.querySelector("em").id = "stDevB"; a.after(n);
+    }
+    if (srv.lock && gwTk && Date.now() - devAt > 60e3) devPost({ list: 1 }).then(() => { if (!$("v-set").hidden) fill(); });
     const need = [];
     const fill = () => {
       need.length = 0;
@@ -5813,8 +6777,9 @@
       put("stRecipe", mc || "레시피와 매출현황을 올리면 연결을 확인해요", ingBad ? String(ingBad) : "", 1);
       const c = lcCfg(), lk = lcDays()[0], lr = lk ? db[lk] : null, ln = lr ? Object.values(lr.why || {}).reduce((t, w) => t + (w.items != null ? w.items : lcUniq(w.miss).length), 0) : 0;
       put("stLc", `${c.on ? "켬" : "꺼짐"} · ${c.lunch ? `런치 ${c.lunch} · ` : ""}마지막 확인 ${c.time}${lr ? ` · ${lk.slice(15).replace("-", "/")} ${(lr.x || []).length ? "X " + lr.x.length : ln ? "빠짐 " + ln : "이상 없음"}` : ""}`, "");
-      const ag = db.misAgent || {}, ago = ag.at ? Math.round((Date.now() - ag.at) / 60e3) : null, hs = $("hlthSum").textContent, hBad = /확인 필요/.test(hs);
+      const ag = db.misAgent || {}, pcT = GWC.pcAt(gwD()), ago = pcT ? Math.round((Date.now() - pcT) / 60e3) : null, hs = $("hlthSum").textContent, hBad = /확인 필요/.test(hs);
       add("report:hlth", ag.auto === 0 ? "매장 PC 자동 수집이 꺼져 있음" : `GW 상황판 ${hs}`, put("stPc", `${ago == null ? "매장 PC 신호 없음" : `매장 PC 신호 ${ago < 60 ? ago + "분" : Math.round(ago / 60) + "시간"} 전`}${ag.auto === 0 ? " · 자동 수집 꺼짐" : ""}${hs ? " · " + hs : ""}`, ag.auto === 0 || hBad ? "확인" : ""));
+      if (srv.lock) { const w = ((dev || {}).wait || []).length; add("dev", w ? "승인을 기다리는 기기가 있음" : "이 폰을 등록해야 발주를 보낼 수 있음", put("stDev", `${gwTk ? "이 폰 등록됨" : "이 폰은 등록 전"} · 잠금 ${(DEV_MODE.find((x) => x[0] === srv.lock) || ["", "끔"])[1]}`, w ? `승인 ${w}` : !gwTk && srv.lock === "on" ? "등록" : "")); }
       const acc = $("rAcc").textContent.trim();
       put("stAcc", acc && acc !== "–" ? `이번 주 ${acc}${$("rDelta").textContent ? " · " + $("rDelta").textContent.trim() : ""}` : "채점할 기록이 아직 없어요", "");
       put("stLearn", $("xpPct").textContent ? `데이터 학습량 ${$("xpPct").textContent.replace(/(\d+)\.\d+%/, "$1%")}${$("learnRange").textContent ? " · " + $("learnRange").textContent : ""}` : "", "");
@@ -6931,8 +7896,8 @@
   //  앱에서 막는 잠금 — 시트 자체를 잠그는 건 가게 키(APP_KEY)
   const LS_PIN = "order-calc-pin";
   const pinHash = async (salt, pin) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + pin)))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const pinOn = () => !!(db.btnLock && db.btnLock.hash);
-  const pinOk = () => { try { return pinOn() && localStorage.getItem(LS_PIN) === db.btnLock.hash; } catch { return false; } };
+  const pinOn = () => !!(db.btnLock && (db.btnLock.hash || db.btnLock.on)); // on: 보내기 잠금을 켠 서버는 번호의 지문을 안 줌 (12/31) → 등록한 폰이면 통과
+  const pinOk = () => { try { return pinOn() && (db.btnLock.hash ? localStorage.getItem(LS_PIN) === db.btnLock.hash : !!gwTk); } catch { return false; } };
   const rememberPin = (h) => { try { localStorage.setItem(LS_PIN, h); } catch {} };
   async function newPin(title) {
     const v = prompt(title); if (v == null) return false;
@@ -6949,11 +7914,72 @@
     if (!pinOn() && !pulled) await pull(true);
     if (pinOk()) return true;
     if (!pinOn()) { if (!pulled) { toast("시트에 연결한 뒤 다시 눌러 주세요"); return false; } return newPin("비밀번호를 넣어주세요"); }
+    if (!db.btnLock.hash) return askDev(true); // 잠금을 켠 뒤에는 번호를 서버가 봄 = 이 폰 등록
     const v = prompt("비밀번호를 넣어주세요"); if (v == null) return false;
     const h = await pinHash(db.btnLock.salt, v.trim());
     if (h !== db.btnLock.hash) { toast("비밀번호가 달라요"); return false; }
-    rememberPin(h); return true;
+    rememberPin(h); if (srv.lock && !gwTk) devPin(v.trim()); return true; // 새 서버면 맞힌 김에 이 폰 등록까지 (다음에 또 안 묻게)
   }
+  // ---------- 기기 등록 · 보내기 잠금 (12/31) ----------
+  //  주소가 공개라 누구나 쓸 수 있던 것을, 등록한 폰·매장 PC만 발주에 닿는 칸을 쓰게 함. 폰은 버튼 비밀번호 한 번, 매장 PC는 화면에 뜬 번호를 폰에서 승인.
+  //  단계: 끔 · 지켜보기(막지 않고 '막았을 것'만 셈) · 켬. 켜는 것은 KM이 누름. 규칙과 막기는 서버가 함 (GWC 60_lock)
+  const DEV_MODE = [["off", "끔", "누가 써도 그대로 받아요"], ["log", "지켜보기", "막지는 않고, 등록 안 된 기기가 쓴 횟수만 세요"], ["on", "켬", "등록한 폰과 매장 PC만 발주를 보내고 고칠 수 있어요"]];
+  const DEV_WHO = { phone: "폰", pc: "매장 PC", helper: "도우미" };
+  let dev = null, devAt = 0, devSay = "", devMe = "", devT = 0; // dev: 서버가 준 목록 { mode, devs, wait, log } · devMe: 이 폰의 줄 번호(표 지문 앞 8자)
+  const devName = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? "아이폰" : /iPad/.test(u) ? "아이패드" : /Android/.test(u) ? "안드로이드 폰" : "컴퓨터"; };
+  // 비밀번호 → 표. 맞으면 이 기기에만 둠 → { ok, say }
+  async function devPin(pin, name) {
+    let j = null; try { j = await apiPost({ action: "pair", pin, name: name || devName() }); } catch {}
+    if (j && j.ok && j.tk) { setTk(j.tk); if (j.mode) srv.lock = j.mode; dev = null; devAt = 0; devMe = ""; if (pendLeft()) flush(); return { ok: true }; }
+    return { ok: false, say: !j ? "서버에 닿지 않아요 · 신호를 확인해 주세요" : j.why === "wait" ? `여러 번 틀려서 ${GWC.dur(j.wait)} 쉬어요` : j.why === "pin" ? "비밀번호가 달라요" : j.why === "nopin" ? "GW 자동입력 카드의 자물쇠에서 비밀번호를 먼저 정해 주세요" : j.error || "등록하지 못했어요" };
+  }
+  function devJoin() { // 등록 창 → 등록했으면 true
+    const dlg = $("devDlg");
+    if (!dlg.showModal) { const v = prompt("이 폰을 등록해요 · 버튼 비밀번호를 넣어 주세요"); return v == null ? Promise.resolve(false) : devPin(v.trim()).then((r) => { if (!r.ok) toast(r.say); return r.ok; }); }
+    dlg.innerHTML = `<form method="dialog"><h3>이 폰을 등록해 주세요</h3><p class="mw-sub">등록한 폰만 발주를 보낼 수 있어요. 한 번만 하면 돼요.</p><div class="dv-in"><label>버튼 비밀번호<input type="password" id="dvPin" inputmode="numeric" maxlength="8" autocomplete="off" class="set-text"></label><label>폰 이름<input type="text" id="dvName" maxlength="20" value="${esc(devName())}" class="set-text"></label><p class="dv-err" id="dvErr" role="alert"></p></div><div class="md-btns"><button type="button" class="md-no" id="dvNo">나중에</button><button type="submit" class="md-ok" id="dvOk">등록</button></div></form>`;
+    return new Promise((res) => {
+      let ok = false; dlg.addEventListener("close", () => res(ok), { once: true }); $("dvNo").onclick = () => dlg.close();
+      dlg.querySelector("form").onsubmit = async (e) => {
+        e.preventDefault(); const v = $("dvPin").value.trim(); if (!v) { $("dvErr").textContent = "비밀번호를 넣어 주세요"; return; }
+        $("dvOk").disabled = true; const x = await devPin(v, $("dvName").value.trim()); $("dvOk").disabled = false; if (!x.ok) { $("dvErr").textContent = x.say; $("dvPin").select(); return; }
+        ok = true; dlg.close(); toast("이 폰을 등록했어요"); if (!$("v-dev").hidden) renderDev();
+      };
+      dlg.showModal(); $("dvPin").focus();
+    });
+  }
+  // 목록 · 승인 · 지우기 · 단계 바꾸기: 답은 모두 지금 목록
+  async function devPost(b) {
+    let j = null; try { j = await apiPost({ action: "pair", ...b }); } catch {}
+    devAt = Date.now(); devSay = "";
+    if (j && j.ok) { dev = j; if (j.mode) srv.lock = j.mode; if (!devMe) try { devMe = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(gwTk)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 8); } catch {} }
+    else if (j && j.lock) { setTk(""); dev = null; devSay = "이 폰의 등록이 지워졌어요 · 다시 등록해 주세요"; }
+    else devSay = j && j.error ? j.error : "서버에 닿지 않아요 · 신호를 확인해 주세요";
+    if (!$("v-dev").hidden) renderDev(); return j;
+  }
+  function renderDev() {
+    const el = $("devBody"), now = Date.now(), reg = !!gwTk, d = reg && dev ? dev : null, W = d ? d.wait || [] : [], L = d ? d.devs || [] : [], me = L.find((x) => x.id === devMe), g = d ? GWC.appLock(d.log, now) : null;
+    clearTimeout(devT); if (reg) { if (now - devAt > 4e3) devPost({ list: 1 }); devT = setTimeout(() => { if (!$("v-dev").hidden && !document.hidden) renderDev(); }, 5e3); } // 매장 PC에서 막 신청한 번호가 바로 보이게
+    const row = (x, sub, b) => `<div class="cell kv dv-r"><span>${esc(x.name || DEV_WHO[x.who || x.role])}<small>${esc(sub)}</small></span>${b}</div>`;
+    const html = `<div class="sect"><span>이 폰</span></div><div class="group">${reg ? row({ name: me ? me.name : devName() }, "발주를 보내고 고칠 수 있는 폰이에요", '<b class="ok">등록됨</b>') : row({ name: "아직 등록 전" }, "버튼 비밀번호를 한 번 넣으면 등록돼요", '<button type="button" class="btn" data-dv="join">등록</button>')}</div>` + (devSay ? `<p class="dv-err">${esc(devSay)}</p>` : "") +
+      (W.length ? `<div class="sect"><span>승인을 기다리는 기기</span></div><div class="group">${W.map((x) => row(x, `${DEV_WHO[x.role] || "기기"} · ${GWC.ago(now - x.at)}`, `<b class="dv-code">${esc(x.code)}</b><button type="button" class="btn" data-dv="okay" data-id="${esc(x.id)}">승인</button>`)).join("")}</div><p class="dv-note">매장 PC 화면에 보이는 번호와 같을 때만 승인해 주세요</p>` : "") +
+      (d ? `<div class="sect"><span>등록한 기기</span><small>${L.length}대</small></div><div class="group">${L.map((x) => row(x, `${DEV_WHO[x.who] || "기기"} · 마지막 사용 ${x.last ? GWC.ago(now - x.last) : "모름"}`, x.id === devMe ? '<b class="mut">이 폰</b>' : `<button type="button" class="btn ghost" data-dv="drop" data-id="${esc(x.id)}">지우기</button>`)).join("") || '<div class="empty">등록한 기기가 없어요</div>'}</div>` +
+        `<div class="sect"><span>보내기 잠금</span></div><div class="set-card pad"><div class="dv-seg" role="group" aria-label="보내기 잠금 단계">${DEV_MODE.map(([k, t]) => `<button type="button" data-dv="mode" data-id="${k}" aria-pressed="${srv.lock === k}">${t}</button>`).join("")}</div><p class="set-note">${esc((DEV_MODE.find((x) => x[0] === srv.lock) || ["", "", ""])[2])}</p>` +
+        `<p class="set-note">${g.n ? `지난 7일 동안 등록 안 된 기기가 쓴 것 <b>${GWC.comma(g.n)}번</b> · ${g.rows.slice(0, 3).map((x) => `${esc(x.t)} ${GWC.comma(x.n)}`).join(" · ")}` : "지난 7일 동안 등록 안 된 기기가 쓴 것은 없어요"}</p></div>` : "");
+    if (el.__html !== html) { el.__html = html; el.innerHTML = html; }
+  }
+  $("devBody").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-dv]"), k = b && b.dataset.dv, id = b && b.dataset.id, L = (dev || {}).devs || []; if (!b || b.disabled) return;
+    if (k === "join") { askDev(true); return; }
+    if (k === "drop" && !(await misAsk({ title: "이 기기를 지울까요?", lines: [`${(L.find((x) => x.id === id) || {}).name || "기기"} · 지우면 그 기기는 다시 등록해야 써요`], go: "지우기", back: "그대로 두기" }))) return;
+    if (k === "mode") {
+      if (id === srv.lock) return; const n = (w) => L.filter((x) => x.who === w).length, hit = GWC.appLock((dev || {}).log, Date.now()).n;
+      if (id === "on" && !(await misAsk({ title: "보내기 잠금을 켤까요?", lines: [`등록한 기기만 발주를 보내고 고칠 수 있어요. 지금 폰 ${n("phone")}대 · 매장 PC ${n("pc")}대예요.`, ...(hit ? [`지난 7일 동안 등록 안 된 기기가 쓴 것이 ${hit}번 있어요. 그 기기들은 등록해야 다시 쓸 수 있어요.`] : [])], go: "켜기", back: "그대로 두기" }))) return;
+      const j = await devPost({ mode: id });
+      if (j && !j.ok && j.why === "nopc") misAsk({ title: "매장 PC를 먼저 등록해 주세요", lines: ["등록한 매장 PC가 없어서 지금 켜면 GW 전송이 막혀요.", "매장 PC의 GW Agent 창에서 기기 등록을 누르면 이 화면에 번호가 떠요."], back: "알겠어요" }); else if (j && j.ok) toast("저장했어요");
+      return;
+    }
+    b.disabled = true; const j = await devPost(k === "okay" ? { okay: id } : { drop: id }); if (j && j.ok) toast(k === "okay" ? "승인했어요" : "지웠어요"); else b.disabled = false;
+  });
   function pinBtn() { return `<button type="button" class="pinbtn" aria-label="버튼 비밀번호 바꾸기"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></button>`; }
   function bindPin(el) { el.querySelector(".pinbtn")?.addEventListener("click", async () => { if (pinOn() && !(await unlock())) return; newPin("새 비밀번호를 넣어주세요"); }); }
   $("apiSave").onclick = async () => {
@@ -7335,26 +8361,14 @@
   });
   // ---------- GW 상황판 (11/15 KM "2주안 기획들 실행해", 기획안 14번) ----------
   //  확인하러 여는 곳(시트·매장 PC·리포트·알림)을 한 화면에: 자료마다 마지막으로 들어온 날, PC 신호, 합계 대조, 자동 수집, 오늘 86, 이번 주 품절.
-  //  s: ok 초록 · warn 노랑(하루 늦음, 영업 중 PC 꺼짐) · bad 빨강(이틀 넘게 끊김·합계 다름) · none 아직 없음 · info 참고
-  //  "있어야 할 날": 어제 매출은 10:23 자동 수집 뒤에 들어옴 → 11시 전엔 그제까지, 11시부터 어제까지 있으면 정상(11/12~15 실제 수집 시각 기준)
-  //  PC: 확장은 켜져 있으면 10분마다 신호(gw-agent bg.js). 밤·아침(21~11시)엔 꺼져 있어도 정상, 영업 중 30분 넘게 없으면 노랑, 하루 넘게 없으면 빨강
-  //  자동 알림(auto/alert.mjs 10시 차례)이 같은 함수로 빨강만 한 줄 붙임 = "이상 있을 때만 알림". 새로 모으는 자료는 없음(시트에 있는 것만 봄)
+  //  12/31 GW 에이전트 2.0: 매장 PC·로그인·전송·자료·마감 줄과 점수는 GWC.health(서버 알림·쿠리·클라우드와 같은 말), 앱에만 있는 자료(시간대·행사·날씨·계획·수불·대조·예약 작업)를 뒤에 붙임
+  //  s: ok 초록 · warn 노랑 · bad 빨강 · none 아직(때가 안 됨·없음, 초록 아님) · info 참고. 줄마다 sub 까닭 · do 할 일
+  //  자동 알림(auto/alert.mjs 10시 차례)이 같은 함수로 빨강만 한 줄 붙임 = "이상 있을 때만 알림" → 배열과 칸(k·t·v·sub·s)은 그대로 둠. 새로 모으는 자료는 없음(시트에 있는 것만 봄)
   function gwHealth() {
-    const rows = [], dd = (d) => (d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : "");
-    const now = new Date(), hNow = now.getHours() + now.getMinutes() / 60, after = hNow >= 11;
-    const want = addDays(TODAY, after ? -1 : -2), gap = (a, d) => Math.round((parseISO(a) - parseISO(d)) / 864e5); // 지금 있어야 할 마지막 날
-    const byWant = (d, warnMax) => (!d ? "none" : gap(want, d) <= 0 ? "ok" : gap(want, d) <= warnMax ? "warn" : "bad");
+    const R = GWC.appHealth(gwD(), Date.now(), { minVer: gwMin }), rows = R.rows, ag = db.misAgent || {}, dd = (d) => (d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : "");
+    const after = nowH() >= 11, gap = (a, d) => Math.round((parseISO(a) - parseISO(d)) / 864e5);
     const ago = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 6e4)); return m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
-    const lastOf = (pre) => Object.keys(db).filter((k) => k.startsWith(pre)).map((k) => k.slice(pre.length)).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d) && d <= TODAY).sort().pop() || null;
-    const ag = db.misAgent || {}, agMin = ag.at ? (Date.now() - ag.at) / 6e4 : Infinity, bizH = hNow >= 11 && hNow < 21; // 영업 중
-    rows.push({ k: "pc", t: "매장 PC 연결", sub: `GW Agent${ag.ver ? " " + ag.ver : ""}${ag.at && !ag.auto ? " · 상시 수집 꺼짐" : ""}`, v: ag.at ? `${ago(ag.at)} 신호` : "신호 없음", s: agMin < 30 || (!bizH && agMin < 16 * 60) ? "ok" : agMin < 1440 ? "warn" : "bad" });
-    const fc = db.forecast || {}, gLast = Object.keys(fc).filter((d) => d < TODAY && num((fc[d] || {}).act) > 0).sort().pop() || null;
-    rows.push({ k: "gross", t: "실제 매출", sub: "", v: gLast ? `${dd(gLast)}까지` : "없음", s: byWant(gLast, 1) });
-    const mLast = lastOf("menuDay.");
-    rows.push({ k: "menu", t: "메뉴 판매", sub: "", v: mLast ? `${dd(mLast)}까지` : "없음", s: byWant(mLast, 1) });
-    const os = db.misOrderScan || {}, rs = db.misRecvScan || {};
-    rows.push({ k: "order", t: "주문현황", sub: "", v: os.to ? `${dd(os.to)}까지` : "없음", s: byWant(os.to, 2) });
-    rows.push({ k: "recv", t: "입고현황", sub: "", v: rs.to ? `${dd(rs.to)}까지` : "없음", s: byWant(rs.to, 2) });
+    { const pc = rows.find((x) => x.k === "pc"), off = ag.at && ag.auto === 0; if (pc && (!pc.sub || off)) pc.sub = [pc.sub || `GW Agent${ag.ver ? " " + ag.ver : ""}`, off ? "상시 수집 꺼짐" : ""].filter(Boolean).join(" · "); if (pc && off && pc.s === "ok") Object.assign(pc, { s: "warn", do: "매장 PC의 GW Agent 창에서 상시 수집을 켜 주세요" }); }
     const hs = db.hourShare || {}, hLag = hs.to ? gap(TODAY, hs.to) : null; // 1주에 한 번 받음
     rows.push({ k: "hour", t: "시간대 비율", sub: "", v: hs.to ? `${dd(hs.to)}까지` : "없음", s: hLag == null ? "none" : hLag <= 8 ? "ok" : hLag <= 14 ? "warn" : "bad" });
     const evAt = num((db.events || {}).at);
@@ -7373,9 +8387,6 @@
     const prevM = addDays(TODAY.slice(0, 8) + "01", -1).slice(0, 7), lmP = db["ledgerMis." + prevM] || {};
     const ledSub = mget(prevM).ledger ? (mget(prevM).ledger.src === "mis" ? "MIS 자동" : "올린 파일") : (lmP.rows || []).length ? (lmP.ok === false ? `${+prevM.slice(5)}월 MIS 아직 마감 전` : `${+prevM.slice(5)}월 MIS 받음 · ${+ledUseFrom(prevM).slice(5, 7)}/${+ledUseFrom(prevM).slice(8)}부터 계산에`) : `${+prevM.slice(5)}월 것 받는 중`;
     rows.push({ k: "ledger", t: "월 수불현황", sub: ledSub, v: ledM ? `${+ledM.slice(5)}월까지` : "없음", s: !ledM ? "none" : ledM >= prevM || +TODAY.slice(8) <= 3 ? "ok" : "warn" });
-    //  이동현황 (매장 간 이동 = 입고·사용에 들어감)
-    const xs = db.misXferScan || {};
-    rows.push({ k: "xfer", t: "이동현황", sub: "", v: xs.to ? `${dd(xs.to)}까지` : "없음", s: !xs.to ? "none" : gap(want, xs.to) <= 2 ? "ok" : "warn" });
     const sp = db.salesPush || {}, mp = (sp.parts || {}).menu || {}, ss = db.misSetScan || {};
     // 세트(Set판매현황) 합계: 11/16 첫 실제 수집에서 28일 중 26일이 "다름"이었는데 읽기 오류가 아니라 대조 기준 문제(소계 ROANDPRE·와인 WINE을 겹쳐 더함)였음.
     //  기준을 고친 뒤(mis-sales.js, misSetScan.rule 2)의 결과만 빨강에 넣고, 예전 기준 결과는 참고 글로만
@@ -7398,7 +8409,7 @@
       const auto = (db.learnlog || []).filter((x) => x && /자동/.test(String(x.by || "")) && x.t).sort((a, b) => (a.t < b.t ? -1 : 1)).pop(), aDay = auto ? String(auto.t).slice(0, 10) : null;
       rows.push({ k: "auto", t: "자동 수집", sub: "", v: aDay ? `${dd(aDay)} ${String(auto.t).slice(11, 16)}` : "없음", s: !aDay ? "none" : gap(after ? TODAY : addDays(TODAY, -1), aDay) <= 0 ? "ok" : "warn" });
     }
-    return rows;
+    return Object.assign(rows, { score: R.score, line: R.line });
   }
   function renderHealth(M) {
     const rows = gwHealth(), nm = (k) => String((M.items.find((i) => i.key === k) || { name: k }).name).replace(/^냉동[_\s]*/, "").replace(/\(.*?\)/g, "").replace(/_.*$/, "").trim();
@@ -7407,8 +8418,23 @@
     rows.push({ k: "sold", t: "이번 주 품절", sub: sold.length ? sold.slice(0, 4).join(", ") + (sold.length > 4 ? ` 외 ${sold.length - 4}` : "") : "", v: `${sold.length}번`, s: "info" });
     const bad = rows.filter((r) => r.s === "bad").length, warn = rows.filter((r) => r.s === "warn").length, sum = $("hlthSum");
     sum.textContent = bad ? `확인 필요 ${bad}` : warn ? `늦음 ${warn}` : "이상 없음"; sum.className = bad ? "bad" : warn ? "warn" : "ok";
+    $("hlthTop").innerHTML = `<b class="${sum.className}">${rows.score}<small>점</small></b><span>${esc(rows.line)}</span>`;
     const rank = { bad: 0, warn: 1 }; rows.sort((a, b) => (rank[a.s] ?? 2) - (rank[b.s] ?? 2)); // 빨강·노랑을 위로 (나머지는 원래 순서)
-    $("hlth").innerHTML = rows.map((r) => `<div class="cell kv hl"><span><i class="dot ${r.s}" aria-hidden="true"></i>${esc(r.t)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span><b class="${{ ok: "ok", bad: "bad", warn: "warn" }[r.s] || "mut"}">${esc(r.v)}</b></div>`).join("");
+    $("hlth").innerHTML = rows.map((r) => `<div class="cell kv hl"><span><i class="dot ${r.s}" aria-hidden="true"></i>${esc(r.t)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}${r.do && /bad|warn/.test(r.s) ? `<small class="hl-do">${esc(r.do)}</small>` : ""}</span><b class="${{ ok: "ok", bad: "bad", warn: "warn" }[r.s] || "mut"}">${esc(r.v)}</b></div>`).join("");
+    renderGwLog(); gwMinGet();
+  }
+  // 상황판 아래: 매장 PC가 한 일(오늘·어제)과 지난 전송. 기록(gwRuns·gwPush)은 새 서버가 적음 → 없으면 칸을 숨김
+  function renderGwLog() {
+    const D = gwD(), now = Date.now(), el = $("gwLog"), line = (x, d) => `<span class="gl-t">${d ? `${GWC.md(d)} ` : ""}${esc(x.t)}</span><span class="gl-x${x.s === "bad" ? " bad" : x.s === "warn" ? " warn" : ""}">${esc(x.text)}</span>`;
+    const day = (d) => GWC.diary(db.gwRuns, d, { n: 1 }).reverse(), a = day(TODAY), b = day(addDays(TODAY, -1)), h = GWC.appHist(D, now, 14), list = (xs) => xs.map((x) => `<div class="cell gl">${line(x)}</div>`).join("");
+    const html = (a.length || b.length ? `<div class="sect"><span>매장 PC가 한 일</span><small>오늘</small></div><div class="group">${list(a) || '<div class="empty">오늘은 아직 없어요</div>'}${b.length ? `<details class="gl-more"><summary class="cell">어제 한 일 ${b.length}가지</summary>${list(b)}</details>` : ""}</div>` : "") +
+      (h.length ? `<div class="sect"><span>지난 전송</span></div><div class="group">${h.map((x) => (x.why ? `<details class="gl-one"><summary class="cell gl">${line(x, x.d)}</summary><pre>${esc(x.why)}</pre></details>` : `<div class="cell gl">${line(x, x.d)}</div>`)).join("")}</div>` : "");
+    if (el.__html !== html) { el.__html = html; el.innerHTML = html; }
+  }
+  // 매장 PC 확장의 최소 판(gw-ver.json, 이 화면과 같은 곳): 6시간에 한 번. 못 받으면 '옛 판' 표시만 안 함
+  async function gwMinGet() {
+    if (Date.now() - gwMinAt < 6 * 3600e3 || !(db.misAgent || {}).ver || !/^https?:/.test(location.protocol)) return; gwMinAt = Date.now();
+    try { const j = await (await fetch("gw-ver.json?t=" + Date.now())).json(), v = String((j || {}).minVer || ""); if (/^\d+\.\d+\.\d+$/.test(v) && v !== gwMin) { gwMin = v; gwHm = null; renderMis(); if (!$("v-report").hidden) renderReport(); } } catch {}
   }
   /* 발주 정확도 계산 (화면과 쿠리 자료가 같이 씀): 주별 채점 묶음 · 정확도 · 적중/오차 · Forecast 합 · 오차 범위 큰 품목 */
   function repWeeks(M) { const byWeek = new Map(); M.scores.forEach((s) => { if (s.src === "ledger") return; const w = mondayOf(s.end); if (!byWeek.has(w)) byWeek.set(w, []); byWeek.get(w).push(s); }); return { byWeek, weeks: [...byWeek.keys()].sort() }; }
@@ -7494,7 +8520,7 @@
   // ---------- 시작 ----------
   if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   renderMain();
-  pull().then(() => { invalidate(); renderMain(); learnTrack(); });
+  pull().then(() => { invalidate(); renderMain(); learnTrack(); statusNow(); setTimeout(gwMinGet, 4000); try { if (sessionStorage.getItem("gw-day")) { sessionStorage.removeItem("gw-day"); toast("날짜가 바뀌어 새로 열었어요 · 오늘 발주를 확인하고 보내 주세요", 6000); } } catch {} });
   document.addEventListener("visibilitychange", () => { if (document.hidden && !$("v-forecast").hidden) fcSave(); });
   // 지금 보이는 화면을 새 데이터로 다시 그림 (입력 중인 칸이 있으면 그 화면은 건드리지 않음)
   function refreshVisible(soft) {
@@ -7513,17 +8539,21 @@
     if (!$("v-set").hidden && !typing("v-set")) renderSet();
     if (!$("v-inv").hidden && !typing("v-inv")) { const y = window.scrollY; renderInv(); window.scrollTo(0, y); } // 11/30 KM "동시입력 가능?": 다른 휴대폰이 넣은 인벤토리 값도 10초 안에 (입력 중이면 기다림)
   }
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) pull().then(() => refreshVisible()); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pull().then(() => { refreshVisible(); statusNow(); }); });
   // 다른 기기에서 넣은 재고·Forecast도 10~30초 안에 반영 (리포트의 오차 범위 큰 품목 등)
   // 시트 변경 확인: 10초마다 버전만 묻고(가벼움) 바뀌었을 때만 전체를 받음. 옛 Apps Script(버전 없음)면 30초마다 전체
-  let polling = false, lastFull = 0, noVer = false;
+  //  12/31: 세 번에 한 번(30초)은 버전 대신 상태를 물음(답에 버전도 있음) → 전체를 받지 않아도 매장 PC 신호·다른 폰의 전송 결과·잠금 단계가 보임
+  let polling = false, lastFull = 0, noVer = false, verN = 0;
   setInterval(async () => {
     if (document.hidden || polling || !API) return;
     if (fullSt && Date.now() < misFastUntil) return; // 12/5: 전송·불러오기 중엔 아래 1초 확인이 결과까지 봄 (전체를 10초마다 받지 않음)
     polling = true;
     try {
       let need = Date.now() - lastFull > 30000 || Date.now() < misFastUntil;
-      if (!noVer) try { const r = await fetch(API + "?api=1&ver=1&t=" + Date.now()), j = await r.json(); if (j && j.ver) need = j.ver !== lastVer; else noVer = true; } catch {}
+      if (!noVer) try {
+        const st = !noStatus && ++verN % 3 === 0, j = st ? await statusGet(true) : await (await fetch(API + "?api=1&ver=1&t=" + Date.now())).json();
+        if (j && j.ver) { need = j.ver !== lastVer; if (st) statusPut(j); } else if (!st) noVer = true;
+      } catch {}
       if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(true); }
     } finally { polling = false; }
   }, 10000);
@@ -7533,10 +8563,34 @@
   //  12/11 KM "발주 전송속도 엄청나게": 서버(BUILD 2026-12-11)는 상태가 바뀔 때까지 기다렸다 답함(wait·sig) → 1초마다 묻지 않고 한 번 걸어 두면 PC가 적는 즉시 옴. 옛 서버면 예전처럼 1초마다
   let fastSig = "", noStatus = false, fullSt = false, lpSig = "";
   const fin = (x) => !!x && /done|error/.test(x.status || "");
-  async function statusGet() {
-    const ac = typeof AbortController === "function" ? new AbortController() : null, t = ac ? setTimeout(() => ac.abort(), lpSig ? 32000 : 15000) : 0; /* 답이 영영 안 오면 끊음 (이 확인이 끝나야 다음 확인·전체 받기가 돎) */
-    try { return await (await fetch(withKey(API + "?api=1&status=1" + (lpSig ? "&wait=20&sig=" + encodeURIComponent(lpSig) : "") + "&t=" + Date.now()), ac ? { signal: ac.signal } : {})).json(); }
+  async function statusGet(once) { // once: 바뀔 때까지 기다리지 않고 지금 상태만
+    const lp = once ? "" : lpSig, ac = typeof AbortController === "function" ? new AbortController() : null, t = ac ? setTimeout(() => ac.abort(), lp ? 32000 : 15000) : 0; /* 답이 영영 안 오면 끊음 (이 확인이 끝나야 다음 확인·전체 받기가 돎) */
+    try { return await (await fetch(withKey(API + "?api=1&status=1&w=app" + (lp ? "&wait=20&sig=" + encodeURIComponent(lp) : "") + "&t=" + Date.now()), ac ? { signal: ac.signal } : {})).json(); } /* w=app: 묻는 쪽 표시 (서버가 매장 PC와 가림) */
     finally { clearTimeout(t); }
+  }
+  // 상태 답을 화면에 (12/31: 결과 자세히·최종 대조까지 전체를 받기 전에 보이게) → 전체를 한 번 받아야 하면 true (방금 끝남: MIS 값 옮김·매출이 계산에 들어가게)
+  const ST_KEYS = "status startAt doneAt by text prog progAt saved total adopt tm code sv res mode fin ext unsure".split(" ");
+  function statusPut(j) {
+    const st = (j && j.status) || {}, mp = st.misPush || {}, sp = st.salesPush || {}, lock = srv.lock; if (j && j.lock) srv.lock = String(j.lock); if (j && +j.pcAt > srv.pcAt) srv.pcAt = +j.pcAt;
+    if (srv.lock !== lock && !$("v-set").hidden) renderSet();
+    // 방금 누른 요청(이 폰에 먼저 적힘)이 시트에 닿기 전 옛 요청이 오면 덮지 않음 (id = 누른 시각). hold: 아직 적는 중이라 못 본 것으로 치고 다시 물음
+    const hold = misPutting && mp.id !== misPutting.id, sig = JSON.stringify([mp, sp, st.misAgent]); if (!st.full) return false; if (sig === fastSig) return false;
+    fastSig = hold ? "" : sig; fullSt = true; const was = [db.misPush, db.salesPush];
+    if (mp.id != null && !hold && !(db.misPush && +db.misPush.id > +mp.id)) {
+      const v = db.misPush && db.misPush.id === mp.id ? { ...db.misPush, ...mp } : { ...mp }; if (srv.lock) ST_KEYS.forEach((k) => { if (!(k in mp)) delete v[k]; }); /* 새 서버는 있는 칸을 다 줌 → 답에 없는 칸은 지난 값 */
+      db.misPush = v; if (!pend.set.misPush && !inflight.misPush) syncBase.misPush = clone(v); // 취소처럼 바뀐 칸만 보낼 때 견줄 바탕도 지금 전송으로
+    }
+    if (sp.id != null && !(db.salesPush && +db.salesPush.id > +sp.id)) db.salesPush = db.salesPush && db.salesPush.id === sp.id ? { ...db.salesPush, ...sp } : sp;
+    if (st.misAgent && st.misAgent.at) db.misAgent = { ...(db.misAgent || {}), ...st.misAgent };
+    renderMis(); if (!$("v-forecast").hidden) renderSales();
+    return (fin(mp) && !(fin(was[0]) && was[0].doneAt === mp.doneAt)) || (fin(sp) && !(fin(was[1]) && was[1].doneAt === sp.doneAt));
+  }
+  // 앱을 켰을 때·다시 열었을 때 상태 한 번. 전송이 도는 중이면(15분 안) 누른 폰처럼 이어서 봄
+  async function statusNow() {
+    if (!API || noStatus) return; let need = false;
+    try { const j = await statusGet(true); if (j && j.status) need = statusPut(j); } catch {}
+    const p = db.misPush; if (p && p.date === TODAY && /pending|running|cancel/.test(p.status) && Date.now() - p.at < 15 * 60e3) misFastUntil = Math.max(misFastUntil, Date.now() + 8 * 60e3);
+    if (need && (await pull(true))) refreshVisible(true);
   }
   setInterval(async () => {
     if (Date.now() > misFastUntil || document.hidden || polling || !API) return;
@@ -7548,19 +8602,7 @@
         const j = await statusGet();
         lpSig = j && j.status && j.status.full && j.sig && String(j.build || "") >= "2026-12-11" ? String(j.sig) : "";
         if (j && j.status && j.status.full) {
-          const st = j.status, mp = st.misPush || {}, sp = st.salesPush || {}, sig = JSON.stringify([mp, sp, st.misAgent]);
-          need = false;
-          if (sig !== fastSig) {
-            fastSig = sig;
-            const was = [db.misPush, db.salesPush];
-            fullSt = true;
-            // 방금 누른 요청(이 폰에 먼저 적힘)이 시트에 닿기 전 옛 요청이 오면 덮지 않음 (id = 누른 시각)
-            if (mp.id != null && !(db.misPush && +db.misPush.id > +mp.id)) db.misPush = db.misPush && db.misPush.id === mp.id ? { ...db.misPush, ...mp } : mp;
-            if (sp.id != null && !(db.salesPush && +db.salesPush.id > +sp.id)) db.salesPush = db.salesPush && db.salesPush.id === sp.id ? { ...db.salesPush, ...sp } : sp;
-            if (st.misAgent && st.misAgent.at) db.misAgent = { ...(db.misAgent || {}), ...st.misAgent };
-            renderMis(); if (!$("v-forecast").hidden) renderSales();
-            need = (fin(mp) && !(fin(was[0]) && was[0].doneAt === mp.doneAt)) || (fin(sp) && !(fin(was[1]) && was[1].doneAt === sp.doneAt)); // 방금 끝남 → 전체를 한 번
-          }
+          need = statusPut(j); if (!fastSig) lpSig = "";
         } else if (j && j.status) { const mp = j.status.misPush || {}, sig = JSON.stringify([mp, j.status.salesPush, /pending|running|cancel/.test(mp.status || "") ? j.ver : 0]); need = sig !== fastSig; fastSig = sig; } else noStatus = true; /* 11/17: GW 전송 중엔 시트 버전(ver)도 봄 → PC가 적는 단계 글(misPush.prog)이 2초 안에 보이게 */
       } catch { lpSig = ""; }
       if (need) { lastFull = Date.now(); if (await pull(true)) refreshVisible(true); }
