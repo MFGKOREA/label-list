@@ -4840,7 +4840,7 @@
   //  목록 = MIS 실사재고등록 품목(GW Agent stockscout가 읽은 코드·규격·재고단위, 시트 stockProbe) ∪ 앱 품목. 합계는 MIS 재고단위·MIS 화면 순서로.
   //  저장 inv.<날짜> = { raw: {행키: "3+0.5"}, sub: {품목키: 포션 수}, prep: {프랩id: "1.5"}, prepU: {프랩id: 단위}, at } — 발주 계산에는 안 씀.
   //  행키 = 앱 품목키, MIS에만 있는 품목은 "mis:코드". 설정(날짜와 상관없음): itemCfg.subG(1포션 g)·sub(소분 칸)·misF(앱 1단위 = MIS 몇), prepCfg.invU(프랩 세는 단위)
-  let invTab = "raw", invQ = "", invFilter = "all";
+  let invTab = "raw", invQ = "", invFilter = "all", invLoc = ""; /* invLoc: 12/31 KM "인벤토리 탭도 드라이, 워크인, 프리저" — 누르면 그 위치만, 다시 누르면 전체. 검색할 때는 모든 위치에서 */
   const invOpen = new Set(); /* 펼친 프랩 줄(프랩 id). 기본은 접힘 */
   const invDay = () => $("invDate").value || TODAY;
   const invRec = () => db["inv." + invDay()] || {};
@@ -5060,8 +5060,11 @@
     const { T, EXP, preps, PS, pc, rc, need, offN } = invProg(M);
     const done = Math.min(1, (rc + pc) / Math.max(1, need + preps.length));
     // 선택지 줄이기(11/26 KM 공유 "선택지를 줄이는 규칙"): 거르기는 해당 품목이 있을 때만, 숫자와 함께. 확인 필요만 색으로
-    const todoN = invTab === "prep" ? preps.filter((x) => x.opts.length && !PS.get(x.id).has).length : need - rc;
-    const chkN = invTab === "prep" ? preps.filter((x) => { const S = PS.get(x.id); return S.pan.bad || S.exBad || (S.pos && (!S.m || S.miss.length)); }).length : T.rows.filter((r) => r.counted && ((r.it && invOff(r.tot, EXP.get(r.key))) || !r.fx || (r.fx && r.fx.soft && !r.misOnly))).length;
+    const lname = invLoc && !q ? (LOCS.find((x) => x[0] === invLoc) || ["", ""])[1] : "", RL = lname ? T.rows.filter((r) => r.g === lname) : T.rows;
+    $("invLocs").hidden = invTab !== "raw";
+    $("invLocs").innerHTML = LOCS.slice(0, 3).map(([k, t]) => { const a = T.rows.filter((r) => r.g === t && !r.stop); return `<button type="button" data-il="${k}" aria-pressed="${lname === t}">${t}<span class="cnt">${a.filter((r) => r.counted).length}/${a.length}</span></button>`; }).join("");
+    const todoN = invTab === "prep" ? preps.filter((x) => x.opts.length && !PS.get(x.id).has).length : RL.filter((r) => !r.stop && !r.counted).length;
+    const chkN = invTab === "prep" ? preps.filter((x) => { const S = PS.get(x.id); return S.pan.bad || S.exBad || (S.pos && (!S.m || S.miss.length)); }).length : RL.filter((r) => r.counted && ((r.it && invOff(r.tot, EXP.get(r.key))) || !r.fx || (r.fx && r.fx.soft && !r.misOnly))).length;
     if (invFilter === "chk" && !chkN) invFilter = "all";
     $("invFilt").innerHTML = (todoN || chkN || invFilter !== "all" ? `<button type="button" data-f="all" aria-pressed="${invFilter === "all"}">전체</button>` : "") +
       (todoN && todoN < need + preps.length ? `<button type="button" data-f="todo" aria-pressed="${invFilter === "todo"}">안 센 것 ${todoN}</button>` : "") +
@@ -5074,7 +5077,7 @@
     if (invTab === "raw") {
       const groups = new Map(); T.rows.forEach((r) => { const g = groups.get(r.g) || { n: 0, c: 0 }; if (!r.stop) { g.n++; if (r.counted) g.c++; } groups.set(r.g, g); });
       let last = "", h = "";
-      T.rows.filter((r) => hit(r.name, r.code)).forEach((r) => {
+      RL.filter((r) => hit(r.name, r.code)).forEach((r) => {
         const e = r.it ? EXP.get(r.key) : null, off = r.it && r.counted && invOff(r.tot, e);
         if (invFilter === "todo" && (r.counted || r.stop)) return;
         if (invFilter === "chk" && !off && !(r.counted && r.fx && r.fx.soft) && !(r.counted && !r.fx)) return;
@@ -5160,6 +5163,7 @@
   };
   const cfgSet = (k, id, patch) => { db[k] = { ...(db[k] || {}) }; const c = { ...(db[k][id] || {}), ...patch }; Object.keys(patch).forEach((f) => { if (patch[f] === undefined) delete c[f]; }); db[k][id] = c; setKey(k, db[k]); };
   $("invSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-iv]"); if (!b) return; invTab = b.dataset.iv; renderInv(); window.scrollTo(0, 0); });
+  $("invLocs").addEventListener("click", (e) => { const b = e.target.closest("[data-il]"); if (!b) return; invLoc = b.getAttribute("aria-pressed") === "true" ? "" : b.dataset.il; invQ = ""; $("invQ").value = ""; renderInv(); });
   $("invFilt").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; invFilter = b.dataset.f; renderInv(); });
   $("invDate").addEventListener("change", () => renderInv());
   $("invQ").addEventListener("input", (e) => { invQ = e.target.value; renderInv(); });
@@ -5176,7 +5180,7 @@
     const f = e.target.closest("[data-fold]");
     if (f) { const id = f.dataset.fold; if (invOpen.has(id)) invOpen.delete(id); else invOpen.add(id); const y = window.scrollY; renderInv(); window.scrollTo(0, y); const nb = $("invBody").querySelector(`[data-fold="${CSS.escape(id)}"]`); if (nb) nb.focus({ preventScroll: true }); return; }
     const ia = e.target.closest("[data-invadd]");
-    if (ia) { cfgSet("itemCfg", ia.dataset.invadd, { invAdd: 1 }); invQ = ""; $("invQ").value = ""; renderInv(); const n = $("invBody").querySelector(`input[data-part=raw][data-id="${CSS.escape(ia.dataset.invadd)}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.focus({ preventScroll: true }); } toast("인벤토리 목록에 넣었어요"); return; }
+    if (ia) { cfgSet("itemCfg", ia.dataset.invadd, { invAdd: 1 }); invLoc = ""; invQ = ""; $("invQ").value = ""; renderInv(); const n = $("invBody").querySelector(`input[data-part=raw][data-id="${CSS.escape(ia.dataset.invadd)}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.focus({ preventScroll: true }); } toast("인벤토리 목록에 넣었어요"); return; }
     const xa = e.target.closest("[data-xadd]"), xd = e.target.closest("[data-xdel]");
     if (xa || xd) { // 항목 추가(라인 몫 등) · 지우기
       const key = xa ? xa.dataset.xadd : xd.dataset.xdel.slice(0, xd.dataset.xdel.lastIndexOf("|")), x = invPreps(model()).find((q) => q.id === key); if (!x) return;

@@ -1135,6 +1135,9 @@ body:has(.dock.kb) .totop, body:has(.dock.kb) .totop-pos { display: none; }
 .inv-sub b { color: var(--fg); }
 .inv-basis { color: var(--muted); }
 .inv-date { margin-right: 6px; }
+.chips#invLocs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 8px; overflow: visible; }
+.chips#invLocs[hidden] { display: none; }
+.chips#invLocs button { width: 100%; min-height: 44px; padding: 7px 4px; text-align: center; font-variant-numeric: tabular-nums; }
 .inv-filt { display: flex; gap: 6px; margin: 0 0 10px; }
 .inv-plus { width: 34px; height: 38px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 18px; font-weight: 700; line-height: 1; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .inv-plus:active { background: var(--fill); }

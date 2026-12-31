@@ -34,6 +34,27 @@ await p.click("#dock [data-dock=inv]");
 await p.waitForTimeout(300);
 ok(!(await p.$eval("#v-inv", (v) => v.hidden)) && (await p.$$("#invBody input[data-part=raw]")).length > 50, "인벤토리 화면 · 원자재 칸");
 
+// 12/31 KM "인벤토리 탭도 드라이, 워크인, 프리저": 누르면 그 위치만, 다시 누르면 전체, 검색은 모든 위치에서
+{
+  const st = () => p.evaluate(() => ({
+    heads: [...document.querySelectorAll("#invBody .inv-h span")].map((x) => x.textContent),
+    n: document.querySelectorAll("#invBody .inv-row").length, live: document.querySelectorAll("#invBody .inv-row:not(.stop)").length,
+    first: document.querySelector("#invBody .inv-row").dataset.key,
+    b: [...document.querySelectorAll("#invLocs button")].map((x) => { const r = x.getBoundingClientRect(); return { t: x.firstChild.textContent, all: Number(x.querySelector(".cnt").textContent.split("/")[1]), on: x.getAttribute("aria-pressed") === "true", top: Math.round(r.top), h: r.height, cut: x.scrollWidth > x.clientWidth + 1 }; }),
+  }));
+  const tap = (i) => p.click(`#invLocs button:nth-child(${i})`), a = await st();
+  ok(a.b.map((x) => x.t).join() === "드라이,워크인,프리저" && a.b.every((x) => !x.on && x.h >= 44 && !x.cut && x.top === a.b[0].top), "위치 버튼 3개 한 줄 · 44px · 글자 안 잘림");
+  let sum = 0;
+  for (let i = 0; i < 3; i++) { await tap(i + 1); const s = await st(); sum += s.n; ok(s.heads.join() === s.b[i].t && s.live === s.b[i].all && s.b.filter((x) => x.on).length === 1, `위치 ${s.b[i].t}만 보임 ${s.live}개`); }
+  ok(sum > 50 && sum <= a.n, `세 위치 합 ${sum} · 전체 ${a.n}`);
+  await tap(3); ok((await st()).n === a.n, "같은 위치를 다시 누르면 전체");
+  await tap(3); await p.fill("#invQ", a.first.slice(0, 4));
+  ok(await p.evaluate((k) => [...document.querySelectorAll("#invBody .inv-row")].some((x) => x.dataset.key === k), a.first), "위치를 켜 둬도 검색은 다른 위치 품목까지");
+  await p.fill("#invQ", ""); ok((await st()).heads.join() === "프리저", "검색을 지우면 고른 위치로"); await tap(3);
+  await p.click("#invSeg [data-iv=prep]"); ok(await p.$eval("#invLocs", (x) => x.hidden && !x.offsetHeight), "프랩 탭에는 위치 버튼 없음");
+  await p.click("#invSeg [data-iv=raw]");
+}
+
 // 프랩 연결: 11/25 새 레시피에서 번호가 바뀌어도 이름으로 (매시드 포테이토 → Mashed Potato)
 const map = Object.fromEntries((await p.evaluate(() => window.__orderCalc.invPreps())).map((x) => [x.name, x.pdf]));
 ok(map["매시드 포테이토"] === "Mashed Potato" && map["소테 새우"] === "Saute Shrimp" && map["갈릭 어니언 크럼블"] === "Garlic Onion Crumble", "프랩 이름 연결 (번호가 바뀐 프랩)");
