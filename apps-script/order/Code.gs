@@ -44,7 +44,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-31y"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2027-01-01a"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 /* <GW_CORE 00 10 20 30 40 50 60> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
@@ -2377,7 +2377,7 @@ function picklePost_(b) {
   return { ok: true, data: { msgs: msgs } };
 }
 /* 쿠리 새 두뇌를 모두에게 켤지. false 인 동안은 시험(dry + v:2)만 새 두뇌로 답한다 */
-const K2_ALL = false;
+const K2_ALL = true;
 
 // 12/31 KM "프랩탭 누르면 사진 전송 - 인식": 손으로 적은 재고표 사진 → 줄 글자 + 품목 번호. 팬 무게 빼기·환산은 앱 코드가 함. 시트·대화에 아무것도 안 남김
 //  쿠리 질문 수(CHAT_MAX)와 따로 하루 INV_PHOTO_MAX(기본 30)장까지. 모델은 속성 INV_PHOTO_MODEL(없으면 opus)
@@ -2434,9 +2434,9 @@ function chat_(b) {
   }
   const kbDocsOk = kkOk || !props.getProperty("KB_KEY_HASH");
   const max = Number(props.getProperty("CHAT_MAX")) || 80, day = today_();
-  /* 새 두뇌(order-src/kuri/brain): 코드가 자료를 찾아 계산해 두고, 판단이 필요한 답만 모델이 씀. K2_ALL 이 false 인 동안은 시험(dry + v:2)만 */
+  /* 새 두뇌(order-src/kuri/brain): 코드가 자료를 찾아 계산해 두고, 판단이 필요한 답만 모델이 씀. 1/1 KM "켜" → 모두 새 두뇌. 끄려면 K2_ALL = false (못 불러오면 예전 쿠리가 답) */
   let k2 = null; if (b.dry ? Number(b.v) === 2 : K2_ALL) { try { k2 = k2Brain_(); } catch (e) { console.error(e); if (b.dry) return { ok: false, error: String(e && e.message || e) }; } }
-  if (k2) return k2.chat({ text: text, ctx: ctx, app: b.app, imgs: imgs, reimg: !!b.reimg && imgs.length > 0, src: b.src, man: man, docs: kbDocsOk, dry: !!b.dry, b: b, props: props, key: key, max: max });
+  if (k2) { try { return k2.chat({ text: text, ctx: ctx, app: b.app, imgs: imgs, reimg: !!b.reimg && imgs.length > 0, src: b.src, man: man, docs: kbDocsOk, dry: !!b.dry, b: b, props: props, key: key, max: max }); } catch (e) { console.error(e); if (b.dry) return { ok: false, error: String(e && e.message || e) }; } } /* 새 두뇌가 답하다 멈추면 예전 쿠리가 이어서 답 */
   const lk = LockService.getScriptLock(); lk.waitLock(20000);
   let used;
   try {

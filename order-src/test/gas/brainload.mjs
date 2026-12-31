@@ -4,7 +4,7 @@ import fs from "fs"; import os from "os"; import path from "path"; import zlib f
 const dir = new URL("../../../apps-script/order/", import.meta.url).pathname, js = fs.readFileSync(dir + "kuri-brain.js", "utf8"), src = fs.readFileSync(dir + "Code.gs", "utf8");
 const ok = (c, m, x) => { console.log((c ? "✓ " : "✗ ") + m + (c || x === undefined ? "" : " :: " + JSON.stringify(x).slice(0, 300))); if (!c) process.exitCode = 1; };
 function boot(on, brain) {
-  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "bl-")), "Code.gs"); fs.writeFileSync(f, on ? src.replace("const K2_ALL = false;", "const K2_ALL = true;") : src);
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "bl-")), "Code.gs"); fs.writeFileSync(f, src.replace(/const K2_ALL = (true|false);/, `const K2_ALL = ${on};`));
   const g = load(f), U = g.ctx.Utilities, n = { brain: 0, api: 0 };
   U.newBlob = (b) => ({ __b: Buffer.from(b), getBytes() { return this.__b; }, getDataAsString() { return this.__b.toString("utf8"); } });
   U.gzip = (b) => U.newBlob(zlib.gzipSync(b.__b)); U.ungzip = (b) => U.newBlob(zlib.gunzipSync(b.__b)); U.base64Encode = (x) => Buffer.from(x).toString("base64"); U.base64Decode = (s) => Buffer.from(s, "base64");
@@ -25,3 +25,4 @@ g.ctx.k2Brain_.on = null; r = g.post({ action: "chat", text: "응", dry: true, v
 ({ g, n } = boot(true, () => js)); r = g.post({ action: "chat", text: "안녕" }); ok(r.ok && n.brain === 1 && !!(r.data && r.data.reply != null), "켜면 폰 채팅도 새 두뇌", r);
 ({ g, n } = boot(true, () => js + "\n// 바뀜")); r = g.post({ action: "chat", text: "안녕" }); ok(r.ok && n.api > 0 && !g.ctx.k2Brain_.on, "지문이 다르면 돌리지 않고 예전 쿠리가 답", r);
 ({ g, n } = boot(true, () => null)); r = g.post({ action: "chat", text: "안녕" }); ok(r.ok && n.api > 0, "못 받아도 예전 쿠리가 답", r);
+({ g, n } = boot(true, () => js)); g.post({ action: "chat", text: "안녕" }); { const k = g.ctx.k2Brain_.on; if (k) k.chat = () => { throw new Error("시험"); }; } r = g.post({ action: "chat", text: "안녕" }); ok(r.ok && n.api > 0 && !!r.data, "새 두뇌가 답하다 멈춰도 예전 쿠리가 이어서 답", [r, n]);
