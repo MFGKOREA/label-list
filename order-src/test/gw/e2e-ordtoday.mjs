@@ -47,7 +47,7 @@ await ctx.route("https://script.google.com/**", async (r) => {
   r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 });
 await ctx.route("https://mis.test/**", (r) => { const n = new URL(r.request().url()).pathname.slice(1); r.fulfill({ path: HERE + "/mock/" + n }); });
-await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: REPO + "/mis-sales.js", contentType: "text/javascript" }));
+await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: process.env.GW_SALES_JS || REPO + "/mis-sales.js", contentType: "text/javascript" }));
 const run = async (job, clock) => {
   gas.post({ action: "set", key: "salesPush", value: { id: Date.now(), at: Date.now(), status: "pending", ...job } });
   const p = await ctx.newPage(); p.on("pageerror", (e) => console.log("page err", e.message));

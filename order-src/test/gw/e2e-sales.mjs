@@ -19,16 +19,16 @@ await ctx.route("https://script.google.com/**", async (r) => {
   r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 });
 const pushes = []; // 한글표시사항 앱(수원) 알림 (11/26 라인체크 X)
-await ctx.route("https://script.google.com/macros/s/AKfycbzEZuoBNiHYs_kkxODw3WEqmLALuTG4mpvzgncyehOkNQ2v-a4qusrm-dPH2iNne77LKw/exec**", (r) => { pushes.push(JSON.parse(r.request().postData() || "{}")); r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sent: 1 }) }); });
+await ctx.route("https://label.test/**", (r) => { pushes.push(JSON.parse(r.request().postData() || "{}")); r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sent: 1 }) }); });
 const swap = {}; // 시험마다 가짜 화면 바꿔 끼우기 (11/18 새 POS 메뉴 칸)
 await ctx.route("https://mis.test/**", (r) => { const n = new URL(r.request().url()).pathname.slice(1); r.fulfill({ path: HERE + "/mock/" + (swap[n] || n) }); });
-await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: REPO + "/mis-sales.js", contentType: "text/javascript" }));
+await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: process.env.GW_SALES_JS || REPO + "/mis-sales.js", contentType: "text/javascript" }));
 const run = async (job, page = "sales-main.html", peek, block) => {
   gas.post({ action: "set", key: "salesPush", value: { id: Date.now(), at: Date.now(), status: "pending", ...job } });
   const p = await ctx.newPage(); p.on("pageerror", (e) => console.log("page err", e.message)); p.on("dialog", (d) => d.accept());
   await p.goto("https://mis.test/" + page); await p.waitForTimeout(300);
   if (block) await p.evaluate(() => { window.__sumBlock = true; }); // 합계 대조 "다르면 저장 안 함" 켬 (11/15)
-  await p.evaluate(() => { const s = document.createElement("script"); s.src = "https://mfgkorea.github.io/label-list/mis-sales.js?quiet=1&t=" + Date.now(); document.body.appendChild(s); });
+  await p.evaluate(() => { window.__labelApi = "https://label.test/exec"; const s = document.createElement("script"); s.src = "https://mfgkorea.github.io/label-list/mis-sales.js?quiet=1&t=" + Date.now(); document.body.appendChild(s); });
   for (let i = 0; i < 120 && /pending|running/.test(gas.get({ api: "1" }).data.salesPush.status); i++) await p.waitForTimeout(500);
   if (peek) await peek(p);
   await p.close();
@@ -257,9 +257,10 @@ ok(/⚠ 세트 합계 다른 날 11\/10 \(저장 안 함/.test(d.salesPush.text)
 d = await run({ kind: "sets", from: "2026-11-10", to: "2026-11-10" }, "sets-main.html");
 ok(d.salesPush.status === "done" && /⚠ 세트 합계 다른 날 11\/10/.test(d.salesPush.text) && d.misSetScan.chkBad.join() === "2026-11-10" && d["setDay.2026-11-10"].tot === 9, "합계 대조: 세트 합계(9)가 세트별 합(4)과 다르면 ⚠ (저장은 그대로) · " + d.salesPush.text);
 // 7-2) 이 매장 줄이 한 번도 안 나오면(조회가 안 된 것일 수 있음) 빈 날로 저장하지 않고 화면 모양만 남김
+//  12/31 기대가 바뀜: 예전엔 읽음 도장을 to: null 로 지웠는데, 끝날이 없으면 확장·서버의 "다시 하기"가 오히려 안 걸렸음 → 이제 지난 도장(11/10~11/14)을 그대로 둠
 d = await run({ kind: "sets", from: "2026-11-01", to: "2026-11-02" }, "sets-main.html");
 console.log("결과:", d.salesPush.status, d.salesPush.text);
-ok(!d["setDay.2026-11-01"] && !d["setDay.2026-11-02"] && d.setProbe.diag && d.setProbe.diag.grids[0].tree === true && d.misSetScan.to === null && d.salesPush.parts.sets.status === "error", "이 매장 줄이 없으면 아무 날도 저장 안 함 · setProbe.diag만 · 끝날 기록 안 함(다음에 다시)");
+ok(!d["setDay.2026-11-01"] && !d["setDay.2026-11-02"] && d.setProbe.diag && d.setProbe.diag.grids[0].tree === true && d.misSetScan.from === "2026-11-10" && d.misSetScan.to === "2026-11-14" && d.salesPush.parts.sets.status === "error" && d.salesPush.parts.sets.code === "store", "이 매장 줄이 없으면 아무 날도 저장 안 함 · setProbe.diag만 · 읽음 도장은 지난 것 그대로(다음에 다시)");
 await b.close();
 console.log(`합계: 통과 ${oks} · 실패 ${fails}`);
 process.exitCode = fails ? 1 : 0;

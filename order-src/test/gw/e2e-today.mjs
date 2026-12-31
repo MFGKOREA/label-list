@@ -28,11 +28,11 @@ await ctx.route("https://script.google.com/**", async (r) => {
   r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 });
 const pushes = []; /* 한글표시사항 앱(수원) 알림 — 가짜가 받음 */
-await ctx.route("https://script.google.com/macros/s/AKfycbzEZuoBNiHYs_kkxODw3WEqmLALuTG4mpvzgncyehOkNQ2v-a4qusrm-dPH2iNne77LKw/exec**", (r) => { pushes.push(JSON.parse(r.request().postData() || "{}")); r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sent: 1 }) }); });
+await ctx.route("https://label.test/**", (r) => { pushes.push(JSON.parse(r.request().postData() || "{}")); r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sent: 1 }) }); });
 // 가짜 화면에 오늘 날짜 줄을 끼워 넣음: 오늘 Gross 5,550,000 · 오늘 Set판매현황 고객수 77 · 세트 3(골고루 2 · 미트 더블 1)
 const inject = { "report.html": (s) => s.replace("var all = {", `var all = { "${kToday}": 5550000,`), "setsreport.html": (s) => s.replace("function fn_Search() {", `DAY["${kToday}"] = [77, 2, 1, 0, 0];\nfunction fn_Search() {`) };
 await ctx.route("https://mis.test/**", (r) => { const n = new URL(r.request().url()).pathname.slice(1), f = HERE + "/mock/" + n; if (inject[n]) r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: inject[n](fs.readFileSync(f, "utf8")) }); else r.fulfill({ path: f }); });
-await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: REPO + "/mis-sales.js", contentType: "text/javascript" }));
+await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: process.env.GW_SALES_JS || REPO + "/mis-sales.js", contentType: "text/javascript" }));
 const kv = () => gas.get({ api: "1" }).data;
 const put = (key, value) => gas.post({ action: "set", key, value });
 let setsQ = 0; /* 마지막 실행에서 Set판매현황 [조회]를 누른 횟수 */
@@ -40,7 +40,7 @@ const run = async (job) => {
   put("salesPush", { id: Date.now(), at: Date.now(), status: "pending", ...job });
   const p = await ctx.newPage(); p.on("pageerror", (e) => console.log("page err", e.message)); p.on("dialog", (d) => d.accept());
   await p.goto("https://mis.test/today-main.html"); await p.waitForTimeout(300);
-  await p.evaluate(() => { const s = document.createElement("script"); s.src = "https://mfgkorea.github.io/label-list/mis-sales.js?quiet=1&t=" + Date.now(); document.body.appendChild(s); });
+  await p.evaluate(() => { window.__labelApi = "https://label.test/exec"; const s = document.createElement("script"); s.src = "https://mfgkorea.github.io/label-list/mis-sales.js?quiet=1&t=" + Date.now(); document.body.appendChild(s); });
   for (let i = 0; i < 180 && /pending|running/.test(kv().salesPush.status); i++) await p.waitForTimeout(500);
   setsQ = await p.evaluate(() => { let n = 0; for (const f of document.querySelectorAll("#tabs iframe")) { try { if (/setsreport/.test(f.contentWindow.location.href)) n += f.contentWindow.__q || 0; } catch (e) {} } return n; });
   await p.close();
@@ -63,7 +63,8 @@ ok(!!d["lineCheck." + kToday] && pushes.every((x) => x.action === "push_notice" 
 // B) 마지막 확인 시각 전이면 덧붙이지 않음
 put("lineCheckCfg", { time: "23:59" });
 d = await run(bundle());
-ok(!parts(d).linecheck && parts(d).now && parts(d).sets, "마지막 확인 시각 전에는 라인체크를 덧붙이지 않음 (지금 Gross · 오늘 Set은 그대로)");
+// 12/31 기대가 바뀜: 오늘 중간값의 결과는 parts.setsToday 에 (parts.sets 로 적으면 어제 Set이 비어 있어도 확장이 "오늘 이미 받아 봄"으로 보고 안 받았음)
+ok(!parts(d).linecheck && parts(d).now && (parts(d).setsToday || {}).status === "done" && !parts(d).sets, "마지막 확인 시각 전에는 라인체크를 덧붙이지 않음 (지금 Gross · 오늘 Set은 그대로)");
 // C) 되풀이가 아닌 now 요청(폰에서 누른 것 등: src·today 없음)은 시각이 지나도 덧붙이지 않음 — 라인체크는 되풀이와 [지금 확인]에서만
 put("lineCheckCfg", { time: "00:00" });
 d = await run({ kind: "now", from: kToday, to: kToday });

@@ -33,8 +33,8 @@ const inject = {
   "setsreport.html": (s) => s.replace("function fn_Search() {", `DAY["${kToday}"] = [77, 2, 1, 0, 0];\nDAY["${D}"] = [300, 4, 3, 2, 0];\nfunction fn_Search() {`),
 };
 await ctx.route("https://mis.test/**", (r) => { const n = new URL(r.request().url()).pathname.slice(1), f = HERE + "/mock/" + n; if (inject[n]) r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: inject[n](fs.readFileSync(f, "utf8")) }); else r.fulfill({ path: f, contentType: n.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8" }); });
-await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: REPO + "/mis-sales.js", contentType: "text/javascript" }));
-const kv = () => gas.get({ api: "1" }).data;
+await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: process.env.GW_SALES_JS || REPO + "/mis-sales.js", contentType: "text/javascript" }));
+const kv = () => { const d = gas.get({ api: "1" }).data; delete d.misOrderToday; return d; }; /* misOrderToday 는 아래에서 이 시험이 심은 것 */
 const put = (key, value) => gas.post({ action: "set", key, value });
 let menuQ = 0, setsQ = 0; /* 마지막 실행에서 메뉴별 매출현황·Set판매현황 [조회]를 누른 횟수 */
 const run = async (job) => {
@@ -56,13 +56,23 @@ const t0 = Date.now();
 // A) 밤 21:10 요청 (실제 계획 그대로) → 창 하나로 오늘 Gross·메뉴·Set, closeDay에 밤 값
 const cfg = closeCfg(SHIPPED);
 ok(cfg && cfg.verify === 1 && cfg.linecheck === 0, "실제 계획: 마감 수집 켜짐 · 아침 대조 켬 · 라인체크 끔");
+// 오늘 주문현황은 이미 읽은 것으로 (진짜 시계로 도는 시험이라 14:30~23:30 에 돌리면 '오늘 주문현황'이 덧붙고, 이 가짜 세상엔 그 메뉴가 없어 실패했음 — 고치기 전 코드도 같음)
+put("misOrderToday", { at: Date.now(), day: kToday, n: 0, fin: 1 });
+// 20시 되풀이가 남긴 낮 값 (지어낸 것) — 마감 뒤에는 '지금' 칸이 마감 값이어야 함
+put("nowSales", { at: 1, day: kToday, gross: 3000000, by: "gw-agent" }); put("menuNow", { at: 1, day: kToday, partial: 1, rows: [{ c: "x", m: "낮 값", q: 1 }] }); put("setNow", { at: 1, day: kToday, partial: 1, cust: 5, tot: 1, rows: [] });
 let d = await run(closeBundle(Date.now(), cfg));
 console.log("결과:", d.salesPush.status, Math.round((Date.now() - t0) / 1000) + "초\n " + String(d.salesPush.text || "").replace(/\n/g, "\n "));
 ok(d.salesPush.status === "done" && parts(d).gross && parts(d).menu && parts(d).sets && !parts(d).linecheck, "창 하나로 Gross · 메뉴 · Set 셋 다 됨 (라인체크는 안 함)");
 ok(String(((d.forecast || {})[kToday] || {}).act) === "5550000", `forecast.${kToday}.act = 5,550,000 (오늘 실적이 밤에 들어감)`);
 ok((d.closeDay || {}).day === kToday && d.closeDay.gross === 5550000 && d.closeDay.ok === 0, "closeDay = 오늘 · 밤 값 5,550,000 · 아직 안 견줌");
-ok(Array.isArray((d["menuDay." + kToday] || {}).rows) && d["menuDay." + kToday].rows.length > 0 && !d.menuNow, `menuDay.${kToday}에 메뉴 ${((d["menuDay." + kToday] || {}).rows || []).length}가지 (중간값 칸 menuNow는 안 씀)`);
-ok((d["setDay." + kToday] || {}).tot === 3 && d["setDay." + kToday].cust === 77 && !d.setNow, "setDay.오늘 = 세트 3 · 고객 77 (중간값 칸 setNow는 안 씀)");
+ok(Array.isArray((d["menuDay." + kToday] || {}).rows) && d["menuDay." + kToday].rows.length > 0, `menuDay.${kToday}에 메뉴 ${((d["menuDay." + kToday] || {}).rows || []).length}가지`);
+ok((d["setDay." + kToday] || {}).tot === 3 && d["setDay." + kToday].cust === 77, "setDay.오늘 = 세트 3 · 고객 77");
+// 12/31 기대가 바뀜: 마감 값은 '지금' 칸(nowSales·menuNow·setNow)에도 적음 (close: 1). 21:20 사본(daySnap)이 그 칸을 그대로 옮기는데 예전엔 20시 중간값이 담겼음
+ok(d.nowSales.day === kToday && d.nowSales.gross === 5550000 && d.nowSales.close === 1 && d.menuNow.day === kToday && d.menuNow.close === 1 && !d.menuNow.partial && d.menuNow.rows.length === d["menuDay." + kToday].rows.length && d.setNow.day === kToday && d.setNow.close === 1 && !d.setNow.partial && d.setNow.tot === 3, "지금 칸(nowSales·menuNow·setNow)도 마감 값 (close 1 · 중간값 표시 없음)");
+// 확장이 21:20에 뜨는 사본을 이 시트로 만들어 봄 (bg.js 의 만드는 글 그대로)
+const BG = fs.readFileSync(REPO + "/gw-agent/bg.js", "utf8"), s0 = BG.indexOf("const nowSales = d.nowSales"), s1 = BG.indexOf("\n  };", BG.indexOf("const snap = {", s0));
+const snap = new Function("d", "r", "now", "VER", BG.slice(s0, s1 + 5) + "\nreturn snap;")(d, { day: kToday, late: 0 }, Date.now(), "t");
+ok(snap.sales.gross === 5550000 && snap.sales.day === kToday && snap.menu.n === d["menuDay." + kToday].rows.length && snap.sets.tot === 3 && snap.sets.cust === 77 && snap.forecast.act === 5550000, "21:20 마감 사본(daySnap)의 Gross·메뉴·Set = 마감 값 (낮 값 3,000,000 이 아님)");
 
 // B) 같은 날 밤에 다른 Gross 요청(피클 등)이 와도 확정으로 치지 않음
 d = await run({ from: kToday, to: kToday, src: "pickle" });

@@ -123,6 +123,14 @@ await setSt({ on: false, closeSt: {} });
 await sleep(8000);
 ok(closeReqs().length === before6, "자동입력을 끄면 마감 수집도 안 함 (" + closeReqs().length + "번)");
 
+// 7) 마감 사본 (12/31): 21:20 에 뜨는 daySnap 의 Gross·메뉴·Set = 마감 수집이 '지금' 칸에 남긴 마감 값 (예전엔 20시 중간값이 담겼음)
+//    마감 수집 뒤 '지금' 칸의 모양은 e2e-close.mjs A가 진짜 mis-sales.js 로 봄. 여기서는 확장이 그 칸을 21:20에 그대로 떠 가는지 (시각만 시험용으로 당김)
+Object.assign(store, { nowSales: { at: Date.now(), day: T, gross: 5550000, by: "gw-agent", close: 1 }, menuNow: { at: Date.now(), day: T, close: 1, rows: [{ c: "x", m: "가", q: 6 }, { c: "x", m: "나", q: 2 }] }, setNow: { at: Date.now(), day: T, close: 1, cust: 77, tot: 3, rows: [{ s: "MGGGR", q: 3 }] } });
+store.forecast[T] = { fc: "100", act: "5550000" };
+await setSt({ on: true, auto: true, autoSt: { next: Date.now() + 36e5 }, closeSt: { day: T, okAt: Date.now() }, snapSt: {} });
+const s7 = await until(async () => { await sw(() => { if (!self.__sd) { self.__sd = self.snapDue; self.snapDue = (n, s, o) => self.__sd(n, s, { ...(o || {}), at: 0, to: 24 * 60 }); } return snapTick(Date.now()); }); return store["daySnap." + T]; }, 40000);
+ok(!!s7 && s7.day === T && s7.sales.gross === 5550000 && s7.sales.day === T && s7.menu.n === 2 && s7.sets.tot === 3 && s7.sets.cust === 77 && s7.forecast.act === 5550000, "21:20 사본(daySnap)의 Gross = 마감 값 · 메뉴 · Set 도", JSON.stringify(s7));
+
 if (V) console.log(writes.map((w) => `${w.action} ${w.key} ${JSON.stringify(w.value || w.patch).slice(0, 100)}`).join("\n"));
 console.log(`합계: 통과 ${n - fails} · 실패 ${fails}`);
 await ctx.close(); srv.close(); fs.rmSync(TMP, { recursive: true, force: true });
