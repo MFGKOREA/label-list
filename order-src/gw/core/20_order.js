@@ -11,13 +11,14 @@ function req(day_, lines, zero) {
   const n = Object.keys(items).length, sum = Object.keys(items).reduce((a, c) => a + items[c], 0);
   return { v: 1, day: day_, items: items, zero: z, n: n, sum: Math.round(sum * 1000) / 1000, h: hash(reqText(day_, items, z)), ...(bad.length ? { nocode: bad.slice(0, 20) } : {}) };
 }
-// 받은 요청이 그대로인지: "" = 괜찮음, 아니면 까닭
+// 받은 요청이 그대로인지: "" = 괜찮음, 아니면 까닭. 폰이 칸마다 찍는 도장(items._at)은 품목이 아님 → 빼고 봄 (안 빼면 도장이 찍힌 멀쩡한 요청이 모두 '깨짐'이 됨)
 function reqBad(r, today) {
   if (!isObj(r) || !isObj(r.items)) return "보낸 목록이 없음";
   if (r.v !== 1) return "모르는 꼴의 요청";
   if (r.day !== today) return `${mdw(r.day)} 발주라 오늘(${mdw(today)}) 넣지 않음`;
-  const ks = Object.keys(r.items), sum = Math.round(ks.reduce((a, c) => a + n0(r.items[c]), 0) * 1000) / 1000;
-  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, r.items, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
+  const its = Object.assign({}, r.items); delete its._at;
+  const ks = Object.keys(its), sum = Math.round(ks.reduce((a, c) => a + n0(its[c]), 0) * 1000) / 1000;
+  if (ks.length !== r.n || sum !== r.sum || hash(reqText(r.day, its, r.zero)) !== r.h) return "보낸 수량이 깨짐 (합계·지문이 다름)";
   return "";
 }
 
