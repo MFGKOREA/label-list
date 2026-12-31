@@ -4918,7 +4918,8 @@
     });
     // MIS 실사 목록에는 있는데 앱 목록(보이는 BOH 식자재)에 없는 품목: MIS 단위로 셈. FOH로 표시된 앱 품목은 뺌(KM)
     const fohCodes = new Set(M.items.filter((it) => (it.foh || invSup(it)) && !addOn(it)).flatMap(codesOf));
-    mis.forEach((r) => { if (used.has(r.code) || MIS_FOH.test(r.mc) || fohCodes.has(r.code)) return; rows.push({ key: "mis:" + r.code, it: null, code: r.code, name: r.name, unit: r.unit, mis: r, g: "MIS에만 있는 품목", gi: 8, ro: /사용중단/.test(r.name) ? 2000 + r.i : 1000 + r.i, misOnly: true, stop: /사용중단/.test(r.name) }); });
+    const cur = new Set(rows.map((r) => r.code)), typed = invRec().raw || {}; /* 12/31 검증 탭에서 바로 넣은 값(FOH · 옛 코드)은 mis:코드 줄로 */
+    mis.forEach((r) => { if ((used.has(r.code) || MIS_FOH.test(r.mc) || fohCodes.has(r.code)) && (cur.has(r.code) || String(typed["mis:" + r.code] ?? "") === "")) return; rows.push({ key: "mis:" + r.code, it: null, code: r.code, name: r.name, unit: r.unit, mis: r, g: "MIS에만 있는 품목", gi: 8, ro: /사용중단/.test(r.name) ? 2000 + r.i : 1000 + r.i, misOnly: true, stop: /사용중단/.test(r.name) }); });
     return rows.sort((a, b) => a.gi - b.gi || a.ro - b.ro || a.name.localeCompare(b.name, "ko"));
   }
   // 레시피 Yield로 정해지는 프랩 단위: X(레시피 1번 = Yield g), 포션(Yield ÷ 포션 수, 개수만 적힌 포션은 재료 g ÷ 수), g
@@ -5184,7 +5185,7 @@
   /* 12/31 KM "합계.MIS 옆에 검증탭 만들어 · 전송하고 특이사항" · "0이거나 입력 없는 품목은 검증탭에 깔끔하게 표시" */
   /* 12/31 KM "예상재고는 제외": 예상 재고와 견주는 칸은 넣지 않음 (원자재 탭의 확인 필요에만) */
   function invCheck(T) {
-    const R0 = db.invPushRes, P = db.invPush || {}, R = R0 && R0.ym === regYm() ? R0 : null, D = { R, sec: [], n: 0, zero: [], zn: 0, foh: [] };
+    const R0 = db.invPushRes, P = db.invPush || {}, R = R0 && R0.ym === regYm() ? R0 : null, D = { R, sec: [], n: 0, zero: [], zn: 0, foh: [], fresh: 0 }, zs = new Set(((R && R.zero) || []).map((z) => String(z[0])));
     const byCode = new Map(T.rows.map((r) => [String(r.code), r])), sent = new Map((R && String(P.id) === String(R.id) ? P.rows || [] : []).map((r) => [String(r[0]), r[1]]));
     const sec = (t, note, a, hot) => { if (a && a.length) { D.sec.push({ t, note, a, hot }); D.n += a.length; } }, u = (c) => { const r = byCode.get(String(c)); return r && r.mis ? r.mis.unit : ""; };
     if (R) {
@@ -5192,24 +5193,27 @@
       sec("최대 수량으로 맞춘 품목", "MIS는 이월 + 입고 − 출고까지만 받아요. 입고가 빠졌는지 봐 주세요.", (R.cut || []).map((x) => [x[1], `${x[2]} → ${x[3]}${u(x[0])}`]), true);
       sec("MIS 예상보다 많은 품목", "", (R.more || []).map((x) => [x[1], `${x[2]}${u(x[0])}`]), true);
       const fail = new Set((R.bad || []).concat(R.skip || []).map((x) => String(x[0]))), r2 = (v) => Math.round(v * 100) / 100;
-      sec("보낸 뒤 새로 넣거나 바꾼 품목", "아직 MIS에 없어요. [MIS 전송]을 다시 눌러 주세요.", sent.size ? T.rows.filter((r) => r.mis && r.fx && r.counted && r.misQ != null && !fail.has(String(r.code)) && !(sent.has(String(r.code)) ? Math.abs(sent.get(String(r.code)) - r2(r.misQ)) < 0.0051 : !r.misQ)).map((r) => [r.name, `${sent.has(String(r.code)) ? sent.get(String(r.code)) : "없음"} → ${r2(r.misQ)}${r.mis.unit}`]) : [], true);
+      sec("보낸 뒤 새로 넣거나 바꾼 품목", "아직 MIS에 없어요. [MIS 전송]을 다시 눌러 주세요.", sent.size ? T.rows.filter((r) => r.mis && r.fx && !zs.has(String(r.code)) && r.counted && r.misQ != null && !fail.has(String(r.code)) && !(sent.has(String(r.code)) ? Math.abs(sent.get(String(r.code)) - r2(r.misQ)) < 0.0051 : !r.misQ)).map((r) => [r.name, `${sent.has(String(r.code)) ? sent.get(String(r.code)) : "없음"} → ${r2(r.misQ)}${r.mis.unit}`]) : [], true);
     }
     const L = db["ledgerMis." + regYm()]; /* 다음 달 초 비교수불부가 들어오면 실제 사용량과 이론 사용량도 */
     if (R && L && L.at > R.at) sec("이론보다 많이 다르게 쓴 품목", "MIS 비교수불부 기준이에요.", (L.rows || []).filter((r) => r.code && num(r.theo) > 0 && num(r.usage) != null && Math.abs(num(r.usage) - num(r.theo)) > Math.max(2, 0.4 * num(r.theo))).map((r) => [r.name, `${invF(num(r.usage))}${r.unit}`, `이론 ${invF(num(r.theo))}${r.unit}`]));
     if (R && R.zero) {
-      const seen = new Set((R.bad || []).concat(R.skip || []).map((x) => String(x[0]))), g = new Map(), put = (k, n, v) => { if (!g.has(k)) g.set(k, []); g.get(k).push([n, v]); };
-      R.zero.forEach((z) => { const c = String(z[0]), r = byCode.get(c); if (seen.has(c)) return; if (MIS_FOH.test(z[3] || "")) return void D.foh.push(z[1]);
-        D.zn++; if (!r || r.stop || r.gi > 2 || /사용중단/.test(z[1])) return put("그 밖 (FOH · 사용중단 · 옛 코드)", z[1], ""); put(r.g, r.name, !r.counted ? "안 셈" : r.tot > 0 ? "안 보냄" : "0"); });
-      D.zero = [...LOCS.slice(0, 3).map((x) => x[1]), "그 밖 (FOH · 사용중단 · 옛 코드)"].filter((k) => g.has(k)).map((k) => [k, g.get(k)]);
+      const seen = new Set((R.bad || []).concat(R.skip || []).map((x) => String(x[0]))), ML = new Map(misStockList().map((r) => [r.code, r])), ETC = "그 밖 (FOH · 사용중단 · 옛 코드)", g = new Map();
+      R.zero.forEach((z) => { const c = String(z[0]), m = ML.get(c); let r = byCode.get(c); if (seen.has(c)) return; if (MIS_FOH.test(z[3] || "") && !r) return void D.foh.push(z[1]);
+        D.zn++; const etc = !r || r.stop || r.gi > 2 || /사용중단/.test(z[1]), k = etc ? ETC : r.g; if (!r) r = { key: "mis:" + c, it: null, code: c, name: z[1], unit: m ? m.unit : "", counted: false };
+        if (r.counted && r.tot > 0) D.fresh++; if (!g.has(k)) g.set(k, []); g.get(k).push(r); });
+      D.zero = [...LOCS.slice(0, 3).map((x) => x[1]), ETC].filter((k) => g.has(k)).map((k) => [k, g.get(k)]);
     }
     return D;
   }
-  function invCheckHtml(D) {
+  const ckOpen = new Map(); /* 검증 탭에서 펼치고 접은 묶음(다시 그려도 그대로) */
+  function invCheckHtml(D, rec, plusBtn) {
     const R = D.R, t = R && new Date(R.at), bad = R && (R.stop || !R.zero);
     let h = R ? `<div class="reg-res${bad ? " bad" : ""}"><p><b>${R.saved}/${R.n}품목 저장 확인</b><small>${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</small></p><ul>${R.stop ? `<li>${esc(R.stop)}</li>` : ""}${R.zero ? "" : "<li>저장 뒤 다시 조회가 안 됐어요 · MIS에서 확인해 주세요</li>"}<li>특이사항 ${D.n}${R.zero ? ` · 0이거나 입력 없는 품목 ${D.zn}` : ""}</li></ul></div>` : '<div class="empty"><b>이번 달에 전송한 기록이 없어요</b><small>합계 · MIS에서 [MIS 전송]을 누르면 여기에 결과가 나와요</small></div>';
     h += D.sec.map((x) => `<section class="ck${x.hot ? " hot" : ""}"><h3>${esc(x.t)}<b>${x.a.length}</b></h3>${x.note ? `<p>${esc(x.note)}</p>` : ""}<ul>${x.a.map((r) => `<li><span>${esc(r[0])}${r[2] ? `<small>${esc(r[2])}</small>` : ""}</span><b>${esc(r[1])}</b></li>`).join("")}</ul></section>`).join("");
     if (R && !D.n) h += '<p class="ck-ok">특이사항이 없어요</p>';
-    if (D.zero.length || D.foh.length) h += `<section class="ck"><h3>0이거나 입력 없는 품목<b>${D.zn}</b></h3><p>표시가 없으면 아직 안 센 품목이에요.</p>${D.zero.map(([k, a]) => `<details${/^그 밖/.test(k) ? "" : " open"}><summary>${esc(k)}<b>${a.length}</b></summary><ul class="ck-z">${a.map((r) => `<li><span>${esc(r[0])}</span>${r[1] && r[1] !== "안 셈" ? `<small>${esc(r[1])}</small>` : ""}</li>`).join("")}</ul></details>`).join("")}${D.foh.length ? `<details><summary>주류 · 음료<b>${D.foh.length}</b></summary><ul class="ck-z">${D.foh.map((n) => `<li><span>${esc(n)}</span></li>`).join("")}</ul></details>` : ""}</section>`;
+    const op = (k, d) => ((ckOpen.has(k) ? ckOpen.get(k) : d) ? " open" : "");
+    if (D.zero.length || D.foh.length) h += `<section class="ck ck-in"><h3>0이거나 입력 없는 품목<b>${D.zn}</b></h3><p>여기에 바로 넣고 [MIS 전송]을 누르면 돼요.</p><button type="button" class="inv-cta" id="ckSend">MIS 전송 <small>새로 넣은 품목 ${D.fresh}</small></button>${D.zero.map(([k, a]) => `<details data-ck="${esc(k)}"${op(k, !/^그 밖/.test(k))}><summary>${esc(k)}<b>${a.filter((r) => r.counted).length}/${a.length}</b></summary>${a.map((r) => invRawRow(r, rec, null, false, plusBtn)).join("")}</details>`).join("")}${D.foh.length ? `<details data-ck="foh"${op("foh", false)}><summary>주류 · 음료<b>${D.foh.length}</b></summary><ul class="ck-z">${D.foh.map((n) => `<li><span>${esc(n)}</span></li>`).join("")}</ul></details>` : ""}</section>`;
     return h;
   }
   function regHtml(n, D) {
@@ -5280,6 +5284,18 @@
     const offN = T.rows.filter((r) => r.it && r.counted && invOff(r.totE, EXP.get(r.key))).length;
     return { T, EXP, preps, PS, pc, rc, need, offN };
   }
+  // 원자재 한 줄(이름 | 칸 | 단위 · 여러 줄) — 원자재 탭과 검증 탭이 같이 씀. e = 예상 재고(검증 탭은 안 보임)
+  function invRawRow(r, rec, e, off, plusBtn) {
+        const v = invRawOf(rec, r) ?? ""; if (r.it && r.code) invAlias.set(r.key, "mis:" + r.code);
+        const ps = invParts(r.key), lines = ps.slice(1).map((x, k) => `<div class="inv-ln"><button type="button" class="inv-lndel" data-lndel="${esc(r.key + "|" + (k + 1))}" aria-label="${esc(r.name)} ${k + 2}번째 줄 지우기">×</button><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="rawx" data-id="${esc(r.key + "|" + (k + 1))}" value="${esc(x)}" aria-label="${esc(r.name)} 재고 ${k + 2}번째 위치"><span class="inv-u">${esc(r.unit)}</span></div>`).join("");
+        // 11/30 KM "인벤토리 탭 전체 UI 정렬 · 쓸데없는 설명 안 보이게": 줄 = 이름 | 칸 | 단위 세 칸 고정(칸·단위가 줄마다 같은 자리), 코드·MIS 안내는 합계 탭에만.
+        //  칸에 커서가 있을 때만 그 아래 [소분][+][다음 ↓] (예전엔 칸 옆에 붙어 칸이 왼쪽으로 밀렸음)
+        const meta = [e != null ? `예상 ${invF(Math.round(e * 10) / 10)}` : "", r.b ? `프랩 +${invF(r.b)}` : ""].filter(Boolean).join(" · ");
+        const sumLine = String(v).includes("+") && invVal(v) != null ? `<span class="inv-eq">= ${invF(invVal(v))}</span>` : "";
+        const warn = invBad(v) ? '<div class="inv-note bad">숫자와 +만</div>' : off ? '<div class="inv-note">예상과 차이 큼 · 다시 확인</div>' : "";
+        const acts = `<span class="inv-acts">${plusBtn("raw", r.key)}</span>`;
+        return `<div class="inv-row${r.counted ? " done" : ""}${off ? " off" : ""}${r.stop ? " stop" : ""}" data-key="${esc(r.key)}"><span class="inv-n">${esc(r.name)}<span class="inv-nx"><button type="button" class="inv-addln" data-addln="${esc(r.key)}" aria-label="${esc(r.name)} 다른 위치 한 줄 더">+</button>${meta ? `<small>${meta}</small>` : ""}</span></span><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="raw" data-id="${esc(r.key)}" value="${esc(ps[0])}" aria-label="${esc(r.name)} 재고"><span class="inv-u">${esc(r.unit)}</span>${lines}${sumLine}${acts}${warn}</div>`;
+  }
   function renderInv() {
     const M = model();
     if (!$("invDate").value) $("invDate").value = TODAY;
@@ -5314,15 +5330,7 @@
         if (invFilter === "todo" && (r.counted || r.stop)) return;
         if (invFilter === "chk" && !off && !(r.counted && r.fx && r.fx.soft) && !(r.counted && !r.fx)) return;
         if (r.g !== last) { const g = groups.get(r.g); h += `<div class="inv-h"><span>${esc(r.g)}</span><small>${g.c}/${g.n}</small></div>`; last = r.g; }
-        const v = invRawOf(rec, r) ?? ""; if (r.it && r.code) invAlias.set(r.key, "mis:" + r.code);
-        const ps = invParts(r.key), lines = ps.slice(1).map((x, k) => `<div class="inv-ln"><button type="button" class="inv-lndel" data-lndel="${esc(r.key + "|" + (k + 1))}" aria-label="${esc(r.name)} ${k + 2}번째 줄 지우기">×</button><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="rawx" data-id="${esc(r.key + "|" + (k + 1))}" value="${esc(x)}" aria-label="${esc(r.name)} 재고 ${k + 2}번째 위치"><span class="inv-u">${esc(r.unit)}</span></div>`).join("");
-        // 11/30 KM "인벤토리 탭 전체 UI 정렬 · 쓸데없는 설명 안 보이게": 줄 = 이름 | 칸 | 단위 세 칸 고정(칸·단위가 줄마다 같은 자리), 코드·MIS 안내는 합계 탭에만.
-        //  칸에 커서가 있을 때만 그 아래 [소분][+][다음 ↓] (예전엔 칸 옆에 붙어 칸이 왼쪽으로 밀렸음)
-        const meta = [e != null ? `예상 ${invF(Math.round(e * 10) / 10)}` : "", r.b ? `프랩 +${invF(r.b)}` : ""].filter(Boolean).join(" · ");
-        const sumLine = String(v).includes("+") && invVal(v) != null ? `<span class="inv-eq">= ${invF(invVal(v))}</span>` : "";
-        const warn = invBad(v) ? '<div class="inv-note bad">숫자와 +만</div>' : off ? '<div class="inv-note">예상과 차이 큼 · 다시 확인</div>' : "";
-        const acts = `<span class="inv-acts">${plusBtn("raw", r.key)}</span>`;
-        h += `<div class="inv-row${r.counted ? " done" : ""}${off ? " off" : ""}${r.stop ? " stop" : ""}" data-key="${esc(r.key)}"><span class="inv-n">${esc(r.name)}<span class="inv-nx"><button type="button" class="inv-addln" data-addln="${esc(r.key)}" aria-label="${esc(r.name)} 다른 위치 한 줄 더">+</button>${meta ? `<small>${meta}</small>` : ""}</span></span><input class="inv-v" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" placeholder="–" data-part="raw" data-id="${esc(r.key)}" value="${esc(ps[0])}" aria-label="${esc(r.name)} 재고"><span class="inv-u">${esc(r.unit)}</span>${lines}${sumLine}${acts}${warn}</div>`;
+        h += invRawRow(r, rec, e, off, plusBtn);
       });
       // 목록에 없는 품목 추가(11/30 KM "하나 더 항목을 만들게"): 검색어가 있으면 목록 밖 품목(FOH·소모품·숨김 등)을 아래에 [추가]로
       let more = "";
@@ -5330,7 +5338,9 @@
         if (cand.length) more = `<div class="inv-h"><span>목록에 없는 품목</span></div>` + cand.map((it) => `<div class="inv-add"><span class="inv-n">${esc(it.name)}<small>${esc(it.vendor || "")}</small></span><button type="button" class="inv-addbtn" data-invadd="${esc(it.key)}">추가</button></div>`).join(""); }
       box.innerHTML = (h || more ? h + more : "") || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 품목이 없어요" : "품목이 없어요"}</div>`;
     } else if (invTab === "chk") {
-      box.innerHTML = invCheckHtml(invCheck(T));
+      box.innerHTML = invCheckHtml(invCheck(T), rec, plusBtn);
+      box.querySelectorAll("details[data-ck]").forEach((d) => { d.ontoggle = () => ckOpen.set(d.dataset.ck, d.open); });
+      const cs = $("ckSend"); if (cs) { cs.onpointerdown = (e) => e.preventDefault(); cs.onclick = () => { const ac = document.activeElement; if (ac && ac.dataset && ac.dataset.part && box.contains(ac)) invCommit(ac); clearTimeout(invKeepT); invTab = "sum"; renderInv(); window.scrollTo(0, 0); const b = $("invSend"); if (b && !b.disabled) b.click(); }; }
     } else if (invTab === "prep") {
       let h = "";
       preps.filter((x) => hit(x.name, x.pdf && x.pdf.name)).forEach((x) => {

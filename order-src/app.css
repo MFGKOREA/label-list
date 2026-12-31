@@ -1148,6 +1148,8 @@ body:has(.dock.kb) .totop, body:has(.dock.kb) .totop-pos { display: none; }
 .ck .ck-z { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; margin: 0 0 10px; }
 .ck .ck-z li { display: block; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; }
 .ck .ck-z li small { display: block; color: var(--rose-ink); font-weight: 700; }
+.ck-in .inv-cta { margin: 12px 0; }
+.ck-in .inv-row:last-child { border-bottom: 0; }
 .ck-ok { margin: 0 0 12px; color: var(--muted); text-align: center; font-size: 14px; }
 /* 독 7칸 (11/26 인벤토리 추가): 390px 폭에 한 줄로 — 글자·아이콘 여백을 조금 줄임 */
 .dock button { font-size: 12px; } /* 11/28: 메뉴 7개 → 5개라 글씨를 다시 12px로 (12/1 6개, 360px 폭에서도 한 줄) */
