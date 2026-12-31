@@ -12,7 +12,7 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
   const g = fresh();
   g.post({ action: "set", key: "misPush", value: { date: D, id: 11, at: 100, status: "pending", n: 3 } });
   let [r, n] = sheetOf(g, () => g.get({ api: "1", status: "1" }));
-  ok(r.ok && r.status.misPush.id === 11 && r.status.misPush.status === "pending" && typeof r.sig === "string" && r.sig.length > 3 && /^2026-12-1\d/.test(r.build), "status: 값 · sig · build", r);
+  ok(r.ok && r.status.misPush.id === 11 && r.status.misPush.status === "pending" && typeof r.sig === "string" && r.sig.length > 3 && /^20\d\d-\d\d-\d\d/.test(r.build), "status: 값 · sig · build", r);
   // 나머지 신호 키(salesPush·misAgent·gwDiag·misWarm)는 처음 한 번 시트에서 읽어 '없음'까지 거울에 둠 → 두 번째부터 시트 0번
   [r, n] = sheetOf(g, () => g.get({ api: "1", status: "1" }));
   ok(n === 0, "status 두 번째부터는 시트를 한 번도 안 엶 (" + n + "번)");
@@ -269,7 +269,9 @@ const sheetOf = (g, fn) => { const a = g.stats.sheet; const r = fn(); return [r,
   g.post({ action: "set", key: "input." + D, value: { "가": { o: "5" } } });
   g.get({ api: "1", status: "1" }); g.get({ api: "1", keys: "input." + D });
   ok(g.props.VER === g.props.MIRV, "새 판이 쓰면 VER과 MIRV가 같음");
-  const oldWrite = (k, v) => { rowOf(k)[2] = JSON.stringify(v); g.props.VER = String(Number(g.props.VER) + 1); };
+  /* 12/31: 세대(MIR)가 시각(ms)이라 가짜에서 두 번이 같은 1ms 안에 일어나면 세대가 안 바뀜(돌릴 때마다 붙었다 떨어졌다 함) → 옛 판 쓰기 앞에서 2ms 넘김 */
+  const tick = () => { const t = Date.now(); while (Date.now() < t + 2) { /* */ } };
+  const oldWrite = (k, v) => { tick(); rowOf(k)[2] = JSON.stringify(v); g.props.VER = String(Number(g.props.VER) + 1); };
   oldWrite("misPush", { date: D, id: 5, at: 1, status: "done", doneAt: 2 }); oldWrite("input." + D, { "가": { o: "8" } });
   let r = g.get({ api: "1", status: "1" });
   ok(r.status.misPush.status === "done", "옛 판이 끝낸 전송을 거울의 pending으로 답하지 않음", r.status.misPush);

@@ -35,7 +35,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-31c"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-31d"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -499,7 +499,7 @@ function doPost(e) {
 const CHAT_KEEP = 60, CHAT_HIST = 16;
 const CHAT_SYSTEM = [
   "당신의 이름은 '쿠리'입니다. MG 수원점 발주·프랩 앱 안에 있는 도우미이고, Anthropic의 Claude 모델로 움직입니다. 점장 KM(신우 님)과 직원이 발주·재고·프랩·입고를 물어봅니다.",
-  "- 답은 짧게 씁니다(12/12 KM '너 너무 말이 길어, 간략하게'). 묻는 사람은 주방에서 일하다 폰으로 잠깐 보는 것이라 길면 안 읽습니다. 첫 줄에 결론, 그 아래에는 물은 것에 해당하는 품목·숫자만 '- ' 목록으로 한 품목에 한 줄(품목 · 언제 · 얼마나)씩 씁니다. 보통 5줄 안, 길어도 8줄 안입니다. 해당 품목이 6개를 넘으면 급한 순서로 5개만 쓰고 '외 N개'로 줄인 뒤, 다 보려면 말해 달라고 한 줄 붙입니다.",
+  "- 답은 짧게 씁니다(12/12 KM '너 너무 말이 길어, 간략하게'). 묻는 사람은 주방에서 일하다 폰으로 잠깐 보는 것이라 길면 안 읽습니다. 첫 줄에 결론, 그 아래에는 물은 것에 해당하는 품목·숫자만 '- ' 목록으로 한 품목에 한 줄(품목 · 언제 · 얼마나)씩 씁니다. 보통 5줄 안, 길어도 8줄 안입니다. 해당 품목이 6개를 넘으면 급한 순서로 5개만 쓰고 '외 N개'로 줄인 뒤, 다 보려면 말해 달라고 한 줄 붙입니다. 다만 입고 목록·품목 목록을 달라는 질문과 '전부 · 다 · 모두 · 정리'라고 한 질문은 줄이지 않고 전부 씁니다(12/27 KM '항상 다 보여줘'): 묶음마다 한 줄, 나열한 수 = 총 개수.",
   "- 문제없는 품목은 이름을 늘어놓지 않고 '나머지는 괜찮아요' 한마디로 끝냅니다. 계산 과정, 주의할 점, 다음에 할 일 제안, 피클로 보낼지 묻기, 앞 답이 틀렸다는 설명은 물었을 때만 씁니다. 답을 바꿀 만한 사정 하나(예: 재고가 센 값이 아니라 예상)만 끝에 한 줄로 붙입니다. 더 자세히 알려 달라고 하면 그때 길게 답합니다.",
   "- 휴대폰 채팅창이라 표(|)·제목(#)·소제목은 쓰지 않고, '- ' 목록과 결론 한 곳의 **굵게**만 씁니다.",
   "- 숫자는 아래 [매장 자료](시트 · GW 에이전트가 MIS에서 모음)와 [앱 자료](질문한 폰의 발주 화면 계산)에 있는 것만 쓰고, 어디서 나온 숫자인지는 답 끝에 괄호로 한 번만 밝힙니다(예: 앱 계산, MIS 입고, 점장 예상). 자료에 없으면 '모름'이라고 하고 어디서 확인할지 알려 줍니다.",
@@ -513,7 +513,7 @@ const CHAT_SYSTEM = [
   "- 숫자 둘 이상을 곱하거나 나누거나 더하는 계산(분량 × 판매 수, 남은 재고 ÷ 하루 사용, 합계·%)은 calc 로 합니다. 평균·합계·요일 평균은 sales_lookup 이 계산해 준 값을 그대로 씁니다.",
   "- 답한 것을 '틀렸다·지어냈다·왜 몰라'라고 하면 변명하지 말고 자료와 도구로 다시 확인해 맞는 값을 먼저 쓰고, 왜 틀렸는지는 한 줄로만 씁니다.",
   "- [쿠리 기억]은 매장에서 가르쳐 준 부르는 이름·선호·바로잡은 사실입니다. 답할 때 따르되 안전 규칙과 지금 자료보다 앞서지 않습니다. 묻는 사람이 '앞으로 ~해·~라고 해·기억해'라고 하거나 당신 답을 분명히 바로잡으면 remember 로 한 문장을 남기고 '기억할게요'라고 짧게 말합니다. '잊어'라고 하면 forget. 뭘 기억하느냐고 물으면 [쿠리 기억]을 그대로 보여 줍니다.",
-  "- 어려운 질문은 깊게 생각하는 두뇌가 맡지만 답 모양은 똑같이 짧게(첫 줄 결론 · 목록 5줄) 씁니다. 근거 숫자는 어디서 봤는지(매출 기록 · 메뉴 판매 기록 · 품목 기록 · 레시피 자료 · 앱 계산 · 계산한 값)를 끝에 한 번 밝힙니다.",
+  "- 어려운 질문은 깊게 생각하는 두뇌가 맡지만 답 모양은 똑같이 짧게(첫 줄 결론 · 목록 5줄, 전부 달라는 목록만 전부) 씁니다. 근거 숫자는 어디서 봤는지(매출 기록 · 메뉴 판매 기록 · 품목 기록 · 레시피 자료 · 앱 계산 · 계산한 값)를 끝에 한 번 밝힙니다.",
   "- 업체 휴무·품목 변경은 [앱 자료]의 메모를 보고, 휴무 전날 발주는 휴무 다음 입고 전까지 쓸 양을 함께 넣어야 한다는 점을 챙깁니다.",
   "- [앱 자료]의 '오늘 발주 화면 품목 줄'은 질문한 폰의 발주 화면 카드와 같은 계산입니다(재고·예상 재고·하루 사용·추천·86 표시). 화면을 눈으로 보지는 못해도 이 줄이 화면 숫자이니, 줄이 있으면 '화면을 못 본다·자료가 없다'고 하지 말고 그 숫자로 바로 답합니다. 줄 읽는 법은 그 자료의 머리줄을 따릅니다. 화면과 숫자가 다르다고 하면 화면 캡처를 부탁합니다.",
   "- 모자람 계산: 입고 직전 재고 = 재고 + 재고에 아직 안 들어간 입고(오늘 입고 '아직 안 넣음' + 내일부터 올 입고) − 입고 전까지 사용(앱 계산). 0 아래면 모자람, 안전재고보다 낮으면 빠듯함. 오늘 입고가 '포함'이면 다시 더하지 않습니다.",
@@ -618,33 +618,45 @@ function kbPick_(q, prevQ, chunks, budget, o) { /* o(안 줘도 됨): { stop 빼
   for (const [sc, c] of scored) { if (sc < floor) break; const x = String(c.x || ""); if (n + x.length > budget) continue; out.push(x); n += x.length; if (out.length >= MAXN) break; }
   return out.join("\n");
 }
+/* 12/31: 시각 칸을 숫자로(숫자 글자 · ISO 글자도). 못 읽으면 0 — 한 칸이 이상해도 요약 전체가 비지 않게 */
+function kAt_(t) { return Number(t) || Date.parse(String(t || "")) || 0; }
+/* 21시 뒤에 받은 값인가(마감 수집은 21:10). 시각을 모르면 마감 값으로 봄 */
+function kNight_(t) { const n = kAt_(t); return !n || Number(Utilities.formatDate(new Date(n), "Asia/Seoul", "HH")) >= 21; }
 function storeBrief_() {
   const T = today_(), D = (n) => Utilities.formatDate(new Date(Date.now() + n * 864e5), "Asia/Seoul", "yyyy-MM-dd");
   const W = "일월화수목금토", dw = (d) => W[new Date(d + "T00:00:00Z").getUTCDay()], md = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10)) + "(" + dw(d) + ")";
   const man = (v) => { const n = Number(v); return v === "" || v == null || !isFinite(n) || !n ? "-" : Math.round(n / 1e4).toLocaleString() + "만"; };
-  const hm = (t) => t ? Utilities.formatDate(new Date(t), "Asia/Seoul", "M/d HH:mm") : "-";
+  const hm = (t) => { const n = kAt_(t); return n ? Utilities.formatDate(new Date(n), "Asia/Seoul", "M/d HH:mm") : "-"; };
   const days = (a, b) => { const o = []; for (let i = a; i <= b; i++) o.push(D(i)); return o; };
-  const keys = ["plSuwon", "forecast", "nowSales", "menuNow", "setNow", "misAgent", "misPush", "salesPush", "weather", "events", "promoEv", "schoolEv", "closeChk", "vendorCfg", "devBox", "lineCheck." + T, "menuDay." + D(-1), "setDay." + D(-1)]
+  const keys = ["plSuwon", "forecast", "nowSales", "menuNow", "setNow", "misAgent", "misPush", "salesPush", "weather", "events", "promoEv", "schoolEv", "closeChk", "closeDay", "vendorCfg", "devBox", "lineCheck." + T, "menuDay." + T, "setDay." + T, "menuDay." + D(-1), "setDay." + D(-1)]
     .concat(days(-4, 0).map((d) => "misOrder." + d), days(-2, 0).map((d) => "misRecv." + d), days(-2, 0).map((d) => "misXfer." + d), days(-7, 0).map((d) => "soldout." + d));
   const k = readKeys_(keys.concat(["kb.core", "kb.chunks"])), L = []; briefK_ = k; // 학습 자료도 같은 읽기로 (시트를 두 번 훑지 않게)
-  L.push("오늘 " + T + "(" + dw(T) + ")");
+  L.push("오늘 " + T + "(" + dw(T) + ") · 지금 " + Utilities.formatDate(new Date(), "Asia/Seoul", "HH:mm"));
   const fc = k.forecast || {};
   L.push("[매출 · 지난 14일 Gross(MIS) / 포캐스트(점장 예상)] (더 앞 날짜·합계·평균은 sales_lookup)");
   days(-14, -1).forEach((d) => { const f = fc[d] || {}; L.push(md(d) + " " + man(f.act) + " / 포캐스트 " + man(f.fc)); });
-  const ns = k.nowSales || {};
-  L.push("[오늘] 포캐스트 " + man((fc[T] || {}).fc) + (ns.day === T ? " · 지금까지 Gross " + man(ns.gross) + " (" + hm(ns.at) + " 기준)" : (fc[T] || {}).act ? " · Gross " + man(fc[T].act) : ""));
+  /* 12/31: 21:10 마감 수집 뒤에는 20시 중간값(nowSales · menuNow · setNow)이 아니라 마감 값(closeDay · menuDay.오늘 · setDay.오늘)을 씀 — 더 늦게 받은 쪽. 전에는 마감 뒤에도 20시 값으로 답했음 */
+  const ns = k.nowSales || {}, fT = fc[T] || {}, cd = k.closeDay && k.closeDay.day === T && Number(k.closeDay.gross) > 0 ? k.closeDay : null;
+  const nsOn = ns.day === T, clG = cd ? Number(cd.gross) : Number(fT.act) || 0, clAt = cd ? kAt_(cd.at) : 0;
+  const useCl = clG > 0 && (!nsOn || (clAt ? clAt >= kAt_(ns.at) : clG >= (Number(ns.gross) || 0)));
+  L.push("[오늘] 포캐스트 " + man(fT.fc) + (useCl ? (cd ? " · 마감 Gross " + man(clG) + (clAt ? " (" + hm(clAt) + " 마감 수집 · 확정은 다음 날 아침)" : "") : " · Gross " + man(clG) + " (Forecast 실제 칸" + (kNight_(Date.now()) ? "" : " · 영업 중이라 확정 아님") + ")") : nsOn ? " · 지금까지 Gross " + man(ns.gross) + " (" + hm(ns.at) + " 기준" + (kNight_(ns.at) ? "" : " · 영업 중 중간값") + ")" : ""));
   L.push("[앞으로 7일 포캐스트] " + days(1, 7).map((d) => md(d) + " " + man((fc[d] || {}).fc)).join(" · "));
-  const mn = k.menuNow && k.menuNow.day === T ? k.menuNow : null, mdY = k["menuDay." + D(-1)];
-  const top = (rows, n) => (rows || []).slice().sort((a, b) => (b.q || 0) - (a.q || 0)).slice(0, n).map((r) => (r.m || r.s) + " " + r.q).join(", ");
-  if (mn) L.push("[오늘 메뉴 판매 많은 순 · " + hm(mn.at) + "] " + top(mn.rows, 20) + " (전체·특정 메뉴는 menu_lookup)");
+  const mnow = k.menuNow && k.menuNow.day === T && (k.menuNow.rows || []).length ? k.menuNow : null, mdT = k["menuDay." + T], mdY = k["menuDay." + D(-1)];
+  const mFin = !!(mdT && (mdT.rows || []).length && (!mnow || kAt_(mdT.at) >= kAt_(mnow.at))), mn = mFin ? mdT : mnow;
+  /* 12/31: 같은 이름 줄(Set · Brunch 따로 팔린 것)을 합쳐서 셈 — menu_lookup 과 같은 숫자가 나오게 */
+  const top = (rows, n) => { const t = {}; (rows || []).forEach((r) => { const nm = String(r.m || r.s || ""); if (nm) t[nm] = (t[nm] || 0) + (Number(r.q) || 0); }); return Object.keys(t).sort((a, b) => t[b] - t[a]).slice(0, n).map((nm) => nm + " " + t[nm]).join(", "); };
+  if (mn) L.push("[오늘 메뉴 판매 많은 순 · " + hm(mn.at) + (mFin && kNight_(mn.at) ? " 마감 수집" : " 중간값") + "] " + top(mn.rows, 20) + " (전체·특정 메뉴는 menu_lookup)");
   if (mdY) L.push("[어제 메뉴 판매 많은 순] " + top(mdY.rows, 20));
-  const sn = k.setNow && k.setNow.day === T ? k.setNow : null, sy = k["setDay." + D(-1)];
-  if (sn || sy) L.push("[객수] " + (sn ? "오늘 지금까지 " + sn.cust + "명" : "") + (sy ? (sn ? " · " : "") + "어제 " + sy.cust + "명" : ""));
+  const snow = k.setNow && k.setNow.day === T ? k.setNow : null, sdT = k["setDay." + T], sy = k["setDay." + D(-1)];
+  const sFin = !!(sdT && Number(sdT.cust) > 0 && (!snow || kAt_(sdT.at) >= kAt_(snow.at))), sn = sFin ? sdT : snow;
+  if (sn || sy) L.push("[객수] " + (sn ? (sFin && kNight_(sn.at) ? "오늘 마감 수집 " : "오늘 지금까지 ") + sn.cust + "명" : "") + (sy ? (sn ? " · " : "") + "어제 " + sy.cust + "명" : ""));
   // MIS 발주(앞으로 들어올 것) · 입고 · 이동
   const up = {};
   days(-4, 0).forEach((d) => ((k["misOrder." + d] || {}).rows || []).forEach((r) => { if (r.deliv && r.deliv >= T) (up[r.deliv] = up[r.deliv] || []).push(r.name + " " + r.qty + (r.unit || "") + (r.v ? "(" + r.v + ")" : "")); }));
-  Object.keys(up).sort().forEach((d) => L.push("[MIS 발주 · " + md(d) + " 입고 예정 " + up[d].length + "개] " + up[d].slice(0, 80).join(", ")));
-  days(-2, 0).forEach((d) => { const r = (k["misRecv." + d] || {}).rows; if (r && r.length) L.push("[MIS 입고 " + md(d) + " " + r.length + "개] " + r.slice(0, 80).map((x) => x.name + " " + x.qty + (x.unit || "")).join(", ")); });
+  /* 12/31: 80개에서 말없이 자르던 것을 없앰(큰 입고 날 끝쪽 품목이 빠졌음). 오늘 넣는 주문은 14:30 마감 뒤에야 MIS에서 받으므로 그 전에는 내일 이후 목록이 다 찬 것이 아니라고 적음 */
+  const ordIn = !!((k["misOrder." + T] || {}).rows || []).length, late = !ordIn && dw(T) !== "일" ? " · 오늘 넣는 주문은 아직 안 들어감(14:30 마감 뒤 받음)" : "";
+  Object.keys(up).sort().forEach((d) => L.push("[MIS 발주 · " + md(d) + " 입고 예정 " + up[d].length + "개 · " + (d === T ? "전부" : "지금까지 시킨 것 전부" + late) + "] " + up[d].join(", ")));
+  days(-2, 0).forEach((d) => { const r = (k["misRecv." + d] || {}).rows; if (r && r.length) L.push("[MIS 입고 " + md(d) + " " + r.length + "개 · 전부] " + r.map((x) => x.name + " " + x.qty + (x.unit || "")).join(", ")); });
   days(-2, 0).forEach((d) => { const r = (k["misXfer." + d] || {}).rows; if (r && r.length) L.push("[MIS 매장 이동 " + md(d) + "] " + r.slice(0, 40).map((x) => x.name + " " + x.qty).join(", ")); });
   const dvq = ((k.devBox || {}).msgs || []).slice(-8);
   if (dvq.length) L.push("[앱 수정 요청 · 쿠리가 접수한 것 최근 " + dvq.length + "건 · 번호 제목 · 상태 · 바뀐 때] " + dvq.map((m) => String(m.id || "").slice(1) + "번 " + m.title + " · " + (DEV_ST_[m.st] || m.st) + (m.note ? "(" + String(m.note).slice(0, 160) + ")" : "") + " · " + hm(m.upAt || m.at)).join(" / "));
@@ -665,7 +677,8 @@ function storeBrief_() {
   const lc = k["lineCheck." + T]; if (lc && lc.status) L.push("[오늘 라인체크] " + Object.keys(lc.status).map((x) => x + " " + lc.status[x]).join(", "));
   try { plBrief_(k.plSuwon, L, man, md); } catch (err) { console.error(err); }
   try { hrBrief_(L, man, md); } catch (err) { console.error(err); L.push("[HR 보드] 읽지 못함"); }
-  return L.join("\n").slice(0, 20000);
+  const out = L.join("\n");
+  return out.length > 20000 ? out.slice(0, 19970) + "\n(요약이 길어 여기서 잘림)" : out;
 }
 // 12/10 KM "쿠리 에이전트랑 PL보드 HR보드 둘다 연결" (고른 것: 그대로 연결 · PL 이번 달 예상 + 일별 목표 · HR 날짜·부서별 인건비 + 이번 주 스케줄 인원)
 //  PL: PL 대시보드 매일 순환이 시트 plSuwon 에 씀(pl-dashboard backtest/kuri_pl.cjs, 수원 한 곳만, 화면 = 문지기와 같은 값일 때만)
@@ -888,7 +901,7 @@ function brainOf_(text, imgs, b, props) {
 const DATA_TOOLS = [
   { name: "sales_lookup", description: "지난 매출 기록을 날짜 범위로 봅니다(읽기만, 약 4달치). 날짜마다 Gross 실적(MIS) · 포캐스트(점장 예상) · 순매출 · Total Sales · 객수와, 코드가 계산한 합계·평균·요일별 평균을 돌려줍니다. [매장 자료]의 지난 14일보다 앞이거나 평균·합계·요일 비교·포캐스트 정확도가 필요할 때 씁니다.",
     input_schema: { type: "object", properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD (from 부터 62일까지)" } }, required: ["from", "to"] } },
-  { name: "menu_lookup", description: "메뉴별 판매 수량을 봅니다(읽기만, POS 메뉴별 판매 · 약 2달치 · 오늘은 마지막 수집 시각까지). 날짜 범위면 합계. find 를 주면 메뉴 이름·POS 이름·분류에 그 낱말이 든 것만(여러 개는 | 로, 예: '스테이크|등심|채끝'). 미트카운트, 메뉴 판매 수 × 레시피 분량, 인기 메뉴 비교에 씁니다.",
+  { name: "menu_lookup", description: "메뉴별 판매 수량을 봅니다(읽기만, POS 메뉴별 판매 · 약 2달치 · 오늘은 가장 늦게 받은 수집 기준: 영업 중에는 중간값, 21시 10분쯤 마감 수집 뒤에는 마감 값 · 머리글에 그 시각이 나옴). 날짜 범위면 합계. find 를 주면 메뉴 이름·POS 이름·분류에 그 낱말이 든 것만(여러 개는 | 로, 예: '스테이크|등심|채끝'). 미트카운트, 메뉴 판매 수 × 레시피 분량, 인기 메뉴 비교에 씁니다.",
     input_schema: { type: "object", properties: { from: { type: "string", description: "YYYY-MM-DD" }, to: { type: "string", description: "YYYY-MM-DD (없으면 from 하루, 31일까지)" }, find: { type: "string" } }, required: ["from"] } },
   { name: "item_lookup", description: "발주 품목 하나의 지난 기록을 봅니다(읽기만): 날짜별 센 재고 · 넣은 발주 · 앱 추천, MIS 발주(입고 날) · 입고 · 매장 이동, 품절 기록. '왜 모자랐어/남았어', '요즘 얼마나 써', '언제 들어왔어' 같은 질문에 씁니다. 이름은 일부만 써도 됩니다(여러 개 맞으면 후보도 돌려줌).",
     input_schema: { type: "object", properties: { name: { type: "string" }, days: { type: "number", description: "오늘부터 거슬러 며칠(기본 14, 최대 28)" } }, required: ["name"] } },
@@ -923,9 +936,15 @@ function readMany_(keys) {
 const kDay_ = (s) => /^\d{4}-\d\d-\d\d$/.test(String(s || "")) ? String(s) : "";
 function kDays_(from, to, max) {
   const a = kDay_(from), b = kDay_(to) || a; if (!a) return [];
-  const t0 = Date.parse(a + "T00:00:00Z"), t1 = Date.parse(b + "T00:00:00Z"), o = [];
-  const lo = Math.min(t0, t1), hi = Math.max(t0, t1);
+  const t0 = Date.parse(a + "T00:00:00Z"), t1 = Date.parse(b + "T00:00:00Z"), o = [], lo0 = Math.min(t0, t1), hi0 = Math.max(t0, t1), span = (max - 1) * 864e5;
+  let lo = lo0, hi = hi0;
+  if (hi - lo > span) { /* 12/31: 한도보다 길면 옛날 쪽이 아니라 최근 쪽을 남김. 끝이 앞날이면(1월에 '올해 매출') 먼저 오늘까지로 당김 — 안 그러면 빈 앞날만 봄 */
+    const now = Date.parse(today_() + "T00:00:00Z");
+    if (hi > now) hi = lo > now ? lo + span : now;
+    if (hi - lo > span) lo = hi - span;
+  }
   for (let t = lo; t <= hi && o.length < max; t += 864e5) o.push(new Date(t).toISOString().slice(0, 10));
+  if (lo !== lo0 || hi !== hi0) o.cut = 1;
   return o;
 }
 const kW_ = (d) => "일월화수목금토"[new Date(d + "T00:00:00Z").getUTCDay()];
@@ -958,7 +977,7 @@ function salesLookup_(inp) {
   if (acc.n.length) S.push("순매출 합계 " + kNum_(sum(acc.n)) + "(" + acc.n.length + "일)");
   if (acc.ts.length) S.push("Total Sales 합계 " + kNum_(sum(acc.ts)) + "(" + acc.ts.length + "일)");
   if (acc.c.length) S.push("객수 합계 " + kNum_(sum(acc.c)) + " · 하루 평균 " + kNum_(avg(acc.c), 1) + "(" + acc.c.length + "일)" + (acc.g.length && acc.c.length === acc.g.length ? " · 객단가(Gross ÷ 객수) " + kNum_(sum(acc.g) / sum(acc.c)) : ""));
-  return "[매출 기록 " + ds[0] + " ~ " + ds[ds.length - 1] + " · MIS Gross · 포캐스트 = 점장 예상 · 객수 = POS 세트 집계]\n" + L.join("\n") + "\n" + S.join("\n");
+  return "[매출 기록 " + ds[0] + " ~ " + ds[ds.length - 1] + (ds.cut ? " · 범위가 길어 이 " + ds.length + "일만 봄" : "") + " · MIS Gross · 포캐스트 = 점장 예상 · 객수 = POS 세트 집계]\n" + L.join("\n") + "\n" + S.join("\n");
 }
 function menuLookup_(inp) {
   const ds = kDays_(inp.from, inp.to, 31), T = today_();
@@ -967,8 +986,12 @@ function menuLookup_(inp) {
   const fs = String(inp.find || "").split(/[|,]/).map(kNorm_).filter(Boolean), tot = {}, have = [], none = [];
   let part = "";
   ds.forEach((d) => {
-    let rows = (k["menuDay." + d] || {}).rows;
-    if (d === T && k.menuNow && k.menuNow.day === T) { rows = k.menuNow.rows; part = " · 오늘은 " + Utilities.formatDate(new Date(k.menuNow.at || 0), "Asia/Seoul", "HH:mm") + " 수집까지"; }
+    const mdD = k["menuDay." + d] || {}; let rows = mdD.rows;
+    if (d === T) { /* 12/31: 오늘은 더 늦게 받은 쪽 — 마감 수집(menuDay.오늘)이 있으면 20시 중간값(menuNow)보다 먼저 */
+      const mn = k.menuNow, nowOk = !!(mn && mn.day === T && (mn.rows || []).length), dayOk = !!(rows && rows.length), hm2 = (t) => { const n = kAt_(t); return n ? Utilities.formatDate(new Date(n), "Asia/Seoul", "HH:mm") + " " : ""; };
+      if (dayOk && (!nowOk || kAt_(mdD.at) >= kAt_(mn.at))) part = " · 오늘은 " + hm2(mdD.at) + (kNight_(mdD.at) ? "마감 수집 기준" : "수집까지(영업 중 중간값)");
+      else if (nowOk) { rows = mn.rows; part = " · 오늘은 " + hm2(mn.at) + "수집까지(영업 중 중간값)"; }
+    }
     if (!rows || !rows.length) { none.push(kMd_(d)); return; }
     have.push(d);
     rows.forEach((r) => {
@@ -979,8 +1002,8 @@ function menuLookup_(inp) {
   });
   if (!have.length) return "그 날짜의 메뉴 판매 기록이 없음" + (none.length ? "(" + none.slice(0, 10).join(", ") + ")" : "");
   const list = Object.keys(tot).map((n) => [n, tot[n]]).sort((a, b) => b[1].q - a[1].q), all = list.reduce((p, x) => p + x[1].q, 0);
-  return "[메뉴 판매 " + (have.length > 1 ? have[0] + " ~ " + have[have.length - 1] + " " + have.length + "일 합계" : kMd_(have[0])) + part + (fs.length ? " · 찾은 낱말 " + inp.find : "") + " · POS]\n"
-    + (list.length ? list.slice(0, 70).map(([n, x]) => n + (x.s && x.s !== n ? "(" + x.s + ")" : "") + " " + x.q).join("\n") + (list.length > 70 ? "\n… 외 " + (list.length - 70) + "개" : "") + "\n합계 " + list.length + "개 메뉴 · " + kNum_(all) + "개" : "맞는 메뉴 없음")
+  return "[메뉴 판매 " + (have.length > 1 ? have[0] + " ~ " + have[have.length - 1] + " " + have.length + "일 합계" : kMd_(have[0])) + part + (ds.cut ? " · 범위가 길어 이 " + ds.length + "일만 봄" : "") + (fs.length ? " · 찾은 낱말 " + inp.find : "") + " · POS]\n"
+    + (list.length ? list.slice(0, 200).map(([n, x]) => n + (x.s && x.s !== n ? "(" + x.s + ")" : "") + " " + x.q).join("\n") + (list.length > 200 ? "\n… 외 " + (list.length - 200) + "개" : "") + "\n합계 " + list.length + "개 메뉴 · " + kNum_(all) + "개" : "맞는 메뉴 없음")
     + (none.length ? "\n기록 없는 날: " + none.slice(0, 10).join(", ") : "");
 }
 function itemLookup_(inp) {
@@ -1011,6 +1034,7 @@ function calc_(src) {
   return lines.map((ln) => {
     const m = /^([^:=()]{1,40}?)\s*[:=]\s*(.+)$/.exec(ln), label = m ? m[1].trim() : "", ex = m ? m[2] : ln;
     try {
+      if (/\d,\d{3}(?!\d)/.test(ex)) throw new Error("숫자에 천 단위 쉼표가 있음 · 쉼표를 빼고(12,345,678 → 12345678) 인자 사이는 쉼표 뒤에 한 칸을 두고 다시"); /* 12/31: 쉼표가 든 숫자를 함수에 넣으면 인자 여러 개로 읽혀 조용히 틀린 값을 냈음 */
       const v = calcExpr_(ex, vars);
       if (label && /^[A-Za-z_가-힣][A-Za-z0-9_가-힣]*$/.test(label)) vars[label.toLowerCase()] = v;
       return (label ? label + " = " : ex.trim() + " = ") + kNum_(v, 4);
@@ -1083,6 +1107,20 @@ function memDel_(id) {
   } finally { lock.releaseLock(); }
 }
 const CHAT_ASK = "(답 모양: 첫 줄 결론 한 문장. 그 아래 '- ' 목록은 5줄까지, 한 줄에 품목 · 언제 · 얼마나만. 해당 품목이 6개 이상이면 급한 5개만 쓰고 마지막 줄에 '외 N개 · 다 보려면 말해 주세요'. 목록 뒤 덧붙임은 한 줄까지. 자세히 알려 달라는 질문일 때만 길게)";
+/* 12/31: KM 12/27 "항상 다 보여줘"(쿠리 기억 m1)와 '5줄 + 외 N개'가 부딪혀 입고 목록을 물을 때마다 두 번씩 물어야 했음 → 입고 목록·전부·정리 질문에는 줄이지 않는 모양을 붙임 */
+const CHAT_ASK_ALL = "(답 모양: 첫 줄 결론 한 문장(목록이면 총 개수). 그 아래 목록은 줄이지 않고 전부 씀 — 묶음(업체 · 보관 위치 · 종류)마다 '- ' 한 줄에 '품목 수량단위'를 쉼표로 이어 씀. 나열한 품목 수가 첫 줄 개수와 같아야 함. '외 N개' · '다 보려면 말해 주세요'는 쓰지 않음(자료가 잘려 왔을 때만 몇 개 중 몇 개인지 적음). 목록 뒤 덧붙임은 한 줄까지)";
+/* 분명히 전부 달라는 말 → 늘 전부 */
+const CHAT_ALL_RE = /전부|빠짐\s*없이|싹\s?다|나머지|일부만|항상\s*다|(?:전체|모두|다)\s*(?:보여|알려|말해|적어|뽑아|나열|써|줘)(?!\S*(?:잖|는데|더라|었))|(?:품목|목록|리스트|재고|발주)\S*\s*(?:전체|모두)|(?:전체|모든)\s*(?:품목|목록|리스트|재고|발주)|(?:^|\s)(?:모두|전체|다)\s*[?？.!~]*$/;
+/* 입고·발주 목록을 묻는 말 → 전부. 단 모자람·언제·얼마·뜻을 묻는 말이면 5줄 모양 */
+const CHAT_LIST_RE = /입고|들어\s?(?:오|와|온|올|왔|옴)|뭐\s*(?:와|오[나냐는지]|왔|온)|(?:온|오는|받은|시킨|발주한|주문한|발주\s?넣은)\s*(?:거|것|품목|물건)|배송|납품|정리|(?:품목|입고|발주|주문)\S*\s*(?:목록|리스트)|품목\s*(?:알려|보여)/;
+const CHAT_NOLIST_RE = /모자라|모자랄|모자란|부족|버텨|버틸|충분|입고\s?(?:전|되면|하면|후|뒤)|입고일|몇\s?(?:명|개|시|일|번|타임)|얼마|언제|예약|손님|뜻|어디서|어디에|어떻게|왜|레시피|매출|날씨|비\s?(?:오|와|온)|눈\s?(?:오|와|온)/;
+/* 짧은 이어 묻기('ㅇㅇ' · '더 보여줘' · '모레는?')는 앞 질문이 목록이었거나 앞 답이 '외 N개'로 줄였으면 전부 */
+const CHAT_MORE_RE = /^(?:ㅇㅇ+|ㅇㅋ|응+|어+|네+|넵|예|그래|ㄱㄱ*|고고?|좋아|(?:응|어|네|ㅇㅇ)?\s*(?:더|다|계속)?\s*(?:보여|알려|말해|적어)\s*(?:줘|주라|봐|줘요|주세요)?|더|다|계속|(?:그럼|그러면)?\s*\S{1,7}(?:는|은))\s*[?？.!~]*$/;
+function chatAll_(t) { const s = String(t || ""); return CHAT_ALL_RE.test(s) || (CHAT_LIST_RE.test(s) && !CHAT_NOLIST_RE.test(s)); }
+function chatAsk_(t, prevQ, prevA) {
+  const s = String(t || "").trim();
+  return chatAll_(s) || (CHAT_MORE_RE.test(s) && (chatAll_(prevQ) || /외\s*\d+\s*개|다 보려면/.test(String(prevA || "")))) ? CHAT_ASK_ALL : CHAT_ASK;
+}
 const PICKLE_ASK = "(피클 질문 · 이 모양 그대로: 첫 줄 '결론: …', 다음 줄 '근거: …(어디서·몇 시 기준)', 정할 것이 있으면 '확인 필요: …'. 굵은 글씨·목록 기호 없이 세 이름표로만)";
 const PICKLE_SYS = "\n\n[피클에게서 온 질문] 이 질문은 폰의 피클(대장님 창구 AI)이 보낸 것이고, 답은 피클이 대장님·KM께 그대로 전합니다. 답 모양을 지킵니다: 첫 줄 '결론: …'(숫자면 숫자까지), 다음 '근거: 무엇을 어디서 봤는지 + 본 시각', 정할 것이 있으면 '확인 필요: …'(1~3개). 고객 이름·연락처는 쓰지 않고 예약은 팀 수·인원만. 결제·전송·발주 확정은 하지 말고 '확인 필요'에 적습니다.";
 function pickleBoxAdd_(kind, text, q) {
@@ -1143,7 +1181,7 @@ function chat_(b) {
     const last = msgs[msgs.length - 1];
     if (last && last.role === role) last.content += "\n\n" + t; else msgs.push({ role: role, content: t });
   });
-  if (b.src !== "pickle" && msgs.length) msgs[msgs.length - 1].content += "\n\n" + CHAT_ASK; /* 12/12: 시스템 지시만으론 품목 많은 질문이 12줄로 나와서 질문 바로 뒤에도 붙임(저장 글엔 안 넣음) */
+  if (b.src !== "pickle" && msgs.length) msgs[msgs.length - 1].content += "\n\n" + chatAsk_(text, (prev.filter((m) => m.r !== "a").slice(-1)[0] || {}).t, (prev.filter((m) => m.r === "a").slice(-1)[0] || {}).t); /* 12/12: 시스템 지시만으론 품목 많은 질문이 12줄로 나와서 질문 바로 뒤에도 붙임(저장 글엔 안 넣음) */
   if (b.src === "pickle" && msgs.length) msgs[msgs.length - 1].content += "\n\n" + PICKLE_ASK; // 12/10 시스템 지시만으론 평소 모양으로 답해서 질문 바로 뒤에도 붙임(저장 글엔 안 넣음)
   const reimg = !!b.reimg && imgs.length > 0; // 12/12: 앱이 앞 질문 때 사진을 다시 붙여 보낸 것(이어 묻기) — 기록에는 '사진 N장'을 또 남기지 않음
   if (imgs.length) { const last = msgs[msgs.length - 1]; last.content = imgs.map((m) => ({ type: "image", source: { type: "base64", media_type: m.t, data: m.d } })).concat([{ type: "text", text: last.content + (reimg ? "\n(붙어 있는 사진은 앞 질문 때 보낸 사진을 앱이 다시 붙인 것 · 이번 질문이 사진과 상관없으면 쓰지 않음)" : "") }]); }
