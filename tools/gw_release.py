@@ -122,6 +122,12 @@ def rollback(to, at):
 def main():
     a = sys.argv[1:]
     val = lambda k: a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) and not a[a.index(k) + 1].startswith("--") else None
+    # 잘못 친 말(--chek)이 '새 판 만들기'로 돌지 않게: 아는 말만 받음
+    used = {k for k in ("--check", "--list", "--rollback", "--force", "--v", "--now") if k in a}
+    odd = [x for i, x in enumerate(a) if x not in used and not (i and a[i - 1] in ("--v", "--now", "--rollback"))] + [k for k in ("--v", "--now") if k in a and not val(k)]
+    if odd:
+        print(__doc__.strip())
+        return 0 if set(odd) <= {"-h", "--help"} else print("\n✗ 모르는 말이거나 값이 없음: " + " ".join(odd)) or 2
     now = datetime.datetime.fromisoformat(val("--now")) if val("--now") else datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
     at, hm = now.strftime("%Y-%m-%d %H:%M"), now.hour * 60 + now.minute
     if "--check" in a:

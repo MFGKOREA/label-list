@@ -80,6 +80,11 @@ def main():
     c, o = run()
     ok("하나만 고쳐도 2.0.1 이 되고 스크립트 셋의 GWV 가 모두 같아짐", c == 0 and rel()["v"] == "2.0.1" and all('GWV = "2.0.1"' in got(f) for f in ("mis.js", "mis-agent.js", "mis-sales.js")) and run("--check")[0] == 0, o)
     save("2.0.1")
+    put("mis-sales.js", got("mis-sales.js") + "/* 아직 판을 안 낸 고침 */\n")
+    was = got("gw-rel.json")
+    outs = [run(*a) for a in (("--chek",), ("--help",), ("2.0.5",), ("--v",), ("--rollbak",))]
+    ok("모르는 말·빠진 값이면 쓰는 법만 보이고 아무것도 안 바꿈 (--check 를 잘못 쳐도 새 판이 안 나감)", got("gw-rel.json") == was and [c for c, _ in outs] == [2, 0, 2, 2, 2] and all("--rollback" in o for _, o in outs), outs)
+    git("checkout", "-q", "--", "mis-sales.js", "gw-rel.json", "mis.js", "mis-agent.js")
     put("mis.js", got("mis.js").replace('"2.0.1"', '"2.0.0"'))
     c, o = run("--check")
     ok("스크립트의 판이 서로 다르면 --check 가 잡음", c == 1 and "판이 목록" in o, o)
