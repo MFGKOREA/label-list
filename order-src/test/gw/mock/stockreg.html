@@ -17,7 +17,7 @@ $.fn.datagrid = function (c, a) {
   if (/Edit$/.test(c)) void window.event.type; // 실제 화면 함수도 이것을 봄(12/31 첫 전송이 여기서 멈춤)
   if (c === "beginEdit") edit[a] = { v: ROWS[a].STOCK_QTY };
   if (c === "getEditor") return edit[a.index] ? { target: edit[a.index], actions: { setValue: function (t, v) { t.v = v; } } } : null;
-  if (c === "endEdit") { var r = ROWS[a]; if (T.mode !== "noput") r.STOCK_QTY = Number(edit[a].v).toFixed(2); changed[r.CD_ITEM] = r.STOCK_QTY; delete edit[a]; }
+  if (c === "endEdit") { var r = ROWS[a]; if (T.mode !== "noput") r.STOCK_QTY = Number(edit[a].v).toFixed(2); if (T.mode === "round") r.STOCK_QTY = Number(edit[a].v).toFixed(1); if (T.mode === "refuse" && r.CD_ITEM === "1001") { r.STOCK_QTY = 0; alert("기초재고 + 입고 수량이 0인 경우 재고수량은 0 입니다."); } if (T.mode === "refuse" && r.CD_ITEM === "1003" && !confirm("예상 재고보다 많습니다. 입력하시겠습니까?")) r.STOCK_QTY = 5; changed[r.CD_ITEM] = r.STOCK_QTY; delete edit[a]; }
   if (c === "cancelEdit") delete edit[a]; return this;
 };
 $("#dataGrid1").data("datagrid", 1);

@@ -1007,7 +1007,11 @@
       let rows = await query(); if (!rows) return finish(false, "조회 결과가 안 나왔어요" + (notes.length ? " · MIS 안내: " + notes.slice(-1)[0].slice(0, 80) : ""));
       const wrong = rows.find((r) => (!blank(r.CD_STORE) && String(r.CD_STORE) !== STORE_CD) || (!blank(r.STOCK_YM) && String(r.STOCK_YM).replace(/\D/g, "").slice(0, 6) !== ym.replace("-", "")));
       if (wrong) return finish(false, `조회된 줄이 ${ym} · 이 매장 것이 아니에요 (넣지 않음)`, {}, true);
-      const unit = (r) => String(r.NM_LOGISTICS_UNIT ?? "").trim(), skip = [], todo = [], prev = [], over = [];
+      try { /* 앱 인벤토리의 MIS 품목 목록을 이번 달 것으로 새로 (코드·이름·규격·단위·중분류만, 수량 없음). 12/31: 11월 목록이라 바뀐 코드가 빠져 있었음 */
+        const sp = (await getK("stockProbe")).stockProbe, sc = sp && (sp.screens || []).find((x) => x.label === "실사재고등록"), g0 = sc && (sc.grids || [])[0], T1 = (v, n) => String(v ?? "").trim().slice(0, n);
+        if (g0 && rows.length >= 100) { g0.all = rows.slice(0, 600).map((r) => [T1(r.CD_ITEM, 20), T1(r.NM_ITEM, 30), T1(r.TX_SPEC, 24), T1(r.NM_LOGISTICS_UNIT, 10), T1(r.NM_MCODE, 10)]); g0.n = rows.length; sp.listAt = Date.now(); await set("stockProbe", sp); }
+      } catch (e) {}
+      const unit = (r) => String(r.NM_LOGISTICS_UNIT ?? "").trim(), skip = [], todo = [], prev = [], over = [], round = [], more = [];
       want.forEach((w) => {
         const hits = rows.filter((r) => String(r.CD_ITEM) === w.code);
         if (hits.length !== 1) { skip.push([w.code, w.name, hits.length ? "MIS에 두 줄" : "MIS 이번 달 목록에 없음"]); return; }
@@ -1015,8 +1019,9 @@
         const q = qOf(hits[0]); if (same(q, w.q)) return;
         todo.push(w); prev.push([w.code, q]); if (q) over.push([w.code, w.name, q, w.q]);
       });
-      const put = (list) => list.forEach((w) => {
-        const rs = L.raw(G), i = rs.findIndex((r) => String(r.CD_ITEM) === w.code);
+      // 한 품목 넣기 → true 들어감 · false 못 넣음(까닭은 skip 에). 12/31: MIS는 "이월+입고가 0이면 재고는 0만" 같은 규칙으로 값을 되돌림 → 그 품목만 건너뜀
+      const put = (w, first) => {
+        const rs = L.raw(G), i = rs.findIndex((r) => String(r.CD_ITEM) === w.code), was = rs[i][F], n0 = notes.length;
         W.__regPut = () => {
           $(G).datagrid("beginEdit", i); const e = $(G).datagrid("getEditor", { index: i, field: F });
           if (!e) { $(G).datagrid("cancelEdit", i); return false; }
@@ -1026,8 +1031,13 @@
         let ok = false, err = null; W.__regRun = () => { try { ok = W.__regPut(); } catch (e) { err = e; } };
         const h = new W.Function("return function () { window.__regRun(); };")(); d.addEventListener("x-appfill", h); d.dispatchEvent(new W.Event("x-appfill")); d.removeEventListener("x-appfill", h); delete W.__regPut; delete W.__regRun;
         if (err) throw err;
-        if (!ok || !same(qOf(L.raw(G)[i]), w.q)) throw new Error(`${w.name} 재고수량 칸에 값이 안 들어감 (저장 안 함)`);
-      });
+        clickBox(); const v = qOf(L.raw(G)[i]), said = notes.slice(n0), ask = said.find((x) => /^확인: /.test(x)), no = said.find((x) => x && !/^확인: /.test(x));
+        if (ok && !same(v, w.q) && v != null && Math.abs(v - w.q) < 0.0501 && same(v * 10, Math.round(v * 10))) { round.push([w.code, w.name, w.q, v]); w.q = v; } /* MIS 칸이 소수 한 자리로 반올림 */
+        if (ok && same(v, w.q)) { if (ask) more.push([w.code, w.name, w.q, ask.slice(4, 124)]); return true; }
+        if (first && !no) throw new Error(`${w.name} 재고수량 칸에 값이 안 들어감 (저장 안 함)`);
+        if (!no && !same(v, num(was))) L.raw(G)[i][F] = was;
+        skip.push([w.code, w.name, (no ? no.replace(/\s+/g, " ").slice(0, 70) : "칸에 값이 안 들어감") + ` (센 값 ${w.q})`]); return false;
+      };
       const save = async () => { // 저장 요청이 끝나고 조용해질 때까지 (안 보이면 3초)
         press(W, bS); const t = Date.now(); let saw = false, quiet = 0;
         for (;;) { await sleep(80); const a = ($.active || 0) > 0, c = clickBox() > 0, el = Date.now() - t; if (a) saw = true; if (a || c) quiet = 0; else if (!quiet) quiet = Date.now(); if (quiet && Date.now() - quiet >= (saw ? 500 : 2500)) break; if (el > 60e3) break; }
@@ -1036,20 +1046,23 @@
       let bad = [], tried = 0, stop = "";
       // 폰에서 다시 눌러 요청이 바뀌었으면 저장하지 않음 (옛 값과 새 값이 섞이지 않게)
       const mine = async () => { const q = (await getK("salesPush")).salesPush || {}; if (String(q.id) !== String(base.id)) { replaced = true; return false; } return true; };
-      for (const list of [todo.slice(0, 1), todo.slice(1)]) { // 한 품목 먼저 → 저장된 것을 보고 나머지
-        if (!list.length) continue;
+      const total = todo.length, rest = todo.slice();
+      for (const first of [true, false]) { // 한 품목 먼저 → 저장된 것을 보고 나머지
+        if (!rest.length) break;
         if (!(await mine())) return finish(false, "새 요청이 들어와 멈춤", {}, true);
-        step = `${list.length}품목 넣기`; progAt = 0; prog(`${tried + 1} ~ ${tried + list.length} / ${todo.length}품목 넣는 중`);
-        put(list); step = "저장"; await save(); tried += list.length;
+        step = `${first ? 1 : rest.length}품목 넣기`; progAt = 0; prog(first ? `1 ~ 1 / ${total}품목 넣는 중` : `${total - rest.length + 1} ~ ${total} / ${total}품목 넣는 중`);
+        const list = []; if (first) while (rest.length && !list.length) { const w = rest.shift(); if (put(w, true)) list.push(w); } else rest.splice(0).forEach((w) => { if (put(w)) list.push(w); });
+        if (!list.length) continue;
+        step = "저장"; await save(); tried += list.length;
         step = "저장 확인"; rows = await query();
         const miss = missOf(list); bad = bad.concat(miss.map((w) => { const r = rows && rows.find((x) => String(x.CD_ITEM) === w.code); return [w.code, w.name, w.q, rows ? (r ? qOf(r) : null) : "확인 못 함"]; }));
-        if (miss.length && list.length < todo.length && tried === 1) { stop = "첫 품목이 MIS에 저장되지 않아 나머지는 넣지 않았어요"; break; }
+        if (miss.length && first) { stop = "첫 품목이 MIS에 저장되지 않아 나머지는 넣지 않았어요"; break; }
       }
-      const okN = want.length - skip.length - bad.length - (stop ? todo.length - tried : 0);
+      const okN = want.length - skip.length - bad.length - (stop ? rest.length : 0);
       const zero = (rows || []).filter((r) => !blank(r.CD_ITEM) && !qOf(r)).map((r) => [String(r.CD_ITEM), String(r.NM_ITEM || "").trim().slice(0, 40), blank(r[F]) ? "" : 0, String(r.NM_MCODE || "").trim().slice(0, 10)]);
       const msgs = [...new Set(notes.filter((x) => x && !/^확인: /.test(x)))].slice(0, 5).map((x) => x.slice(0, 100));
       if (stop) { try { diag.code = [W.fn_Save, W.fn_GridAfterEdit].map((f) => String(f || "").replace(/\d{5,}/g, "#").slice(0, 3000)); } catch (e) {} } /* 저장이 안 되면 화면 코드(글자만)를 남겨 고칠 수 있게 */
-      await set("invPushRes", { id: base.id, ym, at: Date.now(), n: want.length, saved: okN, same: want.length - skip.length - todo.length, bad, skip, over, prev, zero: rows ? zero : null, all: rows ? rows.length : 0, msgs, stop });
+      await set("invPushRes", { id: base.id, ym, at: Date.now(), n: want.length, saved: okN, same: want.length - skip.length - todo.length, bad, skip, over: over.filter((x) => !skip.some((y) => y[0] === x[0])), round, more, prev, zero: rows ? zero : null, all: rows ? rows.length : 0, msgs, stop });
       const good = !bad.length && !stop && !!rows;
       return finish(good, `${+ym.slice(5)}월 실사재고 ${okN}/${want.length}품목 저장 확인${bad.length ? ` · 안 들어감 ${bad.length}` : ""}${skip.length ? ` · 못 넣음 ${skip.length}` : ""}${rows ? ` · 0이거나 빈 품목 ${zero.length}` : ""}${stop ? "\n" + stop : ""}${msgs.length && !good ? "\nMIS 안내: " + msgs[0] : ""}`, {}, !stop);
     } catch (e) {

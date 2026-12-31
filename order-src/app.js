@@ -4885,6 +4885,14 @@
   }
   const invSup = (it) => supCls(it) > 0 || catOf(it) !== "food" || /소모품|세제/.test(it.vendor || "") || /와인/.test(it.name); // 11/26 KM "FOH 품목 제외 · 소모품 세제는 제외" (주류·음료도 FOH)
   // 셀 줄: 앱 품목(BOH 식자재) + MIS에만 있는 품목. 앱 위치(드라이·워크인·프리저) 순서 = 실제로 돌며 세는 순서
+  // 12/31 KM "신규식자재랑 코드 변경도 반영했어?": 코드가 여러 개인 품목(구매팀 변경 공지)은 MIS 입고현황에 가장 최근 들어온 코드·이름·단위로. 입고가 없으면 지금 발주 코드
+  const invRecvMemo = new WeakMap();
+  function invLastRecv(M) {
+    if (invRecvMemo.has(M)) return invRecvMemo.get(M);
+    const m = new Map(), from = addDays(invDay(), -62);
+    Object.keys(db).forEach((k) => { const d = (/^misRecv\.(\d{4}-\d\d-\d\d)$/.exec(k) || [])[1]; if (!d || d < from || d > invDay()) return; ((db[k] || {}).rows || []).forEach((r) => { if (!r || !r.code || !(num(r.qty) > 0)) return; const c = String(r.code), o = m.get(c); if (!o || d > o.d) m.set(c, { d, name: String(r.name || ""), unit: String(r.unit || "") }); }); });
+    invRecvMemo.set(M, m); return m;
+  }
   function invRows(M) {
     const mis = misStockList(), byCode = new Map(mis.map((r) => [r.code, r])), L = LOCS.map((x) => x[0]), rows = [], used = new Set();
     const codesOf = (it) => (it.codes && it.codes.length ? it.codes : [it.code]).map(String);
@@ -4892,12 +4900,17 @@
     //  "하나 더 항목을 만들게": 목록에 없는 품목은 검색해서 [추가] → itemCfg.invAdd = 1이면 FOH·소모품·숨김이어도 넣음
     const addOn = (it) => !!((db.itemCfg || {})[it.key] || {}).invAdd;
     M.items.filter((it) => it.code && (addOn(it) || (!it.foh && !invSup(it) && (!it.hidden || codesOf(it).some((c) => byCode.has(c)))))).forEach((it) => {
-      const mr = codesOf(it).map((c) => byCode.get(c)).find(Boolean) || null;
+      let mr = codesOf(it).map((c) => byCode.get(c)).find(Boolean) || null, name = it.name;
+      if (mis.length && codesOf(it).length > 1) {
+        const R = invLastRecv(M), best = codesOf(it).filter((c) => R.has(c)).sort((a, b) => (R.get(a).d < R.get(b).d ? 1 : R.get(a).d > R.get(b).d ? -1 : 0))[0];
+        if (best && !(mr && mr.code === best)) { const x = byCode.get(best), v = R.get(best); mr = x || { code: best, name: v.name, spec: "", unit: v.unit, mc: mr ? mr.mc : "", i: mr ? mr.i : 9999 }; }
+        if (best && best !== codesOf(it)[codesOf(it).length - 1] && R.get(best).name) name = R.get(best).name; /* 바뀐 코드면 이름도 지금 이름 */
+      }
       if (!addOn(it) && mr && MIS_FOH.test(mr.mc)) return;
       if (!addOn(it) && !mr && !/[가-힣]/.test(it.name)) return; // MIS 실사 목록에 없고 이름이 영문뿐 = 와인 (Kono Arouni Sauvignon Blanc 등)
       codesOf(it).forEach((c) => used.add(c));
       const c = (db.itemCfg || {})[it.key] || {};
-      rows.push({ key: it.key, it, code: mr ? mr.code : String(it.code), name: it.name, unit: invUnitName(it) || (mr ? mr.unit : ""), mis: mr, stop: !mr && /사용중단/.test(it.name), g: it.ledgerOnly ? "수불현황에만" : (LOCS.find((x) => x[0] === locOf(it)) || LOCS[0])[1], gi: it.ledgerOnly ? 7 : Math.max(0, L.indexOf(locOf(it))), ro: num(c.ro) || 999 });
+      rows.push({ key: it.key, it, code: mr ? mr.code : String(it.code), name, unit: invUnitName(it) || (mr ? mr.unit : ""), mis: mr, stop: !mr && /사용중단/.test(it.name), g: it.ledgerOnly ? "수불현황에만" : (LOCS.find((x) => x[0] === locOf(it)) || LOCS[0])[1], gi: it.ledgerOnly ? 7 : Math.max(0, L.indexOf(locOf(it))), ro: num(c.ro) || 999 });
     });
     // MIS 실사 목록에는 있는데 앱 목록(보이는 BOH 식자재)에 없는 품목: MIS 단위로 셈. FOH로 표시된 앱 품목은 뺌(KM)
     const fohCodes = new Set(M.items.filter((it) => (it.foh || invSup(it)) && !addOn(it)).flatMap(codesOf));
@@ -5028,6 +5041,7 @@
   //  대상: "p:프랩id" · "x:레시피 이름"(인벤토리 목록 밖 프랩) · "r:원자재 키". KM이 카드에서 고친 이름은 invNames 에 기억 → 다음 사진부터 그대로
   //  그릇 무게: 12/31 KM이 준 팬 무게표 그대로(BMP만 11/30 KM 값). 표에 없는 것(1/9 2인치 등)이나 깊이를 안 적은 것은 카드로 묻는다
   const PH_PANS = [["", "그릇 없음", 0], ["94", "1/9 4인치", 110], ["94d", "1/9 4인치 드레인", 132], ["9m", "1/9 메탈", 168], ["66", "1/6 6인치", 246], ["66d", "1/6 6인치 드레인", 280], ["64", "1/6 4인치", 152], ["64d", "1/6 4인치 드레인", 184], ["6m", "1/6 메탈", 308], ["36", "1/3 6인치", 396], ["36d", "1/3 6인치 드레인", 472], ["34", "1/3 4인치", 300], ["34d", "1/3 4인치 드레인", 378], ["3m", "1/3 메탈", 478], ["26", "1/2 6인치", 568], ["26d", "1/2 6인치 드레인", 724], ["24", "1/2 4인치", 476], ["24d", "1/2 4인치 드레인", 630], ["2m", "1/2 메탈", 670], ["F6", "Full 6인치", 1192], ["F6d", "Full 6인치 드레인", 1566], ["F4", "Full 4인치", 916], ["F4d", "Full 4인치 드레인", 1288], ["bs", "BMP 작은 것", 370], ["bl", "BMP 큰 것", 590], ["?", "모르는 그릇", 0]];
+  const INV_OFF = /건조크랜베리|구운아몬드슬라이스/; // 12/31 KM "아몬드, 크랜베리는 제외하자": 재고표 사진 · MIS 전송에서 뺌
   const PH_UNITS = [["g", "g"], ["kg", "kg"], ["PK", "PK·통"], ["EA", "낱개"], ["X", "X"], ["포션", "포션"], ["팬", "팬(개)"]];
   const phKey = () => "invPh." + invDay(), phRows = () => Object.entries(db[phKey()] || {}).filter(([k, r]) => k !== "_at" && r && Array.isArray(r.q)).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const phDraft = new Map(); /* 고치는 중인 줄: id → { to, q } (이 폰에서만) */
@@ -5126,7 +5140,7 @@
       const pics = []; for (const f of fs) { try { pics.push(await chatShrink(f, 2400)); } catch (e) { throw new Error("이 사진은 열 수 없어요 · 화면 캡처로 보내 주세요"); } }
       const list = keys.map((k) => { const t = T.get(k); return (t.x ? "프랩 " : "원자재 ") + t.t; });
       for (let i = 0; i < pics.length; i++) { phPg.i = i; phPg.go = 1; renderInvPh(); // 한 장씩(답이 길어 끊기지 않게). 앞 장은 바로 저장
-        const d = await apiCall({ action: "invphoto", imgs: [{ t: pics[i].t, d: pics[i].d }], list }), rows = phMerge(phParse(d.text, keys, T), phParse(d.text2, keys, T), M);
+        const d = await apiCall({ action: "invphoto", imgs: [{ t: pics[i].t, d: pics[i].d }], list }), rows = phMerge(phParse(d.text, keys, T), phParse(d.text2, keys, T), M).filter((r) => !(INV_OFF.test((T.get(r.to) || {}).t) || (!r.to && /아몬드|크[랜렌란]베리/.test(r.n))));
         if (!rows.length) { phErr = `${fs.length > 1 ? i + 1 + "번째 " : ""}사진에서 재고 줄을 못 찾았어요 · 밝은 곳에서 다시 찍어 주세요`; continue; }
         if (d.cut) phErr = "줄이 많아 끝까지 못 읽었어요 · 나눠 찍어 주세요"; else if (d.one) { rows.forEach((r) => { r.why = r.why || "한 번만 읽었어요 · 맞는지 봐 주세요"; }); phErr = "두 번째 확인을 못 했어요 · 줄마다 보고 넣거나 사진을 다시 보내 주세요"; }
         const cur = { ...(db[key] || {}) }, sig = (r) => r.to + JSON.stringify(r.q), old = new Set(Object.values(cur).filter((r) => r && r.q).map(sig)), id = Date.now().toString(36);
@@ -5180,17 +5194,18 @@
     const bad = R.stop || (R.bad || []).length || (R.skip || []).length || !R.zero;
     h += `<div class="reg-res${bad ? " bad" : ""}"><p><b>${R.saved}/${R.n}품목 저장 확인</b><small>${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</small></p><ul>` +
       (R.stop ? `<li>${esc(R.stop)}${(R.msgs || [])[0] ? ` — MIS 안내: ${esc(R.msgs[0])}` : ""}</li>` : "") + (R.zero ? "" : "<li>저장 뒤 다시 조회가 안 됐어요 · MIS에서 확인해 주세요</li>") +
-      li("안 들어간 품목", (R.bad || []).map((x) => `${x[1]} ${x[2]} (MIS ${x[3] == null ? "빈칸" : x[3]})`)) + li("못 넣은 품목", (R.skip || []).map((x) => `${x[1]}: ${x[2]}`)) + li("MIS에 있던 값을 바꾼 품목", (R.over || []).map((x) => `${x[1]} ${x[2]} → ${x[3]}`)) +
+      li("안 들어간 품목", (R.bad || []).map((x) => `${x[1]} ${x[2]} (MIS ${x[3] == null ? "빈칸" : x[3]})`)) + li("못 넣은 품목", (R.skip || []).map((x) => `${x[1]}: ${x[2]}`)) + li("MIS 예상보다 많은 품목", (R.more || []).map((x) => `${x[1]} ${x[2]}`)) + li("소수 한 자리로 들어간 품목", (R.round || []).map((x) => `${x[1]} ${x[2]} → ${x[3]}`)) + li("MIS에 있던 값을 바꾼 품목", (R.over || []).map((x) => `${x[1]} ${x[2]} → ${x[3]}`)) +
       li("0이거나 입력 없는 품목", z.filter((x) => !foh(x)).map(nm)) + `</ul>${z.some(foh) ? `<details><summary>주류·음료 ${z.filter(foh).length}</summary><p>${z.filter(foh).map((x) => esc(nm(x))).join(" · ")}</p></details>` : ""}</div>`;
     return h;
   }
-  async function regSend(inMis, todo, T) {
+  async function regSend(inMis0, todo, T) {
+    const inMis = inMis0.filter((r) => !INV_OFF.test(r.name)), off = inMis0.length - inMis.length;
     if (regBusy || !API) { if (!API) toast("구글 시트에 연결돼 있지 않아요"); return; }
     const ym = regYm(), rows = inMis.filter((r) => r.fx && r.misQ != null).map((r) => [r.code, Math.round(r.misQ * 100) / 100, r.mis.unit, r.name]), noFx = inMis.filter((r) => !r.fx), half = inMis.filter((r) => r.fx && r.a == null && !r.stop), few = (a) => a.slice(0, 8).join(", ") + (a.length > 8 ? ` 외 ${a.length - 8}` : "");
     if (!rows.length) { toast("보낼 재고가 없어요"); return; }
     const msg = [`${ym.slice(0, 4)}년 ${+ym.slice(5)}월 실사재고에 ${rows.length}품목을 넣고 저장할까요?`, +invDay().slice(8) <= 5 ? "지난달 마감이면 취소하고 위 날짜를 지난달 말일로 바꿔 주세요." : "",
       half.length ? `프랩에 든 양만 있고 원자재는 안 센 ${half.length}품목: ${few(half.map((r) => r.name))}` : "",
-      todo.length ? `안 센 ${todo.length}품목은 MIS를 그대로 둬요: ${few(todo.map((r) => r.name))}` : "", noFx.length ? `단위를 몰라 못 넣는 ${noFx.length}품목: ${few(noFx.map((r) => r.name))}` : "", T.phTodo ? `사진에서 체크 필요 ${T.phTodo}개는 합계에 없어요.` : ""].filter(Boolean).join("\n\n");
+      todo.length ? `안 센 ${todo.length}품목은 MIS를 그대로 둬요: ${few(todo.map((r) => r.name))}` : "", noFx.length ? `단위를 몰라 못 넣는 ${noFx.length}품목: ${few(noFx.map((r) => r.name))}` : "", T.phTodo ? `사진에서 체크 필요 ${T.phTodo}개는 합계에 없어요.` : "", off ? "크랜베리 · 아몬드는 빼고 보내요." : ""].filter(Boolean).join("\n\n");
     if (!(await unlock()) || !confirm(msg)) return;
     regBusy = true; renderInv();
     try {
@@ -5318,7 +5333,7 @@
         T.extra.length ? `목록 밖 품목으로 환산된 프랩 재료: ${T.extra.map((x) => `${esc(x.name)} ${invF(x.v)}${esc(x.unit)}`).join(", ")}` : "",
         todo.length ? `아직 안 센 MIS 품목 ${todo.length}개: ${todo.map((r) => esc(r.name)).join(" · ")}` : "",
       ].filter(Boolean);
-      let h = regHtml(inMis.length - noFx.length);
+      let h = regHtml(inMis.filter((r) => r.fx && !INV_OFF.test(r.name)).length);
       if (issues.length) h += `<details class="inv-issues"${noFx.length || !hasMis ? " open" : ""}><summary>확인할 것 ${issues.length}</summary><ul>${issues.map((x) => `<li>${x}</li>`).join("")}</ul></details>`;
       const tr = (r) => `<tr${!r.fx ? ' class="nofx"' : ""}><td>${esc(r.name)}<small>${esc(r.code)}${!r.fx || (r.fx && r.fx.soft) ? ` · 앱 1${esc(r.unit)} = MIS <input class="inv-fx" type="number" inputmode="decimal" step="any" min="0" data-fx="${esc(r.key)}" value="${r.fx ? esc(String(r.fx.f)) : ""}" aria-label="${esc(r.name)} 앱 1${esc(r.unit)}이 MIS 몇 ${esc(r.mis ? r.mis.unit : "")}"> ${esc(r.mis ? r.mis.unit : "")}` : ""}</small></td><td>${r.a != null ? invF(r.a) : ""}</td><td>${r.b ? invF(r.b) : ""}</td><td><b>${r.misQ != null ? invF(r.misQ) : "?"}</b><small>${esc(r.mis ? r.mis.unit : r.unit)}</small></td></tr>`;
       h += `<table class="inv-t"><thead><tr><th>품목</th><th>셈</th><th>프랩</th><th>MIS 재고</th></tr></thead><tbody>${inMis.map(tr).join("")}</tbody></table>`;

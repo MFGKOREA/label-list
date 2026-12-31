@@ -24,7 +24,7 @@ async function run(mode, o = {}) {
   const d = get(), T = await p.evaluate(() => ({ reg: window.__reg || { saves: [], danger: 0 }, closed: window.__closeOpened || 0 })); await ctx.close();
   return { s: d.salesPush, r: d.invPushRes, t: T.reg, closed: T.closed };
 }
-const [a, noput, closed, part, lost, store, old, other] = await Promise.all([run(""), run("noput"), run("closed"), run("part"), run("lost"), run("store"), run("", { age: 40 * 60e3 }), run("", { other: 1 })]);
+const [refuse, round, a, noput, closed, part, lost, store, old, other] = await Promise.all([run("refuse"), run("round"), run(""), run("noput"), run("closed"), run("part"), run("lost"), run("store"), run("", { age: 40 * 60e3 }), run("", { other: 1 })]);
 ok(a.s.status === "done" && a.r.saved === 4 && a.r.same === 2, "당월로 조회해 넣고 저장 확인: " + a.s.text);
 ok(a.t.saves.length === 2 && Object.keys(a.t.saves[0]).length === 1 && Object.keys(a.t.saves[1]).length === 1, "첫 품목 하나만 먼저 저장해 보고 나머지 · 이미 같은 품목은 안 건드림");
 ok(JSON.stringify(a.t.db.map((x) => x[3])) === "[0.4,2,3.25,0,7,null,null]", "MIS 값: 넣은 품목만 바뀌고 안 센 품목(7)은 그대로");
@@ -32,6 +32,8 @@ ok(JSON.stringify(a.r.skip.map((x) => x[0])) === '["1007","9999"]' && /단위가
 ok(JSON.stringify(a.r.zero.map((x) => [x[0], x[2]])) === '[["1004",0],["1006",""],["1007",""]]', "0이거나 입력 없는 품목 체크");
 ok(JSON.stringify(a.r.over) === '[["1003","가짜감자",5,3.25]]' && JSON.stringify(a.r.prev) === '[["1001",null],["1003",5]]', "MIS에 있던 값은 남겨 둠");
 ok(a.t.danger === 0 && a.closed === 0, "삭제·초기화·재고마감은 안 누름");
+ok(refuse.s.status === "done" && refuse.r.saved === 3 && /기초재고/.test((refuse.r.skip.find((x) => x[0] === "1001") || [])[2]) && refuse.t.db[2][3] === 3.25 && refuse.r.more.length === 1 && refuse.r.more[0][0] === "1003", "MIS가 거절한 품목만 건너뛰고 나머지 저장 · 예상보다 많은 품목은 알림: " + refuse.s.text);
+ok(round.s.status === "done" && round.r.saved === 4 && round.r.round.length === 1 && Math.abs(round.r.round[0][3] - 3.25) < 0.0501, "MIS가 소수 한 자리로 반올림하면 그 값으로 저장: " + JSON.stringify(round.r.round));
 ok(noput.s.status === "error" && noput.t.saves.length === 0, "칸에 값이 안 들어가면 저장 안 함: " + noput.s.text);
 ok(closed.s.status === "error" && closed.t.saves.length === 1 && /마감된 월/.test(closed.r.msgs.join()) && closed.r.saved === 2, "저장이 거절되면 첫 품목에서 멈춤: " + closed.s.text.replace(/\n/g, " / "));
 ok(part.s.status === "error" && part.r.bad.length === 1 && part.r.bad[0][0] === "1003" && part.r.saved === 3, "하나만 안 들어가면 그 품목을 알림: " + part.s.text);
