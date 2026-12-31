@@ -11,7 +11,8 @@ const MIN = 60e3, SIX = ["recv", "orders", "xfer", "gross", "menu", "sets"], BIG
 // 확장의 판단 함수. 매장 PC에 깔린 1.19.2 를 git 에서 꺼내 씀(저장소의 확장은 새 판으로 바뀌어도 매장 PC는 한동안 옛 판) · git 이 없으면 저장소의 것
 export const extOf = (rev) => { const box = {}; ["auto.js", "periodic.js"].forEach((f) => { let t = ""; try { if (rev) t = execFileSync("git", ["-C", ROOT, "show", `${rev}:gw-agent/${f}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch (e) { box.now = 1; } new Function("self", t || fs.readFileSync(path.join(ROOT, "gw-agent", f), "utf8"))(box); }); return box; };
 export const OLD_REV = "95e341c", EXT = extOf(OLD_REV);
-export const PLAN = JSON.parse(fs.readFileSync(path.join(ROOT, "gw-plan.json"), "utf8"));
+export const PLAN = JSON.parse(fs.readFileSync(path.join(ROOT, "gw-plan.json"), "utf8")); // 지금 저장소의 계획
+export const PLAN0 = (() => { try { return JSON.parse(execFileSync("git", ["-C", ROOT, "show", `${OLD_REV}:gw-plan.json`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); } catch (e) { return PLAN.filter((j) => j.kind !== "cfg").map((j) => (/^(orders|recv)$/.test(j.kind) ? { ...j, freshDays: 2 } : j.kind === "xfer" ? { ...j, freshDays: 1 } : j)); } })(); // 고치기 전 계획
 // 이름을 넣으면 늘 같은 0~1 수 (방식을 바꿔도 그날의 운은 같게)
 export const luck = (...tag) => { let h = 1779033703; const s = tag.join("|"); for (let i = 0; i < s.length; i++) { h = Math.imul(h ^ s.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); } h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
@@ -36,7 +37,7 @@ export function run(o) {
   G.days(G.addDay(start, -45), Y0).forEach((d) => { const t = G.atK(G.addDay(d, 1), 550); D.forecast[d] = { fc: "1", act: "1" }; D["menuDay." + d] = { at: t, rows: [1] }; D["setDay." + d] = { at: t, rows: [1] }; if (NEW) D.gwDays.days[d] = { gross: { at: t, n: 1 }, menu: { at: t, n: 1 }, sets: { at: t, n: 1 } }; });
   const y1 = G.addDay(Y0, -1), t0 = G.atK(Y0, 580); D.misOrderScan = { at: t0, to: y1, days: 9 }; D.misRecvScan = { at: t0, to: y1, days: 9 }; D.misXferScan = { at: t0, to: Y0, days: 2 }; D.misSetScan = { at: t0, to: Y0 };
   const real = { recv: y1, orders: y1, xfer: Y0, gross: {}, menu: {}, sets: {} }; G.days(G.addDay(start, -45), Y0).forEach((d) => { ["gross", "menu", "sets"].forEach((k) => { real[k][d] = 2; }); });
-  const out = { win: [], days: [], alerts: [], bad: [], push: [], tries: {} }, ext = { auto: { n: 0, next: 0 }, per: null, close: {}, seen: {} }; let job = null, sent = {}, cloudQ = null, cloudSeen = "", idle = false;
+  const out = { win: [], days: [], alerts: [], bad: [], push: [], tries: {}, fill: {} }, ext = { auto: { n: 0, next: 0 }, per: null, close: {}, seen: {} }; let job = null, sent = {}, cloudQ = null, cloudSeen = "", idle = false;
   const pv = (sp) => (sp && sp.parts) || {};
 
   // 창 하나: 언제 무엇이 어떻게 끝나는지 미리 정해 둠
@@ -55,7 +56,7 @@ export function run(o) {
     job = { sp, ev, c };
   };
   const dayC = (d) => dayOf(seed, G.diffDay(start, d), d);
-  const cell = (d, k, at, rows) => { if (NEW) { const g = (D.gwDays.days[d] = D.gwDays.days[d] || {}); g[k] = { at, n: rows, ...(at < G.atK(G.addDay(d, 1), 300) ? { ng: 1 } : {}) }; } real[k][d] = at >= G.atK(G.addDay(d, 1), 300) || dayC(d).same ? 2 : 1; };
+  const cell = (d, k, at, rows) => { if (NEW) { const g = (D.gwDays.days[d] = D.gwDays.days[d] || {}); g[k] = { at, n: rows, ...(at < G.atK(G.addDay(d, 1), 300) ? { ng: 1 } : {}) }; } real[k][d] = at >= G.atK(G.addDay(d, 1), 300) || dayC(d).same ? 2 : 1; if (real[k][d] === 2 && !out.fill[k + d]) out.fill[k + d] = at; };
   const save = (e, sp, c) => { // 한 종류의 결과를 시트에
     const k = e.k, T = c.d, q = e.q, at = e.at, Y = G.addDay(T, -1), p = { doneAt: at, status: "done", text: "읽음" };
     if (e.code) { p.status = "error"; p.text = e.code === "screen" ? "화면이 바뀜 (칸을 못 찾음)" : "조회 결과가 비어 있어요"; if (SCR === "new") p.code = e.code; else if (BIG.test(k) && e.code === "empty") { p.status = "done"; p.text = "조회 결과 없음"; if (k === "xfer") D.misXferScan = { at, to: T, days: 0, n: 0 }; } } /* 옛 스크립트: 빈 표를 성공으로 적음 */
@@ -124,7 +125,8 @@ const str = (x) => (x == null ? "" : String(x));
 export function sum(r, o) {
   const can = (x) => { const c = x.c, a = Math.max(c.on, c.vpn && c.vpn[0] === 0 ? c.vpn[1] : 0, c.login ? c.login[1] : 0); return 735 - a >= 60; }, D = r.days, C = D.filter(can), pct = (a, b) => (b ? Math.round((1000 * a) / b) / 10 : 0), by = (lst, m) => lst.filter((x) => x.full !== "" && x.full <= m).length;
   const order = (w) => (w.m >= 750 && w.m <= 885) || (w.m >= 1255 && w.m <= 1300 && w.src !== "pc-close");
-  return { days: D.length, can: C.length, f945: pct(by(D, 585), D.length), f1030: pct(by(D, 630), D.length), f1215: pct(by(D, 735), D.length), can1215: pct(by(C, 735), C.length), win: +(r.win.length / D.length).toFixed(2), am: +(D.reduce((a, x) => a + x.winAm, 0) / D.length).toFixed(2), am0: Math.max(...D.map((x) => x.winAm)), order: r.win.filter(order).length, heal: r.win.filter((w) => w.src === "srv-heal").length, bad: r.bad, alerts: r.alerts.length };
+  return { days: D.length, can: C.length, f945: pct(by(D, 585), D.length), f1030: pct(by(D, 630), D.length), f1215: pct(by(D, 735), D.length), can1215: pct(by(C, 735), C.length), win: +(r.win.length / D.length).toFixed(2), am: +(D.reduce((a, x) => a + x.winAm, 0) / D.length).toFixed(2), am0: Math.max(...D.map((x) => x.winAm)), order: r.win.filter(order).length, heal: r.win.filter((w) => w.src === "srv-heal").length, bad: r.bad, alerts: r.alerts.length,
+    gaps: D.slice(0, -4).reduce((a, x) => a + ["gross", "menu", "sets"].filter((k) => !r.fill[k + x.d]).length, 0) }; /* 끝내 확정값을 못 읽은 칸(날 × 매출·메뉴·Set) */
 }
 
 // 알림이 맞았나. 헛수 = 울린 때 이미 다 있었거나 15분 안에 저절로 풀린 것 · 놓침 = 사람이 손댈 일이었는데 안 울린 것 (서버는 상태를 묻는 폰·PC가 있을 때만 볼 수 있으므로 그런 때만 셈)

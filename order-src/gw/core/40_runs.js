@@ -87,9 +87,24 @@ function downOf(log, now) {
   if (next > last && next < Infinity && at < last - (codeOf(c).login ? 31 : 15) * 60e3) next = last; /* 발주(13시쯤) 앞에 한 번은 꼭 들어가 봄: 그새 풀렸으면 그날 자료도 채우고 12시 점검도 맞게 말함 */
   return { n: n, at: at, c: c, next: next };
 }
+// 지금 매장 창을 하나 더 열면 안 되는 까닭 ("" = 열어도 됨). heal 과 클라우드(collect.py 가 부탁하는 나머지 일)가 같이 씀
+function holdOf(D, now, cfg, dn) {
+  const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, mp = D.misPush || {}, sp = D.salesPush || {}, pcOn = Math.max(+D._pcSeen || 0, +((D.misAgent || {}).at) || 0), w = D.misWarm || {}, d = dn || downOf(D.gwRuns, now);
+  const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
+  if (!C.slots.some((s) => t.hm >= s[0] && t.hm <= s[1])) return "발주·마감·밤 시간이라 쉼";
+  if (/^(pending|running|cancel)$/.test(str(mp.status)) && now - (mp.at || 0) < 20 * 60e3) return "발주 전송 중";
+  if (w.day === T && now - (w.at || 0) < 10 * 60e3) return "발주를 입력하는 중";
+  if (sp.status === "running" && now - (sp.startAt || sp.at || 0) < 14 * 60e3) return "다른 자료를 읽는 중";
+  if (sp.status === "pending" && now - (sp.at || 0) < 20 * 60e3) return "다른 요청이 기다리는 중";
+  if (!pcOn || now - pcOn > 20 * 60e3) return "매장 PC 신호가 없음";
+  if (d.n && now < d.next) return d.next === Infinity ? `${codeOf(d.c).t} · 사람이 확인해야 함` : `${codeOf(d.c).t} · ${hhmm(d.next)}에 다시 들어가 봄`;
+  if (cnt(0) >= C.perDay || (t.hm >= 9 * 60 && cnt(9 * 60) >= C.perOpen)) return `오늘 ${cnt(0)}번 해서 그만함`;
+  return now - (sp.at || 0) < C.gapMin * 60e3 ? "조금 전에 읽음" : "";
+}
+// 빈 날(없거나 밤 값인 채로 안 견준 날) 고르기
+const gapsOf = (D, k, from, to) => days(from, to).filter((d) => { const c = cellOf(D, k, d); return !c || (c.ng && !isFinal(k, d, c, D)); });
 function heal(D, now, cfg) {
   const C = Object.assign({}, HEAL, cfg || {}), t = kst(now), T = t.day, Y = addDay(T, -1), rs = runStat(D.gwRuns, now), dn = downOf(D.gwRuns, now), tasks = [], stuck = [], wait = [];
-  const mine = runList(D.gwRuns).filter((r) => kst(r.t1).day === T && r.src === "srv-heal"), cnt = (from) => new Set(mine.filter((r) => kst(r.t1).hm >= from).map((r) => r.id)).size;
   const add = (k, x) => {
     const s = rs[k] || {}, n = s.own || 0; let c = "";
     if (n > 0) { c = s.c; const w = retryIn(c, n); if (w == null) { stuck.push({ k: k, c: c, n: n, s: s.s, t: kindT(k) }); return; } if (now < s.lastBad + w) { wait.push({ k: k, c: c, at: s.lastBad + w, _x: { k: k, ...x, c: c, n: n } }); return; } }
@@ -97,28 +112,18 @@ function heal(D, now, cfg) {
   };
   if (dn.n && (HUMAN.test(dn.c) || dn.n >= 3)) stuck.push({ k: "login", c: dn.c, n: dn.n, s: "", t: "GW·MIS 연결" });
   ["recv", "orders", "xfer"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: addDay(s.to, -(KINDS[k].span - 1)), to: s.to, why: s.st === "zero" ? "지난번 조회가 빈 표였음" : `${mdw(s.to)} 자료가 아직 없음` }); });
-  if (t.hm >= FINAL_HM) ["gross", "menu", "sets"].forEach((k) => { const s = kindState(D, k, now); if (s.st !== "final") add(k, { from: Y, to: Y, ...(k === "gross" ? {} : { redo: [Y] }), why: s.st === "night" ? "마감 직후 값이라 확정값으로 다시 읽음" : `${mdw(Y)} 자료가 아직 없음` }); });
+  if (t.hm >= FINAL_HM) ["gross", "menu", "sets"].forEach((k) => { const s = kindState(D, k, now); if (s.st === "final") return; const g = gapsOf(D, k, addDay(T, -C.backDays), addDay(Y, -1)).concat(Y), mon = addDay(Y, -((dow(Y) + 6) % 7)); /* 앞 며칠도 비었으면(PC가 꺼져 있던 날들) 한 창에서 같이 · 매출은 폰 버튼·확장처럼 그 주 월요일부터(뒤에 고쳐진 값도 따라감, 조회 한 번이라 시간은 같음) */ add(k, { from: k === "gross" && mon < g[0] ? mon : g[0], to: Y, ...(k === "gross" ? {} : { redo: g }), why: s.st === "night" ? "마감 직후 값이라 확정값으로 다시 읽음" : `${mdw(Y)} 자료가 아직 없음` }); });
   /* 빈 날 채우기: 어제 것이 다 있을 때만, 하루 한 번, 많아야 5일 */
   if (!tasks.length && !wait.length && !runList(D.gwRuns).some((r) => r.src === "srv-heal" && r.bf && kst(r.t1).day === T)) {
     for (const k of ["gross", "menu", "sets"]) {
-      const miss = days(addDay(T, -C.back), addDay(T, -2)).filter((d) => !cellOf(D, k, d) || (cellOf(D, k, d).ng && !isFinal(k, d, cellOf(D, k, d), D))); if (!miss.length) continue;
+      const miss = gapsOf(D, k, addDay(T, -C.back), addDay(T, -2)); if (!miss.length) continue;
       const got = miss.slice(-C.backDays); add(k, { from: got[0], to: got[got.length - 1], redo: got, why: `빈 날 ${miss.length}일 가운데 ${got.length}일 채움`, bf: 1 }); if (tasks.length) break;
     }
   }
   /* 1~2분 뒤면 풀리는 것은 이 창에 같이 태움 (실패한 때가 몇 초 달라 창이 둘로 나뉘지 않게) */
   if (tasks.length && !tasks[0].bf) wait.filter((e) => e.at - now <= 5 * 60e3).forEach((e) => { tasks.push(e._x); wait.splice(wait.indexOf(e), 1); });
   const ord = Object.keys(KINDS); tasks.sort((a, b) => ord.indexOf(a.k) - ord.indexOf(b.k)); wait.forEach((e) => { delete e._x; });
-  const mp = D.misPush || {}, sp = D.salesPush || {}, pcOn = Math.max(+D._pcSeen || 0, +((D.misAgent || {}).at) || 0), w = D.misWarm || {}; let hold = "";
-  if (!tasks.length) hold = wait.length ? `${minT(kst(wait.reduce((a, x) => Math.min(a, x.at), Infinity)).hm)}에 다시 읽음` : "할 일 없음";
-  else if (!C.slots.some((s) => t.hm >= s[0] && t.hm <= s[1])) hold = "발주·마감·밤 시간이라 쉼";
-  else if (/^(pending|running|cancel)$/.test(str(mp.status)) && now - (mp.at || 0) < 20 * 60e3) hold = "발주 전송 중";
-  else if (w.day === T && now - (w.at || 0) < 10 * 60e3) hold = "발주를 입력하는 중";
-  else if (sp.status === "running" && now - (sp.startAt || sp.at || 0) < 14 * 60e3) hold = "다른 자료를 읽는 중";
-  else if (sp.status === "pending" && now - (sp.at || 0) < 20 * 60e3) hold = "다른 요청이 기다리는 중";
-  else if (!pcOn || now - pcOn > 20 * 60e3) hold = "매장 PC 신호가 없음";
-  else if (dn.n && now < dn.next) hold = dn.next === Infinity ? `${codeOf(dn.c).t} · 사람이 확인해야 함` : `${codeOf(dn.c).t} · ${hhmm(dn.next)}에 다시 들어가 봄`;
-  else if (cnt(0) >= C.perDay || (t.hm >= 9 * 60 && cnt(9 * 60) >= C.perOpen)) hold = `오늘 ${cnt(0)}번 해서 그만함`;
-  else if (now - (sp.at || 0) < C.gapMin * 60e3) hold = "조금 전에 읽음";
+  const hold = tasks.length ? holdOf(D, now, C, dn) : wait.length ? `${minT(kst(wait.reduce((a, x) => Math.min(a, x.at), Infinity)).hm)}에 다시 읽음` : "할 일 없음";
   const pick = tasks.slice(0, C.max);
   return { tasks: tasks, stuck: stuck, wait: wait, hold: hold, pick: hold ? [] : pick, why: pick.map((x) => `${kindT(x.k)}: ${x.why}`).join(" · ") };
 }

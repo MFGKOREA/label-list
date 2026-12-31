@@ -43,7 +43,7 @@ const whyApp = new Set([...(/const WHY = \{([^}]+)\}/.exec(app) || ["", ""])[1].
 /* 12/4: collect.py가 못 받은 줄에 곁들이는 더 잘게 나눈 원인(cause_of의 cause)은 why가 아님 → 따로 봄(문서에만 있으면 됨. 앱은 why만 읽음) */
 const causeBody = (/def cause_of\([\s\S]*?\n\n\n/.exec(col) || [""])[0], colWhy = col.replace(causeBody, "");
 const causeCol = new Set([...causeBody.matchAll(/return "(\w+)"/g)].map((m) => m[1]).concat([...col.matchAll(/cause="(\w+)"/g)].map((m) => m[1])));
-const whyCol = new Set([...colWhy.matchAll(/clog\(a\.dry, \w+, kst, "\w+", "(\w+)"/g)].map((m) => m[1]).concat([...colWhy.matchAll(/return "(\w+)"/g)].map((m) => m[1])).concat(["tried", "fresh"]));
+const whyCol = new Set([...colWhy.matchAll(/clog\(a\.dry, \w+, kst, "\w+", "(\w+)"/g)].map((m) => m[1]).concat([...colWhy.matchAll(/return "(\w+)"/g)].map((m) => m[1])).concat(["tried", "fresh"]).concat([...(/HOLD_WHY = \((.+)\)/.exec(col) || ["", ""])[1].matchAll(/, "(\w+)"\)/g)].map((m) => m[1])).concat([...(/WHY_OF = \{(.+)\}\.items/.exec(col) || ["", ""])[1].matchAll(/"(\w+)":/g)].map((m) => m[1])));
 const missWhy = [...whyCol].filter((x) => !whyApp.has(x));
 ok(whyCol.size >= 8 && missWhy.length === 0, `수집 기록 원인 ${whyCol.size}개 모두 앱 상황판이 아는 낱말${missWhy.length ? " — 모름: " + missWhy.join(",") : ""}`);
 // 상황판 점 색: gwHealth가 쓰는 s ⊆ CSS .dot.*
