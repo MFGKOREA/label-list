@@ -1348,6 +1348,12 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .inv-ln { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 92px 46px; column-gap: 8px; align-items: center; }
 .inv-lndel { grid-column: 1; grid-row: 1; justify-self: end; width: 40px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; touch-action: manipulation; }
 /* 12/31 재고표 사진: 확인할 것 카드 · 환산한 줄 */
+.iv-bar { margin: -4px 0 14px; }
+.iv-bar i { display: block; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.iv-bar s { display: block; height: 100%; border-radius: 99px; background: var(--accent); transform-origin: left; transform: translateX(calc((var(--p) - 1) * 100%)); transition: transform .4s linear; }
+.iv-bar p { display: flex; gap: 8px; align-items: baseline; margin: 6px 2px 0; font-size: 13px; color: var(--muted); }
+.iv-bar b { min-width: 3.2em; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .iv-bar s { transition: none; } }
 .ph-cta { position: relative; cursor: pointer; box-sizing: border-box; }
 .ph-cta.busy { opacity: .7; }
 .ph-cta input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
@@ -7972,27 +7978,53 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         const u = { ml: "g", l: "kg", pk: "PK", ea: "EA", x: "X" }[k[6].toLowerCase()] || k[6].toLowerCase();
         return { c, v: k[5].replace(/,/g, ""), u };
       });
-      const known = (db.invNames || {})[phNorm(n)], to = (known && known.to) || keys[Number(no) - 1] || "", why = bad || (known || sure === "확실" ? "" : String(sure || "").slice(0, 60) || "이름을 확인해 주세요");
+      const known = (db.invNames || {})[phNorm(n)], to = (known && known.to) || keys[Number(no) - 1] || "", why = bad || ((known && !/^수/.test(sure)) || sure === "확실" ? "" : String(sure || "").slice(0, 60) || "이름을 확인해 주세요");
       return { n: n.slice(0, 40), to, q, why };
     });
   }
+  // 12/31 KM "정확해야해 100프로": 서버가 한 장을 따로 두 번 읽음 → 품목·양이 둘 다 같은 줄만 바로 넣고, 다르거나 한쪽만 읽은 줄은 체크 필요로
+  let phPg = {}; const renderInvPh = () => { if (!$("v-inv").hidden && invTab === "prep") renderInv(); };
+  function phMerge(A, B, M) {
+    if (!B.length) return A;
+    const T = phTargets(M), qs = (r) => JSON.stringify(r.q), nm = (r) => (T.get(r.to) || {}).t || "모름", used = new Set(), at = new Map();
+    const pick = (test) => A.forEach((a, i) => { if (at.has(i)) return; let best = -1; B.forEach((b, j) => { if (!used.has(j) && test(a, b, i, j) && (best < 0 || Math.abs(i - j) < Math.abs(i - best))) best = j; }); if (best >= 0) { at.set(i, best); used.add(best); } });
+    const near = (i, j) => Math.abs(i - j) <= 4; pick((a, b) => a.to === b.to && qs(a) === qs(b)); pick((a, b, i, j) => near(i, j) && qs(a) === qs(b)); pick((a, b, i, j) => near(i, j) && ((a.to && a.to === b.to) || phNorm(a.n) === phNorm(b.n)));
+    const out = A.map((a, i) => {
+      const b = B[at.get(i)]; if (!b) return { ...a, why: a.why || "두 번 가운데 한 번만 읽힌 줄이에요" };
+      if (qs(a) !== qs(b)) return { ...a, why: `두 번 읽은 양이 달라요: ${phAmtTxt(a)} · ${phAmtTxt(b)}` };
+      if (a.to !== b.to) return { ...a, why: `품목이 ${nm(a)} · ${nm(b)} 중 어느 것인지 골라 주세요` };
+      return { ...a, why: a.why && b.why ? a.why : "" };
+    });
+    B.forEach((b, j) => { if (!used.has(j)) out.splice(Math.min(j, out.length), 0, { ...b, why: b.why || "두 번 가운데 한 번만 읽힌 줄이에요" }); });
+    return out;
+  }
+  // 12/31 KM "전송 버튼 아래 로딩바 100%": 단계마다 정해진 % 사이를 천천히 채우고, 끝나면 100%. 뒤로 가지 않음
+  const ivB = { reg: { id: "", v: 0 }, ph: { id: "", v: 0 } }; let ivT = 0;
+  function ivPct(k, id, lo, hi, tau, txt) { const b = ivB[k]; if (b.id !== id) Object.assign(b, { id, v: 0, lo: -1, end: 0 }); if (b.lo !== lo) Object.assign(b, { lo, at: Date.now() }); Object.assign(b, { hi, tau, txt }); return ivBar(k); }
+  function ivNow(b) { return (b.v = Math.max(b.v, Math.floor(b.lo + (b.hi - b.lo) * (1 - Math.exp(-(Date.now() - b.at) / b.tau))))); }
+  function ivBar(k) {
+    const b = ivB[k], v = ivNow(b); clearInterval(ivT);
+    ivT = setInterval(() => { const els = document.querySelectorAll("#invBody .iv-bar"); if (!els.length) { clearInterval(ivT); return; } els.forEach((e) => { const n = ivNow(ivB[e.dataset.k]); e.style.setProperty("--p", n / 100); e.setAttribute("aria-valuenow", n); e.querySelector("b").textContent = n + "%"; }); }, 400);
+    return `<div class="iv-bar" data-k="${k}" role="progressbar" aria-label="진행" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}" style="--p:${v / 100}"><i><s></s></i><p><b>${v}%</b><span>${esc(b.txt)}</span></p></div>`;
+  }
   async function phSend(files) {
     const fs = [...(files || [])].filter((f) => /^image\//.test(f.type) || /\.(heic|heif|jpe?g|png|webp)$/i.test(f.name || "")); if (!fs.length || phBusy) return;
-    const key = phKey(), M = model(), T = phTargets(M), keys = [...T.keys()]; phBusy = true; phErr = ""; renderInv();
+    const key = phKey(), M = model(), T = phTargets(M), keys = [...T.keys()]; phBusy = true; phErr = ""; phPg = { id: "p" + Date.now(), i: 0, n: fs.length, done: 0 }; renderInv();
     try {
       if (fs.length > 3) throw new Error("사진은 한 번에 3장까지예요");
       const pics = []; for (const f of fs) { try { pics.push(await chatShrink(f, 2400)); } catch (e) { throw new Error("이 사진은 열 수 없어요 · 화면 캡처로 보내 주세요"); } }
       const list = keys.map((k) => { const t = T.get(k); return (t.x ? "프랩 " : "원자재 ") + t.t; });
-      for (let i = 0; i < pics.length; i++) { // 한 장씩(답이 길어 끊기지 않게). 앞 장은 바로 저장
-        const d = await apiCall({ action: "invphoto", imgs: [{ t: pics[i].t, d: pics[i].d }], list }), rows = phParse(d.text, keys);
+      for (let i = 0; i < pics.length; i++) { phPg.i = i; phPg.go = 1; renderInvPh(); // 한 장씩(답이 길어 끊기지 않게). 앞 장은 바로 저장
+        const d = await apiCall({ action: "invphoto", imgs: [{ t: pics[i].t, d: pics[i].d }], list }), rows = phMerge(phParse(d.text, keys), phParse(d.text2, keys), M);
         if (!rows.length) { phErr = `${fs.length > 1 ? i + 1 + "번째 " : ""}사진에서 재고 줄을 못 찾았어요 · 밝은 곳에서 다시 찍어 주세요`; continue; }
-        if (d.cut) phErr = "줄이 많아 끝까지 못 읽었어요 · 나눠 찍어 주세요";
+        if (d.cut) phErr = "줄이 많아 끝까지 못 읽었어요 · 나눠 찍어 주세요"; else if (d.one) { rows.forEach((r) => { r.why = r.why || "한 번만 읽었어요 · 맞는지 봐 주세요"; }); phErr = "두 번째 확인을 못 했어요 · 줄마다 보고 넣거나 사진을 다시 보내 주세요"; }
         const cur = { ...(db[key] || {}) }, sig = (r) => r.to + JSON.stringify(r.q), old = new Set(Object.values(cur).filter((r) => r && r.q).map(sig)), id = Date.now().toString(36);
         rows.forEach((r, j) => { const dup = r.to && old.has(sig(r)), c = phConv(M, r), tg = T.get(r.to); if (dup) r.why = "똑같은 줄이 이미 있어요 · 다른 것이면 넣기"; else if (!r.why && tg && tg.r && tg.r.it && num(tg.r.it.pk.ea) > 1 && /^EA$/i.test(tg.r.unit || "") && r.q.some((a) => a.u === "EA")) r.why = "통 수인지 낱개인지 골라 주세요"; cur[`${id}-${String(j).padStart(3, "0")}`] = { ...r, ...(r.why || c.bad ? {} : { ok: 1 }) }; });
         setKey(key, cur);
       }
     } catch (e) { phErr = String((e && e.message) || "사진을 보내지 못했어요 · 다시 눌러 주세요"); }
-    phBusy = false; if (!$("v-inv").hidden && invTab === "prep") renderInv();
+    if (!phErr) { phPg.done = 1; renderInvPh(); await new Promise((r) => setTimeout(r, 700)); }
+    phBusy = false; renderInvPh();
   }
   function phOptions(M) { const T = phTargets(M), by = (g) => [...T].filter(([, t]) => t.g === g).sort((a, b) => a[1].t.localeCompare(b[1].t, "ko")).map(([k, t]) => `<option value="${esc(k)}">${esc(t.t)}</option>`).join(""); return `<option value="">품목 고르기</option><optgroup label="프랩">${by("프랩")}</optgroup><optgroup label="원자재">${by("원자재")}</optgroup>`; }
   const phOutTxt = (M, m) => [...m].map(([k, v]) => { const it = M.items.find((i) => i.key === k), r = it ? null : (phTargets(M).get("r:" + k) || {}).r; return `${esc(it ? it.name : r ? r.name : k)} <b>${invF(v)}${esc(it ? invUnitName(it) : r ? r.unit : "")}</b>`; }).join(" · ");
@@ -8009,7 +8041,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
         `<div class="ph-act"><button type="button" data-phmore>+ 한 줄 더</button><button type="button" class="on" data-phok>합계에 넣기</button></div></div>`;
     };
     const line = ([id, r, c]) => { const t = (T.get(r.to) || {}).t || ""; return `<button type="button" class="ph-row" data-phedit="${esc(id)}"><span class="ph-n">${esc(t)}<small>${esc([phNorm(t) === phNorm(r.n) ? "" : r.n, phAmtTxt(r)].filter(Boolean).join(" · "))}</small></span><span class="ph-g">${c.g ? won(Math.round(c.g)) + "g" : ""}</span><span class="ph-out">${phOutTxt(M, c.m)}${c.miss.length ? ` <b class="inv-bad">빠진 재료: ${c.miss.map(esc).join(", ")}</b>` : ""}</span></button>`; };
-    return `<label class="inv-cta ph-cta${phBusy ? " busy" : ""}">${phBusy ? "사진 읽는 중…" : "재고 입력"}<small>${phBusy ? "앱을 켜 두세요" : "재고표 사진 → 원자재로 바꿔 합계에"}</small><input type="file" id="phFile" accept="image/*" multiple${phBusy ? " disabled" : ""}></label>` +
+    return `<label class="inv-cta ph-cta${phBusy ? " busy" : ""}">${phBusy ? "사진 읽는 중…" : "재고 입력"}<small>${phBusy ? "앱을 켜 두세요" : "재고표 사진 → 원자재로 바꿔 합계에"}</small><input type="file" id="phFile" accept="image/*" multiple${phBusy ? " disabled" : ""}></label>` + (phBusy ? ivPct("ph", phPg.id, phPg.done ? 100 : phPg.go ? Math.round(5 + 90 * phPg.i / phPg.n) : 1, phPg.done ? 100 : phPg.go ? Math.round(5 + 90 * (phPg.i + 1) / phPg.n) : 5, 9e3, phPg.done ? "다 읽었어요" : phPg.go ? `${phPg.n > 1 ? `${phPg.i + 1}/${phPg.n}장 ` : ""}두 번 읽어 맞춰 보는 중` : "사진 여는 중") : "") +
       (phErr ? `<p class="ph-err" role="alert">${esc(phErr)}</p>` : "") +
       (todo.length ? `<div class="inv-h"><span>체크 필요</span><small>${todo.length}</small></div>${todo.map(card).join("")}` : "") +
       (done.length ? `<div class="inv-h"><span>환산한 것</span><small>${done.length}</small></div>${done.map(line).join("")}` : "") +
@@ -8018,14 +8050,19 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
   function phWire(M) { const o = phOptions(M); $("invBody").querySelectorAll(".ph-to").forEach((s) => { s.innerHTML = o; s.value = s.dataset.v; if (s.selectedIndex < 0) s.value = ""; }); }
   // 12/31 KM "MIS 입력용 복사 말고 MIS 전송하면 GW 에이전트를 통해 … 재고수량에 입력 후 저장 / 0이거나 입력 없는 품목 체크"
   //  값은 시트 invPush, 요청은 salesPush kind "stockreg"(mis-sales.js runStockReg). 결과는 invPushRes. 안 센 품목은 MIS에 손대지 않음
-  let regBusy = false, regSoon = 0;
+  let regBusy = false, regSoon = 0, regWas = "";
   const regYm = () => invDay().slice(0, 7);
   function regHtml(n) {
     const s = salesState("stockreg"), P = db.invPush || {}, R = db.invPushRes, m = +regYm().slice(5), mine = P.ym === regYm(), run = regBusy || (mine && /run|wait/.test(s.st));
     clearTimeout(regSoon); if (run) regSoon = setTimeout(() => { const a = document.activeElement; if (!$("v-inv").hidden && invTab === "sum" && !document.hidden && !(a && a.matches && a.matches("[data-fx]"))) renderInv(); }, 5000);
     const p = db.salesPush || {}, text = s.st === "wait" ? s.text : (p.cur || p.kind) === "stockreg" && p.status === "running" ? p.prog || "MIS에 넣는 중" : "매장 PC로 보냄 · MIS 여는 중";
-    let h = `<button type="button" class="inv-cta" id="invSend"${run ? " disabled" : ""}>${run ? "MIS에 보내는 중…" : "MIS 전송"} <small>${run ? esc(text) : `${m}월 실사재고 · ${n}품목 저장`}</small></button>`;
-    if (run || !mine) return h;
+    let h = `<button type="button" class="inv-cta" id="invSend"${run ? " disabled" : ""}>${run ? "MIS에 보내는 중…" : "MIS 전송"} <small>${run ? "앱을 닫아도 계속돼요" : `${m}월 실사재고 · ${n}품목 저장`}</small></button>`;
+    if (run) { // 진행: 보냄 5 → PC가 받음 20 → MIS 조회 40 → 첫 품목 저장 55 → 나머지 70 → 확인되면 100
+      const g = (p.cur || p.kind) === "stockreg" && p.status === "running" ? String(p.prog || "") : null, [lo, hi, tau] = regBusy ? [1, 5, 3e3] : g == null ? [5, 20, 25e3] : /^1 ~/.test(g) ? [55, 70, 15e3] : /넣는 중/.test(g) ? [70, 96, 25e3] : /조회/.test(g) ? [40, 55, 12e3] : [20, 40, 25e3];
+      regWas = String(P.id || ""); return h + ivPct("reg", regBusy ? "press" : regWas, lo, hi, tau, regBusy ? "보내는 중" : text);
+    }
+    if (!mine) return h;
+    if (regWas && regWas === String(P.id) && s.st === "ok") { const b = ivB.reg; if (!b.end) { b.end = Date.now(); setTimeout(() => { regWas = ""; if (!$("v-inv").hidden && invTab === "sum") renderInv(); }, 2500); } h += ivPct("reg", regWas, 100, 100, 1, "저장 확인까지 끝났어요"); }
     if (s.st === "bad" && (!R || String(R.id) !== String(P.id))) h += `<p class="ph-err" role="alert">${esc(s.text || "못 보냈어요")}</p>`;
     if (!R || R.ym !== regYm()) return h;
     const li = (t, a) => (a && a.length ? `<li><b>${t} ${a.length}</b> ${a.map(esc).join(" · ")}</li>` : ""), foh = (z) => MIS_FOH.test(z[3] || ""), z = R.zero || [], t = new Date(R.at), nm = (x) => x[1] + (x[2] === "" ? "(빈칸)" : "(0)");
@@ -10260,7 +10297,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
       health: { bad: hl.filter((x) => x.s === "bad").map((x) => x.k), warn: hl.filter((x) => x.s === "warn").map((x) => x.k) },
     };
   }
-  window.__orderCalc = { phParse: (t) => phParse(t, [...phTargets(model()).keys()]), phList: () => [...phTargets(model())].map(([k, t]) => [k, t.t]), phConv: (r) => { const c = phConv(model(), r); return { ...c, m: [...c.m] }; }, qtyChk: (k, o, rec) => { const it = model().items.find((i) => i.key === k); return it ? qtyChk(it, { ...(todayInput()[k] || {}), o: String(o) }, rec ?? null) : null; }, ordHist, chatCtx, chatFind: (q) => { const F = chatFind(q, model()); return { items: F.items.map((i) => i.key), recs: F.recs.map((x) => `${x.kind}:${x.ko || x.r.short || x.r.name}`) }; }, bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
+  window.__orderCalc = { phMerge: (a, b) => { const M = model(), k = [...phTargets(M).keys()]; return phMerge(phParse(a, k), phParse(b, k), M); }, phParse: (t) => phParse(t, [...phTargets(model()).keys()]), phList: () => [...phTargets(model())].map(([k, t]) => [k, t.t]), phConv: (r) => { const c = phConv(model(), r); return { ...c, m: [...c.m] }; }, qtyChk: (k, o, rec) => { const it = model().items.find((i) => i.key === k); return it ? qtyChk(it, { ...(todayInput()[k] || {}), o: String(o) }, rec ?? null) : null; }, ordHist, chatCtx, chatFind: (q) => { const F = chatFind(q, model()); return { items: F.items.map((i) => i.key), recs: F.recs.map((x) => `${x.kind}:${x.ko || x.r.short || x.r.name}`) }; }, bomData, brainData, menuW, lostRecipes, parseRecipePdf, plainEst: (k, d) => { const it = model().items.find((i) => i.key === k); return it ? plainEst(it, d || TODAY) : null; }, invRows: () => invTotals(model()).rows.map((r) => ({ key: r.key, code: r.code, name: r.name, unit: r.unit, mis: r.mis ? r.mis.unit : null, f: r.fx ? r.fx.f : null, soft: !!(r.fx && r.fx.soft), how: r.fx ? r.fx.how : null, misOnly: !!r.misOnly, g: r.g, pkEa: r.it ? r.it.pk.ea : null, pkG: r.it ? r.it.pk.g : null })), invPreps: () => invPreps(model()).map((x) => ({ name: x.name, pdf: x.pdf ? x.pdf.name : null, unit: x.def, opts: x.opts.map((o) => o.u + (o.g ? "=" + Math.round(o.g) + "g" : "")) })), appState, misState, salesState, cellState, dayPhase, pcAlive, wipOf, availOf, model, orderWindow, orderWindowFor, estStock, estAt, meatOn, incomingOf, ordToStock, calc, dataForecast, dataBase, fcAdj, dayGross, evUplift, recvUnknown, prepPlan: () => prepPlan(model()), batchAdj, db: () => db, TODAY, fcBias, fcErr, fcVar, weeklyOf, weeklyState, weeklyLow, jumpOf, riskOf, risk1, nightNow, OPEN_H, CLOSE_H, gwHealth, catOf };
 })();
 
 </script>

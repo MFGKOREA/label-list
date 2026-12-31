@@ -14,6 +14,7 @@ $.fn.datebox = function (c, v) { if (c === "getValue") return this.val(); if (c 
 var COLS = [[{ field: "NM_MCODE", title: "중분류코드" }, { field: "CD_ITEM", title: "품목코드" }, { field: "NM_ITEM", title: "품목명" }, { field: "NM_LOGISTICS_UNIT", title: "재고단위" }, { field: "STOCK_QTY", title: "재고수량", editor: "numberbox" }, { field: "CD_STORE", title: "매장코드" }, { field: "STOCK_YM", title: "재고년월" }]];
 $.fn.datagrid = function (c, a) {
   if (c === "getRows") return ROWS; if (c === "options") return { columns: COLS };
+  if (/Edit$/.test(c)) void window.event.type; // 실제 화면 함수도 이것을 봄(12/31 첫 전송이 여기서 멈춤)
   if (c === "beginEdit") edit[a] = { v: ROWS[a].STOCK_QTY };
   if (c === "getEditor") return edit[a.index] ? { target: edit[a.index], actions: { setValue: function (t, v) { t.v = v; } } } : null;
   if (c === "endEdit") { var r = ROWS[a]; if (T.mode !== "noput") r.STOCK_QTY = Number(edit[a].v).toFixed(2); changed[r.CD_ITEM] = r.STOCK_QTY; delete edit[a]; }

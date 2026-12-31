@@ -10,6 +10,8 @@ ok(!post({ imgs: [] }).ok && !post({ imgs: [{ t: "text/html", d: img.d }] }).ok 
 const before = JSON.stringify(g.get({ api: "1" }).data), n0 = g.props.CHAT_N; let r = post();
 ok(r.ok && r.data.text.startsWith("가\t1") && r.data.cut === 0 && r.data.left === 29, "읽은 글을 돌려줌", JSON.stringify(r));
 const b = calls[0].body; ok(b.system.endsWith("1. 프랩 가\n2. 원자재 나") && b.messages[0].content[0].type === "image" && !b.tools, "사진 + 번호 붙은 품목 목록만 보냄(도구·매장 자료 없음)");
+ok(calls.length === 2 && calls[1].body.system.endsWith("1. 원자재 나\n2. 프랩 가") && r.data.text2.startsWith("가\t2") && !r.data.one, "한 장을 두 번 읽고, 거꾸로 준 목록 번호는 되돌림", r.data.text2);
+{ let n = 0; const old = ans; ans = () => (n++ ? { code: 529, json: {} } : old()); r = post(); ok(r.ok && r.data.one === 1 && !r.data.text2, "두 번째만 실패하면 one 표시"); ans = old; g.props.INV_PHOTO_N = String(Number(g.props.INV_PHOTO_N) - 1); }
 ok(JSON.stringify(g.get({ api: "1" }).data) === before && g.props.CHAT_N === n0, "시트에 안 쓰고 쿠리 질문 수도 안 씀");
 ans = () => ({ code: 200, json: { stop_reason: "max_tokens", content: [{ type: "text", text: "가" }] } }); ok(post().data.cut === 1, "길어서 끊기면 cut");
 ans = () => ({ code: 529, json: {} }); r = post(); ok(!r.ok && /바빠요/.test(r.error) && !/sk-test/.test(JSON.stringify(r)), "바쁨 안내");

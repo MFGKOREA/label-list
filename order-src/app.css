@@ -1328,6 +1328,12 @@ select.inv-u { -webkit-appearance: none; appearance: none; width: 100%; text-ali
 .inv-ln { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 92px 46px; column-gap: 8px; align-items: center; }
 .inv-lndel { grid-column: 1; grid-row: 1; justify-self: end; width: 40px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; touch-action: manipulation; }
 /* 12/31 재고표 사진: 확인할 것 카드 · 환산한 줄 */
+.iv-bar { margin: -4px 0 14px; }
+.iv-bar i { display: block; height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.iv-bar s { display: block; height: 100%; border-radius: 99px; background: var(--accent); transform-origin: left; transform: translateX(calc((var(--p) - 1) * 100%)); transition: transform .4s linear; }
+.iv-bar p { display: flex; gap: 8px; align-items: baseline; margin: 6px 2px 0; font-size: 13px; color: var(--muted); }
+.iv-bar b { min-width: 3.2em; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .iv-bar s { transition: none; } }
 .ph-cta { position: relative; cursor: pointer; box-sizing: border-box; }
 .ph-cta.busy { opacity: .7; }
 .ph-cta input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }

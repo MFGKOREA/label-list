@@ -21,7 +21,7 @@ export function load(path) {
     // 잠금: 가짜는 한 번에 한 요청만 돌므로 늘 잡힘. hooks.lockBusy = true 면 tryLock이 못 잡는 것으로(다른 쓰기가 도는 중) · stats.locks = 잡은 횟수
     LockService: { getScriptLock: () => ({ waitLock() { stats.locks++; }, tryLock() { if (hooks.lockBusy) return false; stats.locks++; return true; }, releaseLock() {} }) },
     ContentService: { createTextOutput: out, MimeType: { JSON: "json" } },
-    UrlFetchApp: { fetch: (u, o) => { if (!ctx.__fetch) throw new Error("no fetch"); return ctx.__fetch(u, o); } }, // 시험이 g.ctx.__fetch 로 가짜 응답을 줌
+    UrlFetchApp: { fetch: (u, o) => { if (!ctx.__fetch) throw new Error("no fetch"); return ctx.__fetch(u, o); }, fetchAll: (L) => L.map((o) => { if (!ctx.__fetch) throw new Error("no fetch"); return ctx.__fetch(o.url, o); }) }, // 시험이 g.ctx.__fetch 로 가짜 응답을 줌
     HtmlService: {}, Utilities: { sleep(ms) { if (hooks.sleep) hooks.sleep(ms); }, formatDate: (d) => d.toISOString().slice(0, 10), DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" }, computeDigest: (alg, v) => [...crypto.createHash(alg).update(String(v), "utf8").digest()].map((b) => (b > 127 ? b - 256 : b)) }, Session: { getScriptTimeZone: () => "Asia/Seoul" },
     console, JSON, Date, Math, Object, String, Number, Array, Error, RegExp,
   };

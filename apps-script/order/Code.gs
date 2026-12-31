@@ -35,7 +35,7 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2026-12-31j"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2026-12-31k"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
 // 시트에서 연 스크립트면 그 시트를, script.google.com에서 따로 만든 스크립트면
 // 처음 실행할 때 "발주프랩 데이터" 시트를 내 드라이브에 만들어 계속 씁니다.
@@ -1155,7 +1155,7 @@ const INV_PHOTO_SYS = "손으로 적은 식당 주방 재고표 사진을 읽어
   "- 양: '[그릇] 수 단위'. 그릇은 1/2 · 1/3 · 1/6 · 1/9 · Full (적힌 것만 '4인치' '드레인' '메탈' 순서로 뒤에. 안 적힌 깊이는 짐작하지 않음) · BMP작은것 · BMP큰것 · 그 밖의 병이나 통(스퀴즈 바틀 등)은 '기타'. 그릇이 안 적혔으면 비움. 단위는 g kg ml L PK EA X 포션 팬. 무게 없이 팬 개수만 적혔으면 단위는 팬.\n" +
   "  여러 개면 ' + '로 이음. 괄호로 묶인 여러 줄은 한 품목. 예: '1/9 4인치 드레인 180 g' · '2 PK + 1/3 4인치 1200 g' · '기타 300 g' · '1/9 1 팬'\n" +
   "- 줄 그어 지운 글자와 계산 흔적은 빼고 고쳐 쓴 값을 씀. 수는 적힌 그대로(계산하지 않음).\n" +
-  "- 마지막 칸: 이름·번호·수가 모두 분명하면 '확실'. 하나라도 애매하면 짐작을 확실이라 하지 말고 무엇이 애매한지 20자 안으로 씀(예: '라구가 두 가지').\n[품목 목록]\n";
+  "- 마지막 칸: 이름·번호·수가 모두 분명하면 '확실'. 하나라도 애매하면 짐작을 확실이라 하지 말고 무엇이 애매한지 20자 안으로 씀. 수나 그릇이 애매하면 '수: '로, 이름만 애매하면 '이름: '으로 시작(예: '이름: 라구가 두 가지', '수: 1인지 7인지').\n[품목 목록]\n";
 function invPhoto_(b) {
   const props = PropertiesService.getScriptProperties(), key = props.getProperty("CLAUDE_KEY") || "";
   if (!key) return { ok: false, need: "key", error: "쿠리 키(Claude API)가 아직 없어요" };
@@ -1166,16 +1166,21 @@ function invPhoto_(b) {
   let used;
   try { used = props.getProperty("INV_PHOTO_DAY") === day ? Number(props.getProperty("INV_PHOTO_N")) || 0 : 0; if (used < max) { props.setProperty("INV_PHOTO_DAY", day); props.setProperty("INV_PHOTO_N", String(used + 1)); } } finally { lk.releaseLock(); }
   if (used >= max) return { ok: false, error: "오늘 사진 " + max + "장을 다 읽었어요 · 손으로 넣어 주세요" };
-  const model = /^claude-(sonnet-5-5|opus-5-6)$/.test(b.m || "") ? b.m : props.getProperty("INV_PHOTO_MODEL") || "claude-opus-5-6"; /* 12/31 손글씨 53줄: 이름 sonnet 45~46 · opus 52, 확실인데 틀림 1~2 · 0 */ // b.m · b.e: 인식률 견줄 때만 (같은 하루 한도 안에서)
-  const body = { model: model, max_tokens: 8000, system: INV_PHOTO_SYS + list.map((x, i) => i + 1 + ". " + x).join("\n"), output_config: { effort: /^(low|medium|high)$/.test(b.e || "") ? b.e : "low" }, fallbacks: "default",
-    messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: m.t, data: m.d } }, { type: "text", text: "이 재고표를 옮겨 주세요." }] }] };
-  if (/sonnet-5-5/.test(model)) body.thinking = { type: "between_tools" };
-  let res; try { res = UrlFetchApp.fetch("https://api.anthropic.com/v1/messages", { method: "post", contentType: "application/json", muteHttpExceptions: true, headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01" }, payload: JSON.stringify(body) }); } catch (err) { console.error(err); return { ok: false, error: "사진 읽기가 끊겼어요 · 다시 눌러 주세요" }; }
-  const code = res.getResponseCode(); let d = {}; try { d = JSON.parse(res.getContentText() || "{}"); } catch (err) { /* */ }
-  if (code !== 200) { console.error("invphoto " + code + " " + res.getContentText().slice(0, 300)); return { ok: false, error: code === 429 || code >= 500 ? "Claude 서버가 바빠요 · 잠시 뒤 다시" : code === 400 && /credit|balance/i.test(JSON.stringify(d)) ? "API 크레딧이 부족해요(KM 확인)" : "사진 읽기 오류 " + code }; }
-  const text = (d.content || []).filter((c) => c && c.type === "text").map((c) => c.text).join("").trim();
-  if (!text) return { ok: false, error: "사진에서 글자를 못 읽었어요 · 다시 찍어 주세요" };
-  return { ok: true, data: { text: text, cut: d.stop_reason === "max_tokens" ? 1 : 0, left: max - used - 1 } };
+  const model = /^claude-(sonnet-5-5|opus-5-6)$/.test(b.m || "") ? b.m : props.getProperty("INV_PHOTO_MODEL") || "claude-opus-5-6"; /* 12/31 손글씨 53줄: 이름 sonnet 45~46 · opus 52, 확실인데 틀림 1~2 · 0 */ // b.m: 인식률 견줄 때만 (같은 하루 한도 안에서)
+  // 12/31 KM "정확해야해 100프로": 같은 사진을 동시에 두 번 읽음(두 번째는 품목 목록을 거꾸로 · 더 꼼꼼히). 서로 다른 줄은 앱이 체크 필요로 보냄
+  const req = (rev) => {
+    const L = rev ? list.slice().reverse() : list, body = { model: model, max_tokens: 8000, system: INV_PHOTO_SYS + L.map((x, i) => i + 1 + ". " + x).join("\n"), output_config: { effort: rev ? "medium" : "low" }, fallbacks: "default",
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: m.t, data: m.d } }, { type: "text", text: "이 재고표를 옮겨 주세요." }] }] };
+    if (/sonnet-5-5/.test(model)) body.thinking = { type: "between_tools" };
+    return { url: "https://api.anthropic.com/v1/messages", method: "post", contentType: "application/json", muteHttpExceptions: true, headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-beta": "server-side-fallback-2026-07-01" }, payload: JSON.stringify(body) };
+  };
+  const read = (res) => { let d = {}; try { d = JSON.parse(res.getContentText() || "{}"); } catch (err) { /* */ } return { code: res.getResponseCode(), d: d, text: (d.content || []).filter((c) => c && c.type === "text").map((c) => c.text).join("").trim() }; };
+  let A, B; try { const rs = UrlFetchApp.fetchAll([req(false), req(true)]); A = read(rs[0]); B = read(rs[1]); } catch (err) { console.error(err); return { ok: false, error: "사진 읽기가 끊겼어요 · 다시 눌러 주세요" }; }
+  if (A.code !== 200) { console.error("invphoto " + A.code + " " + JSON.stringify(A.d).slice(0, 300)); return { ok: false, error: A.code === 429 || A.code >= 500 ? "Claude 서버가 바빠요 · 잠시 뒤 다시" : A.code === 400 && /credit|balance/i.test(JSON.stringify(A.d)) ? "API 크레딧이 부족해요(KM 확인)" : "사진 읽기 오류 " + A.code }; }
+  if (!A.text) return { ok: false, error: "사진에서 글자를 못 읽었어요 · 다시 찍어 주세요" };
+  // 거꾸로 준 목록의 번호를 원래 번호로
+  const two = B.code === 200 ? B.text.split("\n").map((l) => { const c = l.split("\t"), n = Number(c[1]); if (c.length > 2 && n > 0) c[1] = String(list.length + 1 - n); return c.join("\t"); }).join("\n") : "";
+  return { ok: true, data: { text: A.text, text2: two, one: two ? 0 : 1, cut: A.d.stop_reason === "max_tokens" || B.d.stop_reason === "max_tokens" ? 1 : 0, left: max - used - 1 } };
 }
 function chat_(b) {
   const props = PropertiesService.getScriptProperties(), key = props.getProperty("CLAUDE_KEY") || "";

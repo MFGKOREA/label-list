@@ -1022,7 +1022,10 @@
           if (!e) { $(G).datagrid("cancelEdit", i); return false; }
           e.actions.setValue(e.target, w.q); $(G).datagrid("endEdit", i); return true;
         };
-        const ok = new W.Function("return window.__regPut();")(); delete W.__regPut;
+        // 12/31 첫 실제 전송: 화면 함수가 window.event.type 을 봐서 "reading 'type'" 로 멈춤 → 발주 전송(mis.js inEventOf)처럼 그 프레임의 이벤트 안에서 넣음
+        let ok = false, err = null; W.__regRun = () => { try { ok = W.__regPut(); } catch (e) { err = e; } };
+        const h = new W.Function("return function () { window.__regRun(); };")(); d.addEventListener("x-appfill", h); d.dispatchEvent(new W.Event("x-appfill")); d.removeEventListener("x-appfill", h); delete W.__regPut; delete W.__regRun;
+        if (err) throw err;
         if (!ok || !same(qOf(L.raw(G)[i]), w.q)) throw new Error(`${w.name} 재고수량 칸에 값이 안 들어감 (저장 안 함)`);
       });
       const save = async () => { // 저장 요청이 끝나고 조용해질 때까지 (안 보이면 3초)
@@ -1050,6 +1053,7 @@
       const good = !bad.length && !stop && !!rows;
       return finish(good, `${+ym.slice(5)}월 실사재고 ${okN}/${want.length}품목 저장 확인${bad.length ? ` · 안 들어감 ${bad.length}` : ""}${skip.length ? ` · 못 넣음 ${skip.length}` : ""}${rows ? ` · 0이거나 빈 품목 ${zero.length}` : ""}${stop ? "\n" + stop : ""}${msgs.length && !good ? "\nMIS 안내: " + msgs[0] : ""}`, {}, !stop);
     } catch (e) {
+      try { diag.code = ["fn_Save", "fn_GridBeforeEdit", "fn_GridAfterEdit", "fn_GridEndEdit"].map((k) => String(W[k] || "").replace(/\d{5,}/g, "#").slice(0, 2500)); diag.err = String((e && e.stack) || e).slice(0, 600); } catch (x) {}
       return finish(false, `${step}에서 멈춤: ${e && e.message ? e.message : e}`);
     } finally { if (W && oA) { W.alert = oA; W.confirm = oC; } }
   }
