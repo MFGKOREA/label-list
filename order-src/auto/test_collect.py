@@ -53,9 +53,9 @@ def merge(cur, patch):  # Code.gs merge_ 와 같음: 안쪽 칸까지 합치고 
 
 
 class Sheet:
-    def __init__(self, data, pc, now, srv=None, meddle=None):
+    def __init__(self, data, pc, now=None, srv=None, meddle=None):  # test_calendar.py 도 이 가짜 시트를 씀 (자료와 PC만 줌)
         self.d, self.pc, self.posts, self.gets, self.lock = data, pc, [], [], threading.Lock()
-        self.t0, self.now0, self.srv, self.meddle = time.time(), now, srv, meddle  # srv: 새 서버 흉내 {mode, gap} · meddle: 첫 쓰기 바로 앞에 끼어드는 다른 요청
+        self.t0, self.now0, self.srv, self.meddle = time.time(), now or time.time() * 1000, srv, meddle  # srv: 새 서버 흉내 {mode, gap} · meddle: 첫 쓰기 바로 앞에 끼어드는 다른 요청
 
     def now(self):
         return int(self.now0 + (time.time() - self.t0) * 1000)
