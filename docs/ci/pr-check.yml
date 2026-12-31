@@ -2,14 +2,14 @@
 #  켜는 법: 이 파일을 .github/workflows/pr-check.yml 로 옮겨 커밋합니다(KM 계정이나 "Workflows" 권한이 있는 연결 앱만 됨. 11/16에 피클의 연결 앱은 거절당함). 옮긴 뒤 이 파일은 지웁니다.
 #  돈: 공개 저장소는 무료입니다. 매장 자료·열쇠는 쓰지 않습니다. 시험은 모두 지어낸 자료로 돌고, 바깥 주소를 막아 둡니다(order-src/test/hermetic.mjs).
 #  무엇을 돌리나: node tools/test_all.mjs (손으로 돌리는 것과 같은 명령 · 규칙 본문 docs/ai-protocol.md 7장)
-#   - 크롬 없는 시험 (약 5분): 공통 규칙 · 서버 · 수집 · 판 목록 · 보안 지킴이 · 문법   ← main 보호에 '꼭 통과'로 거는 것
-#   - 크롬 시험 (1시간 안팎): 매장 PC 확장·MIS 화면·앱 화면. 결과만 보여 주고 올리는 것을 막지는 않음 (너무 길어서)
+#   - 크롬 없는 시험 (12/31 이 저장소에서 잰 것 3~4분): 공통 규칙 · 서버 · 수집 · 판 목록 · 보안 지킴이 · 문법   ← main 보호에 '꼭 통과'로 거는 것
+#   - 크롬 시험 (두 개씩 1~2시간 어림 · 깃허브에서는 모름): 매장 PC 확장·MIS 화면·앱 화면. 결과만 보여 주고 올리는 것을 막지는 않음 (너무 길어서)
 #
 # main 보호 (KM이 한 번만 · 저장소 주인만 됨): 매장 PC와 폰은 main 에 올라온 것을 바로 받아 씁니다. 그래서 시험을 통과한 커밋만 main 에 들어가게 막아 두면 깨진 판이 매장에 못 나갑니다.
 #   깃허브 label-list → Settings → Rules → Rulesets → New branch ruleset → 이름 "main 지키기", Enforcement 는 Active, Target 은 "Include default branch" →
 #   켜는 것 셋: Restrict deletions(지우기 막기) · Block force pushes(덮어쓰기 막기) · Require status checks to pass → Add checks 에 "크롬 없는 시험"(이 파일이 한 번 돈 뒤부터 목록에 나옴) →
 #   "Require a pull request" 는 끕니다(지금처럼 바로 올림) → Bypass list 에 Repository admin(KM)만 → Create.
-#   켠 뒤 올리는 법: 다른 가지에 먼저 올려(git push origin HEAD:ship) 초록을 본 다음, 같은 커밋을 main 에(git push origin HEAD:main). 급한 되돌리기도 같은 길(약 5분)이고, 그보다 급하면 KM이 직접 올립니다.
+#   켠 뒤 올리는 법: 다른 가지에 먼저 올려(git push origin HEAD:ship) 초록을 본 다음, 같은 커밋을 main 에(git push origin HEAD:main). 급한 되돌리기도 같은 길(몇 분)이고, 그보다 급하면 KM이 직접 올립니다.
 name: 시험
 
 on:
@@ -51,7 +51,7 @@ jobs:
     name: 크롬 시험
     needs: quick
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:

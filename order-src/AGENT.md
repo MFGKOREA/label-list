@@ -97,7 +97,7 @@
 
 ## 3. 도구
 
-- **시험은 한 명령으로**: `node tools/test_all.mjs` (`--quick` 크롬 없는 것만 약 3분 · 묶음 `--gw` `--gas` `--app` `--tools` · `--only 이름,이름` · `--kv <시트 사본>`이면 사본이 있어야 도는 시험까지). 시험 파일을 찾아 저절로 돌리고, 바깥 주소를 막고(`order-src/test/hermetic.mjs` · 파이썬은 `cover/`), 말없이 건너뛴 시험·아무것도 안 본 시험도 실패로 센다. 하나만 볼 때는 `--only 이름`, 글을 다 보려면 `node --import ./order-src/test/hermetic.mjs <시험파일>`. 새 시험은 파일만 더하면 된다(여럿이 가져다 쓰는 틀은 `export`가 있으면 저절로 빠지고 표의 '안 돌림'에 보임). 이 도구가 정말 잡는지는 `node tools/test_runner.mjs`.
+- **시험은 한 명령으로**: `node tools/test_all.mjs` (`--quick` 크롬 없는 것만 약 3분 · 묶음 `--gw` `--gas` `--app` `--tools` · `--only 이름,이름` · `--kv <시트 사본>`이면 사본이 있어야 도는 시험까지). 시험 파일을 찾아 저절로 돌리고, 바깥 주소를 막고(`order-src/test/hermetic.mjs` · 파이썬은 `cover/`), 말없이 건너뛴 시험·아무것도 안 본 시험도 실패로 센다. 시험 하나는 크롬 30분·나머지 10분까지(`TEST_LIMIT` 초로 바꿈). 하나만 볼 때는 `--only 이름`, 글을 다 보려면 `node --import ./order-src/test/hermetic.mjs <시험파일>`. 새 시험은 파일만 더하면 된다(여럿이 가져다 쓰는 틀은 `export`가 있으면 저절로 빠지고 표의 '안 돌림'에 보임). 이 도구가 정말 잡는지는 `node tools/test_runner.mjs`.
 - GW 시험이 있는 곳: 공통 규칙 `test/gw/core/*.mjs` · 지어낸 60일을 시계처럼 돌려 보기 `test/gw/core/world.mjs`(아침 자료가 다 찬 날 비율 · 하루 창 수 · 헛알림과 놓친 알림) · 계획 `test/gw/plan.test.mjs` · 확장의 판단 `auto.test.mjs`(상시)·`periodic.test.mjs`(당일·마감) · 진짜 확장 + 가짜 서버 `test/gw/e2e-*.mjs`.
 - `python3 order-src/auto/collect.py [--dry]` — 아침 뒷받침 수집. 무엇이 빠졌는지는 `auto/gw.mjs` → `GWC`에 물음. 끝 코드 0 최신/받음 · 2 건너뜀 · 3 시트 비정상 · 4 못 받음. 시험 `auto/test_collect.py`(가짜 시트·가짜 PC) · `test/gas/collect-gas.mjs`(진짜 Code.gs에 물려서).
 - `node order-src/auto/learn.mjs [--log] [--final] [--dry]` — 어제 채점(Forecast 오차, 예상 재고 적중·WAPE, 한쪽으로 쏠린 품목). `--log`면 학습 기록에 하루 한 줄.

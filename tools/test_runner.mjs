@@ -39,7 +39,8 @@ r = run("--gw"); ok("지어낸 번호만 있으면 그 검사도 통과", r.c ==
 put("mis.js", "var a = ;\n"); r = run("--app"); ok("매장 PC 가 받는 스크립트의 문법 오류를 잡음", r.c === 1 && /문법/.test(r.o) && /mis\.js/.test(r.o), r.o); put("mis.js", "var a = 1;\n");
 put("order-src/test/hang.mjs", 'console.log("✓ 하나");setTimeout(() => {}, 30000);\n'); env = { TEST_LIMIT: "1" };
 r = run("--app", "--only", "hang"); ok("끝나지 않는 시험은 정한 시간에 끊고 실패", r.c === 1 && /hang\.mjs.*안에 못 끝냄/.test(r.o), r.o); del("order-src/test/hang.mjs");
-put("slot.sh", 'sleep 3; "$@"\n'); put("order-src/test/web.mjs", '/* chromium */ console.log("2/2 통과");\n'); env = { TEST_LIMIT: "2", TEST_SLOT: "bash slot.sh" };
+put("slot.sh", 'sleep 3; "$@"\n'); put("order-src/test/web.mjs", "/* " + "chro" + "mium */ console.log('2/2 통과');\n"); /* 이 파일이 크롬 시험으로 분류되지 않게 말을 나눠 적음 → --quick 에서도 돎 */ env = {};
+r = run("--app", "--only", "web"); ok("크롬 시험은 하나에 30분까지 (긴 확장 시험을 중간에 끊지 않게)", r.c === 0 && /하나에 크롬 30분, 나머지 10분까지/.test(r.o), r.o); env = { TEST_LIMIT: "2", TEST_SLOT: "bash slot.sh" };
 r = run("--app", "--only", "web"); ok("크롬 차례를 기다린 시간은 시험 시간으로 안 셈", r.c === 0 && /✓ web\.mjs {2}2\/2 {2}[01]초/.test(r.o), r.o); del("order-src/test/web.mjs"); env = {};
 put("order-src/test/lab.mjs", "export const two = () => 2;\n"); put("order-src/test/uses.mjs", 'import { two } from "./lab.mjs";\nconsole.log(two() === 2 ? "통과 틀을 씀" : "실패");\n');
 r = run("--app"); ok("다른 시험이 가져다 쓰는 틀은 시험으로 안 돌리되 '안 돌림' 줄에 보임", r.c === 0 && !line(r.o, "lab.mjs") && /✓ uses\.mjs/.test(r.o) && / - .*lab\.mjs.*틀/.test(r.o), r.o); del("order-src/test/uses.mjs");

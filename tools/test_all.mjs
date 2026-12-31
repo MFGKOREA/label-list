@@ -13,7 +13,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import "../order-src/test/hermetic.mjs"; /* 여기서 띄우는 파이썬 시험에도 덮개가 씌워짐 (PYTHONPATH) */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), A = process.argv.slice(2), has = (f) => A.includes(f), val = (f, d) => (has(f) ? A[A.indexOf(f) + 1] : d);
-const SELF = "tools/test_all.mjs", COVER = path.join(ROOT, "order-src/test/hermetic.mjs"), KV = val("--kv", ""), JOBS = Math.max(1, +val("--jobs", 2) || 2), LIMIT = (+process.env.TEST_LIMIT || 600) * 1e3, SLOT = (process.env.TEST_SLOT || "").split(" ").filter(Boolean);
+const SELF = "tools/test_all.mjs", COVER = path.join(ROOT, "order-src/test/hermetic.mjs"), KV = val("--kv", ""), JOBS = Math.max(1, +val("--jobs", 2) || 2), MIN = (t) => +process.env.TEST_LIMIT / 60 || (t.chrome ? 30 : 10) /* 시험 하나의 시간 제한(분). 크롬 시험은 긴 것이 15분쯤이라 넉넉히 */, SLOT = (process.env.TEST_SLOT || "").split(" ").filter(Boolean);
 const FLAG = ["--quick", "--gw", "--gas", "--app", "--tools", "--list", "--real-address", "--syntax"], VAL = ["--jobs", "--kv", "--only"], odd = A.filter((x, i) => !FLAG.includes(x) && !VAL.includes(x) && !VAL.includes(A[i - 1])).concat(VAL.filter((k) => has(k) && !val(k)));
 if (odd.length) { console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^\/\//.test(l)).slice(0, 7).map((l) => l.slice(3)).join("\n")); if (!/^(-h|--help)$/.test(odd[0])) console.log("\n✗ 모르는 말이거나 값이 없음: " + odd.join(" ")); process.exit(/^(-h|--help)$/.test(odd[0]) ? 0 : 2); }
 if (KV && !fs.existsSync(KV)) { console.log("시트 사본이 없음: " + KV); process.exit(2); }
@@ -69,16 +69,16 @@ const env = { ...process.env, TZ: process.env.TZ || "", NODE_NO_WARNINGS: "1" };
 const TURN = "[차례]", one = (t) => new Promise((res) => { // 크롬 차례를 기다리는 동안은 시험 시간으로 안 셈 (여럿이 나눠 쓰는 컴퓨터에서 20분을 기다린 적이 있음)
   const line = t.chrome && SLOT.length, cmd = line ? [...SLOT, "sh", "-c", `echo "${TURN}"; exec "$@"`, "sh", ...t.cmd] : t.cmd, log = path.join(TMP, t.f.replace(/[^\w가-힣.-]+/g, "_") + (t.again ? ".2" : "") + ".log"); let out = "", over = false, t0 = Date.now(), kill;
   const p = spawn(cmd[0], cmd.slice(1), { cwd: ROOT, env, detached: true }), arm = (ms) => { clearTimeout(kill); t0 = Date.now(); kill = setTimeout(() => { over = true; try { process.kill(-p.pid, "SIGKILL"); } catch (e) {} }, ms); };
-  const eat = (b) => { out += b; if (line && !eat.on && out.includes(TURN)) { eat.on = 1; arm(LIMIT); } if (out.length > 4e6) out = out.slice(-2e6); }; p.stdout.on("data", eat); p.stderr.on("data", eat); arm(line ? 3 * 3600e3 : LIMIT); p.on("error", (e) => { out += String(e); });
+  const eat = (b) => { out += b; if (line && !eat.on && out.includes(TURN)) { eat.on = 1; arm(MIN(t) * 6e4); } if (out.length > 4e6) out = out.slice(-2e6); }; p.stdout.on("data", eat); p.stderr.on("data", eat); arm(line ? 3 * 3600e3 : MIN(t) * 6e4); p.on("error", (e) => { out += String(e); });
   p.on("close", (code) => { clearTimeout(kill); fs.writeFileSync(log, out); const n = count(out), away = [...new Set([...out.matchAll(/^\[막음\] (\S+)/gm)].map((m) => m[1]))], skip = /^(?!\s*(통과|실패|✓|✗)).*(\(건너뜀\)|— 건너뜀|^건너뜀|^SKIP\b)/m.test(out);
-    const why = over ? (line && !eat.on ? "크롬 차례가 안 옴" : `${Math.round(LIMIT / 6e3) / 10}분 안에 못 끝냄`) : code !== 0 ? ((out.match(/^\s*(실패|✗|NG|not ok)[^\n]*/gm) || []).filter((l) => !/실패\s*0|: \d+\/\d+\s*$/.test(l))[0] || out.trim().split("\n").filter((l) => /Error|오류/.test(l))[0] || out.trim().split("\n").pop() || `끝값 ${code}`).trim() : away.length ? `바깥으로 나가려 함: ${away.join(", ")}` : skip ? "말없이 건너뜀" : !t.check && !n ? "아무것도 보지 않고 끝남" : "";
+    const why = over ? (line && !eat.on ? "크롬 차례가 안 옴" : `${Math.round(MIN(t) * 10) / 10}분 안에 못 끝냄`) : code !== 0 ? ((out.match(/^\s*(실패|✗|NG|not ok)[^\n]*/gm) || []).filter((l) => !/실패\s*0|: \d+\/\d+\s*$/.test(l))[0] || out.trim().split("\n").filter((l) => /Error|오류/.test(l))[0] || out.trim().split("\n").pop() || `끝값 ${code}`).trim() : away.length ? `바깥으로 나가려 함: ${away.join(", ")}` : skip ? "말없이 건너뜀" : !t.check && !n ? "아무것도 보지 않고 끝남" : "";
     res({ ...t, ok: !why, skip: skip && code === 0, why, n, sec: Math.round((Date.now() - t0) / 1000), log }); });
 });
 const say = (r) => console.log(`${r.ok ? "✓" : r.skip ? "↷" : "✗"} ${r.f.replace(/^order-src\/(test\/)?/, "")}${r.n ? "  " + r.n : ""}  ${r.sec}초${r.why ? "  — " + r.why.slice(0, 150) : ""}`);
 const run = list.filter((t) => !t.kv || KV), noKv = list.filter((t) => t.kv && !KV), done = [], T0 = Date.now();
 const pool = async (q, n) => { await Promise.all(Array.from({ length: n }, async () => { while (q.length) { const r = await one(q.shift()); say(r); done.push(r); } })); };
 if (!list.length) { console.log("✗ 고른 말에 맞는 시험이 하나도 없음 (--list 로 이름을 볼 수 있음)"); process.exit(2); }
-console.log(`시험 ${run.length}개 (크롬 ${run.filter((t) => t.chrome).length}개, 한꺼번에 ${JOBS}개까지) · 기록 ${TMP}`);
+console.log(`시험 ${run.length}개 (크롬 ${run.filter((t) => t.chrome).length}개, 한꺼번에 ${JOBS}개까지 · 하나에 ${run.some((t) => t.chrome) ? `크롬 ${MIN({ chrome: 1 })}분, 나머지 ` : ""}${MIN({})}분까지) · 기록 ${TMP}`);
 await Promise.all([pool(run.filter((t) => t.chrome), JOBS), pool(run.filter((t) => !t.chrome), Math.max(1, Math.min(2, os.cpus().length - 1)))]);
 // 실패한 것은 혼자 한 번 더: 두 번째에 되면 '흔들림'(느려서 진 것)으로 적음
 const again = done.filter((r) => !r.ok && !r.check && !r.skip); if (again.length) console.log(`\n혼자 다시 돌려 봄 ${again.length}개`);
