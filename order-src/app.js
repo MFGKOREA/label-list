@@ -5075,7 +5075,7 @@
   }
   const phIn = (M, r) => { const c = phConv(M, r); return r.ok && !c.bad ? c : null; };
   // 서버가 준 글(줄마다 "적힌 글<탭>번호<탭>양<탭>확실|까닭") → 줄
-  function phParse(text, keys) {
+  function phParse(text, keys, T) {
     return String(text || "").split("\n").map((l) => l.split("\t").map((x) => x.trim())).filter((a) => a.length >= 3 && a[0]).map(([n, no, amt, sure]) => {
       let bad = "";
       const q = String(amt).split(/\s\+\s/).map((t) => {
@@ -5089,7 +5089,7 @@
         const u = { ml: "g", l: "kg", pk: "PK", ea: "EA", x: "X" }[k[6].toLowerCase()] || k[6].toLowerCase();
         return { c, v: k[5].replace(/,/g, ""), u };
       });
-      const known = (db.invNames || {})[phNorm(n)], to = (known && known.to) || keys[Number(no) - 1] || "", why = bad || ((known && !/^수/.test(sure)) || sure === "확실" ? "" : String(sure || "").slice(0, 60) || "이름을 확인해 주세요");
+      const known = (db.invNames || {})[phNorm(n)], to = (known && known.to) || keys[Number(no) - 1] || "", why = bad || ((known && !/^수/.test(sure)) || sure === "확실" ? "" : (/^이름/.test(sure) && T ? String(sure).replace(/(\d{1,3})번?/g, (m, x) => { const t = T.get(keys[x - 1]); return t ? (t.x ? "프랩 " : "") + t.t : m; }).replace(/프랩 프랩/g, "프랩") : String(sure || "")).replace(/^(이름|수):\s*/, (m, k) => (k === "수" ? "수 확인: " : "")).slice(0, 90) || "이름을 확인해 주세요");
       return { n: n.slice(0, 40), to, q, why };
     });
   }
@@ -5126,7 +5126,7 @@
       const pics = []; for (const f of fs) { try { pics.push(await chatShrink(f, 2400)); } catch (e) { throw new Error("이 사진은 열 수 없어요 · 화면 캡처로 보내 주세요"); } }
       const list = keys.map((k) => { const t = T.get(k); return (t.x ? "프랩 " : "원자재 ") + t.t; });
       for (let i = 0; i < pics.length; i++) { phPg.i = i; phPg.go = 1; renderInvPh(); // 한 장씩(답이 길어 끊기지 않게). 앞 장은 바로 저장
-        const d = await apiCall({ action: "invphoto", imgs: [{ t: pics[i].t, d: pics[i].d }], list }), rows = phMerge(phParse(d.text, keys), phParse(d.text2, keys), M);
+        const d = await apiCall({ action: "invphoto", imgs: [{ t: pics[i].t, d: pics[i].d }], list }), rows = phMerge(phParse(d.text, keys, T), phParse(d.text2, keys, T), M);
         if (!rows.length) { phErr = `${fs.length > 1 ? i + 1 + "번째 " : ""}사진에서 재고 줄을 못 찾았어요 · 밝은 곳에서 다시 찍어 주세요`; continue; }
         if (d.cut) phErr = "줄이 많아 끝까지 못 읽었어요 · 나눠 찍어 주세요"; else if (d.one) { rows.forEach((r) => { r.why = r.why || "한 번만 읽었어요 · 맞는지 봐 주세요"; }); phErr = "두 번째 확인을 못 했어요 · 줄마다 보고 넣거나 사진을 다시 보내 주세요"; }
         const cur = { ...(db[key] || {}) }, sig = (r) => r.to + JSON.stringify(r.q), old = new Set(Object.values(cur).filter((r) => r && r.q).map(sig)), id = Date.now().toString(36);
