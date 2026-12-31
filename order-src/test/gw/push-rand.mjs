@@ -28,7 +28,7 @@ for (let seed = FROM; seed < FROM + N; seed++) {
     else if (/^(running|cancel)$/.test(p.status)) { await w.clk.run(46e3); p = w.p(); if (p.id === v.id && /^(running|cancel)$/.test(p.status)) { see("걸린 것을 확장이 닫음"); w.srv.post({ action: "merge", key: "misPush", patch: { status: "error", ext: 1, unsure: 1, by: p.by, code: "closed", doneAt: w.clk.now(), text: "넣는 중에 자동 창이 닫힘 · 어디까지 들어갔는지 몰라요" }, if: { id: v.id, status: p.status, by: p.by } }); } } };
   // 전송 하나를 끝까지 (도중에 일이 생김)
   const run = async (v, calm) => {
-    let pg = open(v.id, true), again = 0; const ev = calm ? "" : pick(["", "", "cancel", "close", "close", "kill", "net", "net", "man", "app", "resend"]); const at = 200 + r() * 6500; see(ev || "조용함");
+    let pg = open(v.id, true), again = 0; const ev = calm ? "" : pick(["", "", "cancel", "close", "close", "kill", "net", "net", "man", "app", "resend"]); const at = 200 + r() * (chance(0.35) ? 2300 : 6500); see(ev || "조용함"); /* 셋에 하나는 일찍: 맡는 중·자료 받는 중 */
     if (ev === "net") { net = { till: w.clk.now() + at + 1000 + r() * 15e3, f: pick([{ http: 500 }, { html: 1 }, { drop: "before" }, { drop: "after" }, { hang: 9e8 }, { json: { ok: false, error: "저장 중 오류가 났어요" } }]) }; if (chance(0.5)) { const x = net; net = null; await w.clk.run(at); net = x; } say("시트가 안 됨", J(net.f)); }
     else if (ev) { await w.clk.until(() => /^(done|error)$/.test(w.p().status), at); if (!/^(done|error)$/.test(w.p().status)) { say("·", ev);
       if (ev === "cancel") w.cancel(); else if (ev === "man") man(pick(KS), (r() * 10) | 0); else if (ev === "app") type({ [pick(KS)]: chance(0.3) ? "" : num() });

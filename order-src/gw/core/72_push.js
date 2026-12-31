@@ -54,10 +54,12 @@ function pushList(o) {
   return { K: K, led: led, raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
 }
 
-// 지난 대조값: 시트 것과 이 PC에 남긴 것 중 나중 것 (결과를 시트에 못 적고 끝난 전송을 잊지 않게 · N2). 오늘 것이 아니면 버림
+// 지난 대조값: 시트 것 + 이 PC에 남긴 것. 같은 품목은 나중 것, 한쪽에만 있는 품목은 그대로 (결과를 시트에 못 적고 끝난 전송 · 안 연 그룹의 값을 지우고 적는 옛 스크립트 · N2). 오늘 것이 아니면 버림
 function pushKnown(sheet, local, day_) {
-  const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null;
-  return b && (!a || n0(b.at) > n0(a.at)) ? b : a;
+  const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null; if (!a || !b) return a || b;
+  const late = n0(b.at) > n0(a.at), N = late ? b : a, O = late ? a : b, out = { ...N }, K = ["q", "p", "u"], has = (c) => K.some((k) => isObj(N[k]) && c in N[k]);
+  K.forEach((k) => { const old = {}; Object.keys(isObj(O[k]) ? O[k] : {}).forEach((c) => { if (!has(c)) old[c] = O[k][c]; }); if (Object.keys(old).length) out[k] = { ...old, ...N[k] }; });
+  return out;
 }
 
 // MIS 표의 줄 → 코드마다 { i: 고칠 줄 번호, q: 수량 합, all: [[줄 번호, 수량]], r: 그 줄 }. 같은 코드가 여러 줄이면 합쳐서 봄 (고칠 줄 = 수량이 든 첫 줄, 없으면 첫 줄)

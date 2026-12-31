@@ -353,8 +353,10 @@ function pushList(o) {
   return { K: K, led: led, raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
 }
 function pushKnown(sheet, local, day_) {
-  const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null;
-  return b && (!a || n0(b.at) > n0(a.at)) ? b : a;
+  const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null; if (!a || !b) return a || b;
+  const late = n0(b.at) > n0(a.at), N = late ? b : a, O = late ? a : b, out = { ...N }, K = ["q", "p", "u"], has = (c) => K.some((k) => isObj(N[k]) && c in N[k]);
+  K.forEach((k) => { const old = {}; Object.keys(isObj(O[k]) ? O[k] : {}).forEach((c) => { if (!has(c)) old[c] = O[k][c]; }); if (Object.keys(old).length) out[k] = { ...old, ...N[k] }; });
+  return out;
 }
 const misCode = (r) => { const c = str(r && r.CD_ITEM).trim(); return /^(null|undefined)$/.test(c) ? "" : c; };
 const misQ = (v) => { const x = num(v); return x.ok ? x.v || 0 : parseFloat(str(v).replace(/,/g, "")) || 0; }; /* "5 EA" 처럼 글이 붙은 칸을 0으로 보지 않음 */
@@ -594,9 +596,9 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     let progQ = Promise.resolve(), progLast = "", progNext = null, writing = false;
     const progSend = (v, x) => (NEW ? post({ action: "prog", key: "misPush", ...own, prog: v, progAt: Date.now(), ...x }, 8e3, !!x) : post({ action: "merge", key: "misPush", patch: { prog: v, progAt: Date.now() } }));
     const prog = (m, x) => {
-      m = String(m || "").slice(0, 80); if (x && x.kn) J.kn = x.kn;
-      if (x && x.pend) { J.open = x.pend; J.any = 1; } if (x && x.got) { const o = {}; Object.keys(J.open || {}).forEach((k) => { if (!(k in x.got)) o[k] = J.open[k]; }); J.open = o; J.saved = x.saved; J.total = x.total; }
-      if (NEW && x && (x.pend || x.got)) { progLast = m; progNext = null; progSend(m, x.pend ? { pend: x.pend } : { got: x.got }).catch(() => {}); return; }
+      m = String(m || "").slice(0, 80); if (x && x.kn) J.kn = x.kn; if (x && x.names) J.names = { ...J.names, ...x.names }; /* 옛 폰은 이름을 안 보냄 */
+      if (x && x.pend) { J.open = x.pend; J.any = 1; } if (x && x.got) { const o = {}; Object.keys(J.open || {}).forEach((k) => { if (!(k in x.got)) o[k] = J.open[k]; }); J.open = o; if (x.total != null) { J.saved = x.saved; J.total = x.total; } }
+      if (NEW && x && (x.pend || x.got)) { if (m) { progLast = m; progNext = null; } progSend(m, x.pend ? { pend: x.pend } : { got: x.got }).catch(() => {}); return; }
       if (!m || m === progLast) return; progLast = m; progNext = m; if (writing) return; writing = true;
       progQ = (async () => { while (progNext !== null) { const v = progNext; progNext = null; await progSend(v).catch(() => {}); } writing = false; })();
     };

@@ -30,4 +30,9 @@ ok("조합 수", n >= (OLD["mis.js"] ? 80 : 20), n);
 for (const face of Object.keys(FACE)) { const w = world({ face }); w.app({ 가: "5", 나: "2" }); w.send(); w.open(); await w.end(); await w.clk.run(3000); w.type({ 가: "8", 다: "3" }); w.send({ old: 1 }); w.open(); const p = await w.end(); ok(`${FACE[face]}: 새 폰 → 옛 폰 차례로 보내도 지금 칸 그대로`, p.status === "done" && all(w) === "8,2,3,0", [p.status, all(w), p.text]); }
 // 새 폰이 '대조만'을 눌렀는데 새것이 받음 → 옛 폰이 이어서 보냄: 대조 표시가 남아 넣지 않고 끝나면 안 됨
 for (const face of ["next", "now"]) { const w = world({ face }); w.app({ 가: "5" }); w.send({ mode: "check" }); w.open(); await w.end(); await w.clk.run(3000); w.type({ 나: "2" }); w.send({ old: 1 }); w.open(); const p = await w.end(); ok(`${FACE[face]}: 대조 다음에 옛 폰이 보냄 → 넣거나, 못 넣으면 까닭을 말함`, (p.status === "done" && all(w) === "5,2,0,0") || (p.status === "error" && p.code === "badreq" && !w.mis.saves.length), [p.status, all(w), p.text]); }
+// 켜 둔 옛 북마크 탭은 안 연 업체(한성물산)의 대조값을 지우고 적음 → 이 PC에 남은 것으로 이어 감: MIS의 4는 우리가 넣은 것이니 앱에서 바꾼 8이 들어가야 함 (모르면 '사람이 MIS에서 고친 4'로 보고 앱을 4로 되돌림)
+if (OLD["mis.js"]) for (const face of ["next", "now"]) {
+  const w = world({ face }), go = async (o) => { w.send(o); w.open(); const p = await w.end(); await w.clk.run(3000); return p; }; w.app({ 가: "5", 라: "4" }); await go(); Object.assign(w.pages, OLD); w.type({ 라: "" }); await go({ old: 1 }); const lost = !("900004" in ((w.known() || {}).q || {})), was = all(w); Object.assign(w.pages, NEW); w.type({ 라: "8" }); const p = await go();
+  ok(`${FACE[face]}: 옛 탭이 대조값을 지우고 적은 뒤에도 앱에서 바꾼 수량이 들어감`, lost && was === "5,0,0,4" && p.status === "done" && all(w) === "5,0,0,8", [lost, was, p.text, all(w)]);
+}
 done("옛것·새것 조합");

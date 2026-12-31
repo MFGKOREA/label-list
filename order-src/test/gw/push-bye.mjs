@@ -34,9 +34,9 @@ for (const face of ["next", "now"]) for (const ext2 of [1, 0]) {
 ok("시험이 모든 때를 밟음 (놓아 줌 · 안 넣음 · 넣는 중 · 결과 적는 중 · 끝난 뒤)", Object.values(seen).every((x) => x >= 3), seen);
 
 // ---------- 눌러 놓고 확인 못 한 것: 이름과 수량 ----------
-for (const face of ["next", "now"]) {
-  const w = mk({ face }), v = w.send(), pg = w.open(); await w.clk.until(() => pg.log.filter((x) => /^save/.test(x)).length === 2, 60e3); pg.close(); const p = await w.end(10e3); await w.clk.run(1500);
-  ok(`${face}: 둘째 그룹 저장을 누르고 바로 닫힘 → 첫 그룹만 확인했다고 · 둘째는 '확인 못 함'으로 이름과 함께`, p.status === "error" && p.saved === 2 && p.total === 4 && p.unsure === 1 && p.res.miss.some((t) => /^다 3/.test(t)) && /다 3/.test(p.text), [p.text, p.res]); eq("  └ 대조값에 '눌렀으나 모름'(p)으로 남음", (w.known() || {}).p, { 900003: 3 });
+for (const face of ["next", "now"]) for (const old of [0, 1]) { /* 옛 폰은 이름을 안 보냄 → mis.js 가 아는 이름으로 */
+  const w = mk({ face }), v = w.send({ old }), pg = w.open(); await w.clk.until(() => pg.log.filter((x) => /^save/.test(x)).length === 2, 60e3); pg.close(); const p = await w.end(10e3); await w.clk.run(1500);
+  ok(`${face} · ${old ? "옛" : "새"} 폰: 둘째 그룹 저장을 누르고 바로 닫힘 → 첫 그룹만 확인했다고 · 둘째는 '확인 못 함'으로 이름과 함께`, p.status === "error" && p.saved === 2 && p.total === 4 && p.unsure === 1 && p.res.miss.some((t) => /^다 3/.test(t)) && /다 3/.test(p.text), [p.text, p.res]); eq("  └ 대조값에 '눌렀으나 모름'(p)으로 남음", (w.known() || {}).p, { 900003: 3 });
   w.type({ 다: "8" }); w.send(); w.open(); const q = await w.end(); ok("  └ 그 품목을 앱에서 고쳐 다시 보내도 우리가 넣은 것인 줄 알고 고침", q.status === "done" && w.mis.q("900003") === 8, [q.text, all(w)]);
 }
 for (const face of ["next", "now"]) for (const hide of [true, false]) { // 첫 그룹을 확인한 뒤 닫힘(true) · PC가 죽음(false: 아무것도 못 보냄) → 그새 사람이 MIS에서 그 품목을 0으로
@@ -46,6 +46,13 @@ for (const face of ["next", "now"]) for (const hide of [true, false]) { // 첫 �
 for (const face of ["next", "now"]) { // 저장을 누른 직후 PC가 죽음(닫힘도 못 보냄): 이 PC에 남긴 '누른 값'으로 다음 전송이 우리가 넣은 5인 줄 앎
   const w = mk({ face }), v = w.send(), pg = w.open(); await w.clk.until(() => w.mis.saves.length === 1, 60e3); pg.close(false); await w.clk.run(3000); w.srv.post({ action: "merge", key: "misPush", patch: { status: "error", ext: 1, by: w.p().by, code: "closed", doneAt: w.clk.now(), text: "넣는 중에 자동 창이 닫힘" }, if: { id: v.id, status: "running" } });
   const m = w.mis.q("900001"); w.type({ 가: "8" }); w.send(); w.open(); const p = await w.end(); ok(`${face}: 저장을 누른 직후 PC가 죽음 → 앱에서 8로 고쳐 다시 보내면 8 (우리가 넣은 5를 '사람이 고친 값'으로 보지 않음)`, m === 5 && p.status === "done" && w.mis.q("900001") === 8, [m, p.text, all(w)]);
+}
+for (const face of ["next", "now"]) for (const hide of [true, false]) { // MIS를 따라간 것(다 → 6)이 시트에 적힌 뒤 아무 때나 닫힘 → 그 6이 '맞춰진 값'인 것을 알아야 함: 그 뒤 앱에서 1로 고치고 사람이 MIS에서 0으로 지웠으면 MIS 쪽을 따름
+  const bad = []; let n = 0; for (let d = 0; d < 4000; d += 200) {
+    const w = mk({ face, misOpt: { searchMs: 1500, saveMs: 500 } }); w.mis.hand("900003", 6); const v = w.send(), pg = w.open(); await w.clk.until(() => w.cells().다 === "6", 60e3); await w.clk.run(500 + d); if (w.p().status !== "running") break; n++; const sure = pg.log.filter((x) => /^(open|save)/.test(x)).pop(); pg.close(hide); await w.clk.run(3000); /* 0.5초: 적혔다는 답이 창에 닿을 때까지 */
+    if (!hide) w.srv.post({ action: "merge", key: "misPush", patch: { status: "error", ext: 1, unsure: 1, by: w.p().by, code: "closed", doneAt: w.clk.now(), text: "넣는 중에 자동 창이 닫힘" }, if: { id: v.id, status: "running" } }); else if (w.p().status === "error" ? w.p().saved < 3 : w.p().status !== "done") bad.push(`${d}ms ${w.p().status} 저장 확인 ${w.p().saved} (3이어야) ${sure}`);
+    w.type({ 다: "1" }); w.mis.hand("900003", 0); w.send(); w.open(); const p = await w.end(); if (p.status !== "done" || w.mis.q("900003") !== 0 || w.cells().다) bad.push(`${d}ms ${sure} ${all(w)} ${p.text}`); }
+  ok(`${face}: MIS를 따라간 뒤 언제 ${hide ? "창이 닫혀도" : "PC가 죽어도"}(${n}번) 그 값을 맞춰진 것으로 앎 → 그 뒤 사람이 MIS에서 지운 것을 앱 값으로 안 덮음`, n > 5 && !bad.length, bad);
 }
 { // 대조 뒤 옛 폰이 보낸 전송(대조 표시가 남음)도 넣다가 닫히면 '넣다 멈춤'이지 다시 여는 것이 아님
   const w = mk({ face: "now" }); w.send({ mode: "check" }); w.open(); await w.end(); await w.clk.run(3000); w.tabs.forEach((t) => t.close()); const v = w.send({ old: 1 }), pg = openFor(w, v.id, 1, 1); await w.clk.until(() => w.mis.saves.length === 1, 60e3); await w.clk.run(100); pg.close(); const p = await w.end(5000); ok("대조 표시가 남은 전송을 넣다가 닫힘 → 놓아 주지 않음 (저절로 두 번 안 넣음)", p.status === "error" && p.code === "closed" && !/아무것도 안 넣었어요/.test(p.text), [p.status, p.text]); }

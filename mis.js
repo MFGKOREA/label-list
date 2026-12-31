@@ -445,8 +445,10 @@ function pushList(o) {
   return { K: K, led: led, raw: Object.keys(raw).map((c) => ({ code: c, name: nm(c), q: raw[c] })), lines: lines, nocode: rq ? arr(rq.nocode).map(str) : nocode, late: late, lateBy: lateBy, by: by, row: row, who: who, look: look, n: n };
 }
 function pushKnown(sheet, local, day_) {
-  const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null;
-  return b && (!a || n0(b.at) > n0(a.at)) ? b : a;
+  const a = isObj(sheet) && sheet.date === day_ ? sheet : null, b = isObj(local) && local.date === day_ && isObj(local.q) ? local : null; if (!a || !b) return a || b;
+  const late = n0(b.at) > n0(a.at), N = late ? b : a, O = late ? a : b, out = { ...N }, K = ["q", "p", "u"], has = (c) => K.some((k) => isObj(N[k]) && c in N[k]);
+  K.forEach((k) => { const old = {}; Object.keys(isObj(O[k]) ? O[k] : {}).forEach((c) => { if (!has(c)) old[c] = O[k][c]; }); if (Object.keys(old).length) out[k] = { ...old, ...N[k] }; });
+  return out;
 }
 const misCode = (r) => { const c = str(r && r.CD_ITEM).trim(); return /^(null|undefined)$/.test(c) ? "" : c; };
 const misQ = (v) => { const x = num(v); return x.ok ? x.v || 0 : parseFloat(str(v).replace(/,/g, "")) || 0; }; /* "5 EA" 처럼 글이 붙은 칸을 0으로 보지 않음 */
@@ -597,7 +599,8 @@ const fill = async (auto) => {
   const odd = C.warn.filter((x) => !okd.includes(x.code) && (x.k !== "big" || (R.req && R.req.rg))).concat(list.filter((l) => lim[l.code] > 0 && l.q > lim[l.code] && !okd.includes(l.code)).map((l) => ({ ...l, why: `정해 둔 최대 ${lim[l.code]}개를 넘음` })));
   if (!CHECK && (C.stop.length || (cfg.warnBlock === 1 && odd.length))) return stop(`수량이 이상해 멈췄어요 · MIS에 아무것도 안 넣었어요\n${[...C.stop, ...odd].map(say).join("\n")}\n앱에서 확인하고 다시 보내 주세요`);
   const warn = CHECK ? [] : odd.map(say); if (R.old) warn.push(`${R.old} → 목록 대신 지금 앱 수량을 넣음`);
-  if (p && !R.req && p.n != null && +p.n !== S.n) warn.push(`폰은 ${p.n}개를 보냈는데 앱에는 ${S.n}개`);
+  const led = Object.values(S.led), on = led.filter((q) => q > 0).length; /* MIS를 따라간 칸은 옛 폰이 아직 모를 수 있음 → 그만큼의 차이는 말하지 않음 */
+  if (p && !R.req && p.n != null && (+p.n < S.n - on || +p.n > S.n + led.length - on)) warn.push(`폰은 ${p.n}개를 보냈는데 앱에는 ${S.n}개`);
 
   // 매장·주문일 (화면에서 읽을 수 있을 때만)
   let boxes = []; try { boxes = [...W.document.querySelectorAll("input,select")].map((e) => ({ f: e.name || e.id || "", v: e.value })); } catch (e) {}
@@ -634,7 +637,7 @@ const fill = async (auto) => {
     return n;
   };
 
-  const prog = (m, x) => { try { if (typeof window.__misProg === "function") window.__misProg(m, x); } catch (e) {} }; // 폰 로딩바 위 글 + 전송 일지(x: pend 넣으려는 값 · got 확인한 값 · kn 지난 대조값)
+  const prog = (m, x) => { try { if (typeof window.__misProg === "function") window.__misProg(m, x); } catch (e) {} }; // 폰 로딩바 위 글 + 전송 일지(x: pend 넣으려는 값 · got 확인한 값 · kn 지난 대조값 · names 품목 이름)
   // 12/9 KM "발주전송 오류있으면 전송취소 버튼" → "보내는 중만 멈추기": 폰이 취소하면(자동 대기의 __misCancel) 다음 주문그룹을 열기 전·넣기 전에 멈춤. 이미 저장한 그룹은 그대로
   //  12/11 속도: 자동 대기(7~)가 뒤에서 지켜보다 세운 깃발(__misCancelNow)이 있으면 그것만 봄 — 예전엔 물어볼 때마다 시트를 읽어 2초씩 걸림(한 번 전송에 3번)
   const stopAsked = async () => { try { if (typeof window.__misCancelNow === "function") return !!window.__misCancelNow(); return typeof window.__misCancel === "function" && !!(await window.__misCancel()); } catch (e) { return false; } };
@@ -720,7 +723,7 @@ const fill = async (auto) => {
 
   const wait = {}, seen = {}, opened = {}, mute = [], report = [], bad = [], follow = [], keep = [], left = [], got = {}, fol = [], sure = {}, agree = {}, pend = {}, adopt = {}, all = [], diffs = {};
   const res = { miss: [], adopt: [], zero: [], keep: [], left: [], nocode: S.nocode, warn, dlg: [], late: S.late };
-  let done = 0, stopped = false, cut = false, why = "", unver = false, saves = 0, cur = null; /* cur = 저장을 눌렀는데 아직 확인하지 못한 { 그룹, 넣은 칸 } */
+  let done = 0, stopped = false, cut = false, why = "", unver = false, over = false, saves = 0, cur = null; /* cur = 저장을 눌렀는데 아직 확인하지 못한 { 그룹, 넣은 칸 } */
   S.lines.forEach((l) => { if (!CHECK || !l.z) wait[l.code] = l; });
   const known = (more) => GWC.knownNext(S.K, TODAY, { ...got, ...sure, ...more }, pend, Date.now()), keepK = () => LS.set("gwKnown", known());
   // 11/28 KM "앱이 MIS를 따라가야지": MIS에서 직접 고친 값은 앱 발주칸도 그 값으로(adopt). fol = 따라갈 칸
@@ -730,7 +733,10 @@ const fill = async (auto) => {
   const patchOf = (a) => { const o = {}; a.forEach((x) => x.ns.forEach((n, i) => { o[n] = i ? 0 : x.m; })); return GWC.adoptPatch(o, inp0); };
   const give = () => {
     const a = fol.filter((x) => !x.put); if (!a.length || typeof window.__misAdopt !== "function") return;
-    const q = Promise.resolve(window.__misAdopt(patchOf(a))).then((inp) => { a.forEach((x) => { x.now = GWC.isObj(inp) ? inp : null; if (x.now && took(x)) sure[x.code] = x.m; }); }, () => {}); a.forEach((x) => { x.put = q; });
+    const q = Promise.resolve(window.__misAdopt(patchOf(a))).then((inp) => {
+      const g = {}; a.forEach((x) => { x.now = GWC.isObj(inp) ? inp : null; if (x.now && took(x)) { sure[x.code] = x.m; if (R.req || x.q != null) g[x.code] = x.m; } });
+      if (!over && Object.keys(sure).length) { keepK(); prog("", { kn: known(), ...(Object.keys(g).length ? { got: g } : {}) }); } /* 따라간 것도 바로 남김: 이 뒤에 창이 닫히거나 PC가 꺼져도 '맞춰진 값'을 앎 (안 남기면 그 뒤 사람이 MIS에서 고친 것을 앱 값으로 덮을 수 있음) */
+    }, () => {}); a.forEach((x) => { x.put = q; });
   };
   const clash = (x, grp) => { if (x.q == null) warn.push(`${x.name}: 앱과 MIS(${x.m})가 서로 다르게 바뀜`); else { bad.push(`[${grp}] ${x.name} 앱 ${x.q} / MIS ${x.m} (보낸 뒤 앱도 바뀜 → 어느 쪽이 맞는지 보고 다시 보내 주세요)`); res.miss.push(`${x.name} 앱${x.q}/MIS${x.m}`); } };
   const noRead = (grp, todo) => { unver = true; todo.forEach((t) => { bad.push(`[${grp}] ${t.name} 앱 ${t.q} / MIS 저장 확인 못 함 (다시 불러오기 실패 → MIS에서 확인 후 다시 전송)`); res.miss.push(`${t.name} ${t.q} 저장 확인 못 함`); }); }; /* 화면에 넣어 둔 값을 MIS 값으로 읽고 '저장됨'으로 적지 않음 */
@@ -762,7 +768,7 @@ const fill = async (auto) => {
         G.todo.forEach((t) => { was[t.code] = { ...rowsNow()[t.i] }; pend[t.code] = t.q; });
         const kn = known(); keepK(); cur = { grp: grp.name, todo: G.todo }; /* 저장을 누르기 전에 먼저 적음: 창이 닫히거나 PC가 꺼져도 다음 전송이 '우리가 넣은 값'인 줄 알게 */
         G.here.forEach((h) => { delete wait[h.code]; }); said = [];
-        prog(`${grp.name} 저장 중`, { pend: Object.fromEntries(G.todo.map((t) => [t.code, t.q])), kn });
+        prog(`${grp.name} 저장 중`, { pend: Object.fromEntries(G.todo.map((t) => [t.code, t.q])), kn, names: Object.fromEntries(G.todo.map((t) => [t.code, t.name])) });
         t2 = Date.now(); const ax0 = { ok: ax.ok, err: ax.err }; saves++; inEvent(() => W.fn_Save()); await waitSave(ax0); t3 = Date.now();
         // 저장됐는지: 그룹을 다시 불러와 대조. 다르면 MIS가 늦는 것일 수 있어 한 번 더 읽음
         prog(`${grp.name} 저장 확인 중`);
@@ -801,7 +807,7 @@ const fill = async (auto) => {
     loud(); axOff(); W.__appFillRunning = false;
   }
 
-  if (fol.some((x) => x.put)) await Promise.race([Promise.all(fol.map((x) => x.put)), sleep(4000)]); /* 보통은 넣는 사이에 이미 끝나 있음 */
+  if (fol.some((x) => x.put)) await Promise.race([Promise.all(fol.map((x) => x.put)), sleep(4000)]); over = true; /* 보통은 넣는 사이에 이미 끝나 있음 */
   const due = []; /* 자동 대기가 아직 못 적은 칸 → 결과와 같이 적음 */
   fol.forEach((x) => {
     if (x.now && !took(x)) return clash({ ...x, name: x.ns[0], q: cellIs(x, x.ns[0]) || 0 }, x.grp);
