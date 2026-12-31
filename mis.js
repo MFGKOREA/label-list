@@ -598,7 +598,7 @@ const fill = async (auto) => {
   if (broke) return stop(`${GWC.isDay(R.req.day) && R.req.day !== TODAY ? "날짜가 달라" : "요청이 깨져"} 아무것도 안 넣었어요 (${broke}) → 앱을 새로고침하고 다시 보내 주세요`);
   const master = [...(((db["master.foh"] || {}).rows) || []), ...(((db["master.order"] || {}).rows) || [])]; // 11/19: 앱 FOH 발주 탭 품목(master.foh)도 같이 넣음
   if (!master.length && !R.req) return stop("발주앱 데이터를 못 불러왔어요 (품목표가 비어 있음) → 다시 보내 주세요");
-  // 지난번에 앱과 MIS가 맞았던 값: 시트 것과 이 PC에 남긴 것 중 나중 것 (결과를 시트에 못 적고 끝난 전송도 잊지 않게)
+  // 지난번에 앱과 MIS가 맞았던 값: 시트 것과 이 PC에 남긴 것을 품목마다 골라 합침 (결과를 시트에 못 적고 끝난 전송도 잊지 않게)
   const S = GWC.pushList({ req: R.req, inp: db["input." + TODAY], master, day: TODAY, known: GWC.pushKnown(db.misKnown, LS.get("gwKnown"), TODAY) }), list = S.lines.filter((l) => !l.z), zero = S.lines.filter((l) => l.z);
   if (!S.lines.length) return stop(S.nocode.length ? `품목코드가 없는 품목뿐이라 못 넣었어요: ${S.nocode.join(", ")}` : `발주앱에 오늘(${TODAY.slice(5)}) 발주수량이 없어요.`);
 
