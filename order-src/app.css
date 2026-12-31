@@ -2315,3 +2315,45 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
 /* 12/31 KM "메뉴판매로 초 업그레이드": 센 지 8일 넘은 예상 재고(판매량으로 이어 온 값)는 흐리게 + '· N일 전 셈' */
 #orderList .c-bot .estchip.old { color: var(--muted); font-weight: 600; }
 .need.enough span { white-space: nowrap; font-size: 11px; line-height: 1.25; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; text-align: center; } /* 12/31 충분 아래 "+N 여유" */
+
+/* ---------- PC 화면 (12/31 KM "발주앱 PC에서도 모바일처럼 보여 · PC는 PC화면처럼 보이게하자") ----------
+   1024px 이상에서만. 휴대폰 규칙은 그대로 두고 여기서 자리만 다시 잡음: 왼쪽 메뉴 · 넓은 본문 · 카드 여러 칸 */
+@media screen and (min-width: 1024px) {
+  :root { --side: 200px; }
+  body { padding: 0 28px 0 calc(var(--side) + 28px); }
+  .app { max-width: 1360px; }
+  .view { padding-top: 24px; padding-bottom: 56px; }
+  .app > .view:not(#v-main):not(#v-inv):not(#v-rec):not(#v-log) { max-width: 820px; }
+  .dock, .dock.kb {
+    display: flex; flex-direction: column; gap: 4px; left: 0; right: auto; top: 0; bottom: 0; width: var(--side); max-width: none; margin: 0;
+    padding: 24px 12px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .dock button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border-radius: 12px; font-size: 15px; text-align: left; }
+  .dock button svg { padding: 0; }
+  .dock button[aria-current="page"] { background: var(--accent-soft); }
+  .dock button[aria-current="page"] svg { background: none; }
+  .toast { bottom: 32px; left: calc(50% + var(--side) / 2); }
+  .totop { right: 28px; bottom: 28px; }
+  .totop-pos { right: 28px; bottom: 80px; }
+
+  /* 발주 · FOH · 프랩: 위쪽은 두 칸(왼쪽 Forecast·GW·요일, 오른쪽 메모), 아래는 카드 여러 칸 */
+  #v-main:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto auto; column-gap: 16px; align-items: start; }
+  #v-main > *, #bohList > *, #fohWrap { grid-column: 1 / -1; min-width: 0; }
+  #pOrder:not([hidden]), #bohList:not([hidden]) { display: contents; }
+  #v-main > .tiles, #pOrder > .weekwrap, #orderBanner { grid-column: 1; }
+  #v-main > .memo { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; }
+  #v-main > .tiles { margin-top: 0; }
+  #v-main:has(> .memo[hidden]) > .tiles, #v-main:has(> .memo[hidden]) .weekwrap, #v-main:has(> .memo[hidden]) #orderBanner { grid-column: 1 / -1; }
+  #orderList .group, #fohList .group, #prepList { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 12px; background: none; border: 0; box-shadow: none; border-radius: 0; overflow: visible; }
+  #orderList .group > .cell, #fohList .group > .cell, #prepList > .cell { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+  .fbox .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
+
+  /* 인벤토리 · 레시피 */
+  #invBody:has(> .inv-row), .ck-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); column-gap: 28px; }
+  #invBody:has(> .inv-row) > :not(.inv-row) { grid-column: 1 / -1; }
+  #invBody:not(:has(> .inv-row)):not(:has(> .ck)) { max-width: 820px; }
+  .ck > ul:has(> li:nth-child(6)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+  .ck > ul:has(> li:nth-child(6)) > li:nth-child(2) { border-top: 0; }
+  .ck-in > .inv-cta { max-width: 420px; }
+  .rec-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+}

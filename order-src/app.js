@@ -5213,7 +5213,7 @@
     h += D.sec.map((x) => `<section class="ck${x.hot ? " hot" : ""}"><h3>${esc(x.t)}<b>${x.a.length}</b></h3>${x.note ? `<p>${esc(x.note)}</p>` : ""}<ul>${x.a.map((r) => `<li><span>${esc(r[0])}${r[2] ? `<small>${esc(r[2])}</small>` : ""}</span><b>${esc(r[1])}</b></li>`).join("")}</ul></section>`).join("");
     if (R && !D.n) h += '<p class="ck-ok">특이사항이 없어요</p>';
     const op = (k, d) => ((ckOpen.has(k) ? ckOpen.get(k) : d) ? " open" : "");
-    if (D.zero.length) h += `<section class="ck ck-in"><h3>0이거나 입력 없는 품목<b>${D.zn}</b></h3><p>여기에 바로 넣고 [MIS 전송]을 누르면 돼요.</p><button type="button" class="inv-cta" id="ckSend">MIS 전송 <small>새로 넣은 품목 ${D.fresh}</small></button>${D.zero.map(([k, a]) => `<details data-ck="${esc(k)}"${op(k, !/^(그 밖|주류)/.test(k))}><summary>${esc(k)}<b>${a.filter((r) => r.counted).length}/${a.length}</b></summary>${a.map((r) => invRawRow(r, rec, null, false, plusBtn)).join("")}</details>`).join("")}</section>`;
+    if (D.zero.length) h += `<section class="ck ck-in"><h3>0이거나 입력 없는 품목<b>${D.zn}</b></h3><p>여기에 바로 넣고 [MIS 전송]을 누르면 돼요.</p><button type="button" class="inv-cta" id="ckSend">MIS 전송 <small>새로 넣은 품목 ${D.fresh}</small></button>${D.zero.map(([k, a]) => `<details data-ck="${esc(k)}"${op(k, !/^(그 밖|주류)/.test(k))}><summary>${esc(k)}<b>${a.filter((r) => r.counted).length}/${a.length}</b></summary><div class="ck-rows">${a.map((r) => invRawRow(r, rec, null, false, plusBtn)).join("")}</div></details>`).join("")}</section>`;
     return h;
   }
   function regHtml(n, D) {

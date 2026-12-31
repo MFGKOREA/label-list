@@ -321,6 +321,9 @@ ok(enterRes.v0 === "7" && enterRes.v1 === "2+1" && enterRes.act === "raw", "엔�
   await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.waitForTimeout(200);
   ok(!(await nb.isVisible()), "커서가 없으면 [다음 ↓]은 숨김"); }
 ok(!(await p.$("#invPrintBtn")) && !(await p.$("#invPrint")), "종이 점검표는 없음 (11/26 KM 삭제)");
+{ await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(400); /* 12/31 KM "PC는 PC화면처럼" */
+  const r = await p.evaluate(() => { const d = document.getElementById("dock").getBoundingClientRect(), v = document.getElementById("v-inv").getBoundingClientRect(); return { dw: d.width, dh: d.height, l: v.left, w: v.width, o: document.documentElement.scrollWidth - innerWidth }; });
+  ok(r.dw === 200 && r.dh === 900 && r.l >= r.dw && r.w > 1000 && r.o <= 0, "PC 화면(1440px): 메뉴는 왼쪽 · 본문은 넓게 · 넘침 없음 " + JSON.stringify(r)); }
 ok(!errs.length, "화면 오류 없음 " + errs.join(" / "));
 console.log(`인벤토리 시험 통과 ${pass} · 실패 ${fail}`);
 await b.close();
