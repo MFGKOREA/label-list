@@ -10,7 +10,7 @@ const ok = (name, c, more) => { R.push(!!c); console.log((c ? "✓ " : "✗ ") +
 const put = (f, t) => { const p = path.join(D, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, t); }, del = (f) => fs.rmSync(path.join(D, f));
 let env = {}; const run = (...a) => { const r = spawnSync("node", ["tools/test_all.mjs", ...a], { cwd: D, encoding: "utf8", env: { ...process.env, TEST_SLOT: "", TEST_LIMIT: "", ...env } }); return { c: r.status, o: r.stdout + r.stderr }; }, line = (o, f) => o.split("\n").filter((l) => l.includes(f) && /^[✓✗↷]/.test(l)).join(" / ");
 const ADDR = "AKfycb" + "x".repeat(40);
-put("tools/test_all.mjs", fs.readFileSync(path.join(HERE, "test_all.mjs"), "utf8")); put("order-src/test/hermetic.mjs", fs.readFileSync(path.join(HERE, "../order-src/test/hermetic.mjs"), "utf8"));
+put("tools/test_all.mjs", fs.readFileSync(path.join(HERE, "test_all.mjs"), "utf8")); ["hermetic.mjs", "cover/sitecustomize.py"].forEach((f) => put("order-src/test/" + f, fs.readFileSync(path.join(HERE, "../order-src/test", f), "utf8")));
 put("order-src/app.js", `const DEFAULT_API = "https://example.com/${ADDR}/exec";\n`); put("mis.js", "var a = 1;\n");
 put("order-src/test/good.mjs", 'console.log("✓ 하나");console.log("3/3 통과");\n');
 
@@ -23,6 +23,10 @@ put("order-src/test/none.mjs", "const nothing = 1;\n");
 r = run("--app"); ok("아무것도 안 보고 끝난 시험은 실패", r.c === 1 && /none\.mjs.*아무것도 보지 않고/.test(r.o), r.o); del("order-src/test/none.mjs");
 put("order-src/test/away.mjs", 'try { await fetch("https://sheet.example.org/exec?api=1"); } catch (e) {} console.log("✓ 통과한 척");\n');
 r = run("--app"); ok("바깥 주소로 나가려 한 시험은 통과했다고 해도 실패", r.c === 1 && /away\.mjs.*바깥으로 나가려 함: .*sheet\.example\.org/.test(r.o), r.o); del("order-src/test/away.mjs");
+put("tools/test_far.py", 'import socket, urllib.request\nfor f in (lambda: urllib.request.urlopen("https://sheet.example.org/exec?api=1", timeout=5), lambda: socket.socket().connect(("203.0.113.9", 443))):\n    try:\n        f()\n    except OSError:\n        pass\nprint("✓ 통과한 척")\n');
+env = { HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9" }; r = run("--tools", "--only", "far"); ok("파이썬 시험도 바깥 이름·숫자 주소로 나가려 하면 실패 (대리 주소가 있어도)", r.c === 1 && /test_far\.py.*바깥으로 나가려 함: .*sheet\.example\.org.*203\.0\.113\.9/.test(r.o), r.o); del("tools/test_far.py"); env = {};
+put("order-src/test/child.mjs", 'import { spawnSync } from "child_process"; const p = spawnSync("python3", ["-c", "import urllib.request as u; u.urlopen(\\"https://sheet.example.org/\\", timeout=5)"], { encoding: "utf8" }); console.error(p.stderr); console.log("✓ 통과한 척");\n');
+r = run("--app", "--only", "child"); ok("시험이 띄운 파이썬도 같이 막힘", r.c === 1 && /child\.mjs.*바깥으로 나가려 함: sheet\.example\.org/.test(r.o), r.o); del("order-src/test/child.mjs");
 put("order-src/test/shaky.mjs", 'import fs from "fs"; const f = new URL("./.once", import.meta.url), n = fs.existsSync(f); fs.writeFileSync(f, "1"); console.log(n ? "✓ 이번엔 됨" : "✗ 느려서 짐"); process.exit(n ? 0 : 1);\n');
 r = run("--app"); ok("처음엔 지고 혼자서는 되는 시험은 '흔들림'으로 적고 통과", r.c === 0 && /흔들림/.test(r.o) && /shaky\.mjs: .*느려서 짐/.test(r.o), r.o); del("order-src/test/shaky.mjs");
 put("order-src/test/copy.mjs", '// 사용: node order-src/test/copy.mjs <kv.json>\nimport fs from "fs"; const n = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).n; console.log((n === 7 ? "✓" : "✗") + " 사본을 읽음"); process.exit(n === 7 ? 0 : 1);\n');

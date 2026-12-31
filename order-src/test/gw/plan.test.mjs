@@ -21,7 +21,7 @@ for (const [name, E] of [["1.19.2", EXT], ["저장소의 확장", extOf("")]]) {
 }
 // ---------- 정해 둔 값 ----------
 const cf = PLAN.filter((j) => j.kind === "cfg"), D0 = planCfg(null); eq("칸은 하나 · key 없음(할 일이 아님) · 배열 그대로(1.19.2 는 배열이 아니면 계획을 버림)", [cf.length, "key" in cf[0], Array.isArray(PLAN)], [1, false, true]);
-eq("파일의 값 = 코드에 든 기본값 (못 받아도 같게)", planCfg(PLAN), D0); eq("기본값", D0, { deadline: "14:30", dlgBlock: 0, unitBlock: 0, printBlock: 0, warnBlock: 0, close2: "", limits: {} }); eq("모르는 칸을 적지 않음", Object.keys(cf[0].cfg).filter((k) => !(k in D0)), []);
+eq("파일의 값 = 코드에 든 기본값 (못 받아도 같게)", planCfg(PLAN), D0); eq("기본값", D0, { deadline: "14:30", dlgBlock: 0, unitBlock: 0, printBlock: 0, warnBlock: 0, close2: "", limits: {} }); eq("계획의 마감 = 공통 규칙의 마감", G.toMin(planCfg(PLAN).deadline), G.DEADLINE); eq("모르는 칸을 적지 않음", Object.keys(cf[0].cfg).filter((k) => !(k in D0)), []);
 const C = (c) => planCfg([{ kind: "cfg", cfg: c }]); eq("켠 값 (limits 의 영어 이름은 확장의 시간·한도라 지나침)", C({ deadline: "15:00", dlgBlock: 1, close2: "22:20", limits: { 100200: 30, orderMin: 5 } }), { ...D0, deadline: "15:00", dlgBlock: 1, close2: "22:20", limits: { 100200: 30 } });
 eq("이상한 값은 그 칸만 기본값", C({ deadline: "24:99", dlgBlock: "1", unitBlock: true, close2: "21:20", limits: { "양상추": 3, 100200: -1, 100300: "x" }, warnBlock: 1 }), { ...D0, warnBlock: 1 }); eq("꺼 두거나 깨진 칸", [planCfg([{ kind: "cfg", off: 1, cfg: { dlgBlock: 1 } }]), planCfg([null, { kind: "cfg", cfg: "x" }]), planCfg({ a: 1 }), planCfg("x")], Array(4).fill(D0)); planCfg(PLAN).limits.x = 1; eq("기본값이 물들지 않음", planCfg(null).limits, {});
 // ---------- 안내(AGENT.md 2-1)가 낡지 않게: 원인 묶음은 원인 표와, 적어 둔 파일은 저장소와 같아야 함 (※ = 아직 안 합친 것) ----------

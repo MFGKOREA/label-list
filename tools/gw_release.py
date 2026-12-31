@@ -145,7 +145,10 @@ def main():
         text = data[f].decode("utf-8")
         if gw_core.MARK.search(text) and gw_core.MARK.sub(lambda m: gw_core.block(m.group(1).split()), text) != text:
             sys.exit(f"✗ {f} 의 공통 규칙이 원본과 다름 → 먼저 python3 tools/gw_core.py")
-    has, top = inside(data), (rel or {}).get("v") or "0"
+    has, top, past = inside(data), (rel or {}).get("v") or "0", history()
+    # 아직 커밋하지 않은 목록(올리기 전에 또 고쳐서 다시 돌림): 매장에 나간 적 없는 판이므로 이름을 이어 쓰고, 앞 판은 마지막으로 커밋한 것 (안 그러면 prev 가 아무 데도 없는 판이라 --rollback 이 못 찾음)
+    draft = bool(rel) and git("rev-parse", "--git-dir").returncode == 0 and top not in {r.get("v") for _, r in past}
+    base = (past[0][1] if past else None) if draft else rel
     same = rel and all(rel["files"].get(f) == sha(data[f]) for f in FILES) and all(v == top for v in has.values())
     if same and not val("--v"):
         print(f"바뀐 것이 없음 (판 {top})")
@@ -154,8 +157,8 @@ def main():
         print("✗ 지금은 발주(12:30~14:45)·마감(21:00~21:40) 시간이라 판을 바꾸지 않음. 파일만 만들려면 --force (올리는 것은 시간 밖에). 급히 되돌리기는 --rollback")
         return 2
     # 되돌린 뒤에 고쳐 내는 판이 예전에 쓴 이름(탈이 났던 판)을 다시 쓰지 않게: 지금까지 나온 가장 큰 판에서 하나 올림
-    last = max([top, str(((rel or {}).get("prev") or {}).get("v") or "0"), *(r["v"] for _, r in history())], key=num)
-    wrote = max(has.values(), key=num, default="0")
+    last = max(["0", *([] if draft else [top]), str(((base or {}).get("prev") or {}).get("v") or "0"), *(r["v"] for _, r in past)], key=num)
+    wrote = max([*has.values(), top if draft else "0"], key=num)
     v = val("--v") or (wrote if num(wrote) > num(last) else ".".join([*last.split(".")[:-1], str(int(last.split(".")[-1]) + 1)]) if num(last) > (0,) else "1.0.0")
     if num(v) <= num(last):
         sys.exit(f"✗ 판은 지금까지 낸 판({last})보다 큰 숫자여야 함: {v}")
@@ -163,8 +166,8 @@ def main():
         for f in JS:
             data[f] = GWV.sub(lambda m: m.group(1) + v + m.group(3), data[f].decode("utf-8"), count=1).encode("utf-8")
             (ROOT / f).write_bytes(data[f])
-    write(v, at, data, flat(rel))
-    print(f"✓ 판 {v} ({at})" + (f" · 앞 판 {top}" if rel else "") + (" · 스크립트 셋의 GWV 도 맞춤" if has else " · 스크립트에 GWV 가 없어 목록만 만듦"))
+    write(v, at, data, flat(base))
+    print(f"✓ 판 {v} ({at})" + (f" · 앞 판 {base['v']}" if base else "") + (" · 스크립트 셋의 GWV 도 맞춤" if has else " · 스크립트에 GWV 가 없어 목록만 만듦"))
     return 0
 
 

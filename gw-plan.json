@@ -118,6 +118,6 @@
       "close2": "",
       "limits": {}
     },
-    "note": "할 일이 아니라 값만 있는 칸(key 없음 → 확장 1.19.2와 옛 스크립트는 지나침). 읽는 법은 GWC.planCfg(plan) 하나(order-src/gw/core/76_plan.js) — 못 받거나 값이 이상하면 코드에 든 같은 기본값. deadline MIS 주문 마감 · …Block 0 = 기록·표시만, 1 = 멈춤(KM이 켬: dlgBlock 처음 보는 MIS 확인창, unitBlock 앱과 MIS 단위가 다름, printBlock 출력창, warnBlock 평소보다 큰 수량) · close2 늦은 마감을 한 번 더 읽을 때 \"22:20\"처럼, 빈 값 = 안 함 (자리만 정해 둠: 12/31 지금은 이 값을 보고 창을 여는 코드가 없음) · limits 두 가지가 같이 들어감 — 숫자 이름(품목코드) = 한 번에 넣을 수 있는 가장 큰 수량, 영어 이름(orderMin·hrAtMin …) = 확장 2.0.0의 시간·한도(이름과 폭은 order-src/gw/core/75_ext.js)"
+    "note": "할 일이 아니라 값만 있는 칸(key 없음 → 확장 1.19.2와 옛 스크립트는 지나침). 읽는 법은 GWC.planCfg(plan) 하나(order-src/gw/core/76_plan.js) — 못 받거나 값이 이상하면 코드에 든 같은 기본값. deadline MIS 주문 마감(지금 코드는 공통 규칙 20_order.js의 DEADLINE을 씀 → 바꿀 때는 둘을 같이. plan.test가 견줌) · …Block 0 = 기록·표시만, 1 = 멈춤(KM이 켬: dlgBlock 처음 보는 MIS 확인창, unitBlock 저장하고 보니 단위가 바뀜, printBlock 주문등록 화면 모양이 지난번과 다름, warnBlock 평소와 다른 수량) · close2 늦은 마감을 한 번 더 읽을 때 \"22:20\"처럼, 빈 값 = 안 함 (자리만 정해 둠: 12/31 지금은 이 값을 보고 창을 여는 코드가 없음) · limits 두 가지가 같이 들어감 — 숫자 이름(품목코드) = 한 번에 넣을 수 있는 가장 큰 수량, 영어 이름(orderMin·hrAtMin …) = 확장 2.0.0의 시간·한도(이름과 폭은 order-src/gw/core/75_ext.js)"
   }
 ]

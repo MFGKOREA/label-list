@@ -11,6 +11,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
+import "../order-src/test/hermetic.mjs"; /* 여기서 띄우는 파이썬 시험에도 덮개가 씌워짐 (PYTHONPATH) */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), A = process.argv.slice(2), has = (f) => A.includes(f), val = (f, d) => (has(f) ? A[A.indexOf(f) + 1] : d);
 const SELF = "tools/test_all.mjs", COVER = path.join(ROOT, "order-src/test/hermetic.mjs"), KV = val("--kv", ""), JOBS = Math.max(1, +val("--jobs", 2) || 2), LIMIT = (+process.env.TEST_LIMIT || 600) * 1e3, SLOT = (process.env.TEST_SLOT || "").split(" ").filter(Boolean);
 const FLAG = ["--quick", "--gw", "--gas", "--app", "--tools", "--list", "--real-address", "--syntax"], VAL = ["--jobs", "--kv", "--only"], odd = A.filter((x, i) => !FLAG.includes(x) && !VAL.includes(x) && !VAL.includes(A[i - 1])).concat(VAL.filter((k) => has(k) && !val(k)));
@@ -20,7 +21,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "order-test-")), read = (f) =>
 
 // 시험이 아닌 것 (까닭과 함께 표에 남김)
 const NOT = [
-  [/^order-src\/test\/(hermetic\.mjs|.*\/_[^/]*\.mjs|.*\/mock\/.*)$/, ""],
+  [/^order-src\/test\/(hermetic\.mjs|cover\/.*|.*\/_[^/]*\.mjs|.*\/mock\/.*)$/, ""],
   [/^order-src\/test\/bt\//, "백테스트 도구 (옛 화면·시트 사본으로 숫자를 잼. 통과·실패가 없음)"],
   [/^order-src\/test\/regress\.mjs$/, "옛 화면과 견주는 도구 (--save 로 저장한 것이 있어야 함)"],
   [/-bench\.mjs$/, "걸린 시간을 재는 도구 (통과·실패가 없음, 5~10분)"],

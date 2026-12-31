@@ -54,6 +54,9 @@ def main():
     ok("목록이 없으면 --check 는 끝값 1", c == 1 and "없거나" in o, o)
     c, o = run()
     ok("첫 목록: GWV 가 없어도 1.0.0 으로 만들어짐, 앞 판은 빔", c == 0 and rel()["v"] == "1.0.0" and rel()["prev"] == {} and rel()["files"] == {f: sha(f) for f in ("mis.js", "mis-agent.js", "mis-sales.js", "gw-plan.json")}, o)
+    put("gw-plan.json", '[{"id":"a","kind":"scout","off":1}]\n')
+    c, o = run()
+    ok("첫 목록을 커밋하기 전에 또 고쳐도 1.0.0 그대로", c == 0 and rel()["v"] == "1.0.0" and rel()["prev"] == {} and run("--check")[0] == 0, o)
     save("1.0.0")
     first = {f: got(f) for f in ("mis.js", "mis-agent.js", "mis-sales.js", "gw-plan.json")}
 
@@ -79,6 +82,9 @@ def main():
     put("mis-sales.js", got("mis-sales.js").replace("새 판", "새 판 · 고침"))
     c, o = run()
     ok("하나만 고쳐도 2.0.1 이 되고 스크립트 셋의 GWV 가 모두 같아짐", c == 0 and rel()["v"] == "2.0.1" and all('GWV = "2.0.1"' in got(f) for f in ("mis.js", "mis-agent.js", "mis-sales.js")) and run("--check")[0] == 0, o)
+    put("mis.js", got("mis.js") + "/* 올리기 전에 한 번 더 */\n")
+    c, o = run()
+    ok("커밋하기 전에 또 고쳐 돌려도 판이 건너뛰지 않고(2.0.1), 앞 판은 마지막으로 커밋한 2.0.0 (되돌릴 수 있는 판)", c == 0 and rel()["v"] == "2.0.1" and rel()["prev"]["v"] == "2.0.0" and run("--check")[0] == 0, o)
     save("2.0.1")
     put("mis-sales.js", got("mis-sales.js") + "/* 아직 판을 안 낸 고침 */\n")
     was = got("gw-rel.json")
