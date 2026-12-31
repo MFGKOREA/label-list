@@ -57,12 +57,12 @@ async function world(sc = {}) {
         const j = seen["mis:" + mp.id] || (seen["mis:" + mp.id] = { at: now, st: "pending" });
         if (mp.status === "pending" && j.st === "pending" && now - j.at > (sc.pickup ?? 500)) {
           j.st = "running"; j.at = now;
-          post("misPush", { ...mp, status: "running", startAt: now });
+          post("misPush", { ...mp, status: "running", startAt: now, by: "pc1" }); // 진짜 스크립트(mis-agent.js)처럼 맡은 창 이름을 적음 (12/31부터 서버는 이름 없는 '맡음'을 안 받음)
           post("misAgent", { at: now, mode: "ondemand", ver: "1.7.3", job: "mis", step: "경영정보 열기", stepAt: now });
         } else if (mp.status === "running" && j.st === "running" && now - j.at > (sc.misRun ?? 1200)) {
           j.st = "done";
           if (sc.misNever) continue; // 끝내 응답을 안 적는 PC (시간 초과 시험)
-          if (sc.misError) post("misPush", { ...mp, status: "error", doneAt: now, text: "MIS 로그인 화면이라 멈췄어요" });
+          if (sc.misError) gas.post({ action: "merge", key: "misPush", patch: { status: "error", doneAt: now, text: "MIS 로그인 화면이라 멈췄어요" }, if: { id: mp.id, by: "pc1" } });
           else post("misPush", { ...mp, status: "done", doneAt: now, saved: 2, total: 2 });
         }
       }

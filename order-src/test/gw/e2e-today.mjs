@@ -84,8 +84,8 @@ const t0 = Date.now();
 d = await run({ kind: "sets", today: 1, force: 1 });
 ok((d.setNow || {}).day === kToday && d.setNow.cust === 77 && setsQ === 1, `today인데 날짜 없는 sets → 오늘(${kToday}) 하루만 · 조회 ${setsQ}번 · ${Math.round((Date.now() - t0) / 1000)}초 (지금 setNow.day ${(d.setNow || {}).day})`);
 put("lineCheckCfg", null);
-// G) 바깥으로 나간 요청 없음 · 쓰인 칸은 정해진 것뿐
-const keys = Object.keys(d).filter((k) => d[k] != null).sort(), allow = /^(salesPush|salesDiag|nowSales|setNow|menuNow|menuDayPart|setProbe|misSetScan|lineCheckProbe|lineCheckCfg|lineCheck\.\d{4}-\d\d-\d\d|setDay\.2026-11-1[34])$/;
+// G) 바깥으로 나간 요청 없음 · 쓰인 칸은 정해진 것뿐 (12/31 서버 장부 gwRuns·gwDays·gwLearn 은 스크립트가 아니라 새 서버가 끝날 때마다 적음)
+const keys = Object.keys(d).filter((k) => d[k] != null).sort(), allow = /^(gwRuns|gwDays|gwLearn|salesPush|salesDiag|nowSales|setNow|menuNow|menuDayPart|setProbe|misSetScan|lineCheckProbe|lineCheckCfg|lineCheck\.\d{4}-\d\d-\d\d|setDay\.2026-11-1[34])$/;
 ok(stray.length === 0, `가짜 서버 밖으로 나가려던 요청 ${stray.length}개` + (stray.length ? " · " + [...new Set(stray)].slice(0, 3).join(" , ") : ""));
 ok(keys.every((k) => allow.test(k)), "시트(가짜)에 쓰인 칸: " + keys.join(", "));
 await b.close();
