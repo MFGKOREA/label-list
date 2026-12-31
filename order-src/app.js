@@ -252,7 +252,7 @@
     if (key !== "learnlog" && key !== "learnsnap" && key !== "misWarm" && !/^soldout\./.test(key)) { clearTimeout(trackT); trackT = setTimeout(() => learnTrack(), 1500); }
     if (API) { if (!(key in pend.base) && isObj(syncBase[key])) pend.base[key] = clone(syncBase[key]); pend.set[key] = 1; (pend.at = pend.at || {})[key] = Date.now(); savePend(); send(key); }
     if (key === "input." + TODAY || key === "misPush") setTimeout(renderMis, 0);
-    if (key === "salesPush") setTimeout(renderSales, 0); if (key === "salesPush" || key === "invPushRes") setTimeout(() => { if (!$("v-inv").hidden && invTab === "sum") renderInv(); }, 0);
+    if (key === "salesPush") setTimeout(renderSales, 0); if (key === "salesPush" || key === "invPushRes") setTimeout(() => { if (!$("v-inv").hidden && /^(sum|chk)$/.test(invTab)) renderInv(); }, 0);
   }
   // 같은 키는 한 번에 하나씩 보냄 (먼저 보낸 옛 값이 늦게 도착해 새 값을 덮는 일 방지)
   const inflight = {};
@@ -5181,7 +5181,38 @@
   //  값은 시트 invPush, 요청은 salesPush kind "stockreg"(mis-sales.js runStockReg). 결과는 invPushRes. 안 센 품목은 MIS에 손대지 않음
   let regBusy = false, regSoon = 0, regWas = "";
   const regYm = () => invDay().slice(0, 7);
-  function regHtml(n) {
+  /* 12/31 KM "합계.MIS 옆에 검증탭 만들어 · 전송하고 특이사항" · "0이거나 입력 없는 품목은 검증탭에 깔끔하게 표시" */
+  function invCheck(M, T, EXP) {
+    const R0 = db.invPushRes, P = db.invPush || {}, R = R0 && R0.ym === regYm() ? R0 : null, D = { R, sec: [], n: 0, zero: [], zn: 0, foh: [] };
+    const byCode = new Map(T.rows.map((r) => [String(r.code), r])), sent = new Map((R && String(P.id) === String(R.id) ? P.rows || [] : []).map((r) => [String(r[0]), r[1]]));
+    const sec = (t, note, a, hot) => { if (a && a.length) { D.sec.push({ t, note, a, hot }); D.n += a.length; } }, u = (c) => { const r = byCode.get(String(c)); return r && r.mis ? r.mis.unit : ""; };
+    if (R) {
+      sec("MIS에 안 들어간 품목", "", (R.bad || []).map((x) => [x[1], `${x[2]}${u(x[0])}`, `MIS ${x[3] == null ? "빈칸" : x[3]}`]).concat((R.skip || []).map((x) => { const v = /\(센 값 ([\d.]+)/.exec(x[2]); return [x[1], v ? v[1] + u(x[0]) : "", x[2].replace(/\s*\(센 값.*$/, "") + (/최대\s*예상/.test(x[2]) && !/안 들어감/.test(x[2]) ? " → 다시 전송하면 최대 수량으로 넣어요" : "")]; })), true);
+      sec("최대 수량으로 맞춘 품목", "MIS는 이월 + 입고 − 출고까지만 받아요. 입고가 빠졌는지 봐 주세요.", (R.cut || []).map((x) => [x[1], `${x[2]} → ${x[3]}${u(x[0])}`]), true);
+      sec("MIS 예상보다 많은 품목", "", (R.more || []).map((x) => [x[1], `${x[2]}${u(x[0])}`]), true);
+      const fail = new Set((R.bad || []).concat(R.skip || []).map((x) => String(x[0]))), r2 = (v) => Math.round(v * 100) / 100;
+      sec("보낸 뒤 새로 넣거나 바꾼 품목", "아직 MIS에 없어요. [MIS 전송]을 다시 눌러 주세요.", sent.size ? T.rows.filter((r) => r.mis && r.fx && r.counted && r.misQ != null && !fail.has(String(r.code)) && !(sent.has(String(r.code)) ? Math.abs(sent.get(String(r.code)) - r2(r.misQ)) < 0.0051 : !r.misQ)).map((r) => [r.name, `${sent.has(String(r.code)) ? sent.get(String(r.code)) : "없음"} → ${r2(r.misQ)}${r.mis.unit}`]) : [], true);
+    }
+    sec("예상 재고와 차이 큰 품목", "앱 예상과 많이 달라요. 다시 세어 보세요.", T.rows.filter((r) => r.it && r.counted && invOff(r.totE, EXP.get(r.key))).map((r) => [r.name, `${invF(r.totE)}${r.unit}`, `예상 ${invF(EXP.get(r.key))}${r.unit}`]));
+    const L = db["ledgerMis." + regYm()]; /* 다음 달 초 비교수불부가 들어오면 실제 사용량과 이론 사용량도 */
+    if (R && L && L.at > R.at) sec("이론보다 많이 다르게 쓴 품목", "MIS 비교수불부 기준이에요.", (L.rows || []).filter((r) => r.code && num(r.theo) > 0 && num(r.usage) != null && Math.abs(num(r.usage) - num(r.theo)) > Math.max(2, 0.4 * num(r.theo))).map((r) => [r.name, `${invF(num(r.usage))}${r.unit}`, `이론 ${invF(num(r.theo))}${r.unit}`]));
+    if (R && R.zero) {
+      const seen = new Set((R.bad || []).concat(R.skip || []).map((x) => String(x[0]))), g = new Map(), put = (k, n, v) => { if (!g.has(k)) g.set(k, []); g.get(k).push([n, v]); };
+      R.zero.forEach((z) => { const c = String(z[0]), r = byCode.get(c); if (seen.has(c)) return; if (MIS_FOH.test(z[3] || "")) return void D.foh.push(z[1]);
+        D.zn++; if (!r || r.stop || r.gi > 2 || /사용중단/.test(z[1])) return put("그 밖 (FOH · 사용중단 · 옛 코드)", z[1], ""); put(r.g, r.name, !r.counted ? "안 셈" : r.tot > 0 ? "안 보냄" : "0"); });
+      D.zero = [...LOCS.slice(0, 3).map((x) => x[1]), "그 밖 (FOH · 사용중단 · 옛 코드)"].filter((k) => g.has(k)).map((k) => [k, g.get(k)]);
+    }
+    return D;
+  }
+  function invCheckHtml(D) {
+    const R = D.R, t = R && new Date(R.at), bad = R && (R.stop || !R.zero);
+    let h = R ? `<div class="reg-res${bad ? " bad" : ""}"><p><b>${R.saved}/${R.n}품목 저장 확인</b><small>${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</small></p><ul>${R.stop ? `<li>${esc(R.stop)}</li>` : ""}${R.zero ? "" : "<li>저장 뒤 다시 조회가 안 됐어요 · MIS에서 확인해 주세요</li>"}<li>특이사항 ${D.n}${R.zero ? ` · 0이거나 입력 없는 품목 ${D.zn}` : ""}</li></ul></div>` : '<div class="empty"><b>이번 달에 전송한 기록이 없어요</b><small>합계 · MIS에서 [MIS 전송]을 누르면 여기에 결과가 나와요</small></div>';
+    h += D.sec.map((x) => `<section class="ck${x.hot ? " hot" : ""}"><h3>${esc(x.t)}<b>${x.a.length}</b></h3>${x.note ? `<p>${esc(x.note)}</p>` : ""}<ul>${x.a.map((r) => `<li><span>${esc(r[0])}${r[2] ? `<small>${esc(r[2])}</small>` : ""}</span><b>${esc(r[1])}</b></li>`).join("")}</ul></section>`).join("");
+    if (R && !D.n) h += '<p class="ck-ok">특이사항이 없어요</p>';
+    if (D.zero.length || D.foh.length) h += `<section class="ck"><h3>0이거나 입력 없는 품목<b>${D.zn}</b></h3><p>표시가 없으면 아직 안 센 품목이에요.</p>${D.zero.map(([k, a]) => `<details${/^그 밖/.test(k) ? "" : " open"}><summary>${esc(k)}<b>${a.length}</b></summary><ul class="ck-z">${a.map((r) => `<li><span>${esc(r[0])}</span>${r[1] && r[1] !== "안 셈" ? `<small>${esc(r[1])}</small>` : ""}</li>`).join("")}</ul></details>`).join("")}${D.foh.length ? `<details><summary>주류 · 음료<b>${D.foh.length}</b></summary><ul class="ck-z">${D.foh.map((n) => `<li><span>${esc(n)}</span></li>`).join("")}</ul></details>` : ""}</section>`;
+    return h;
+  }
+  function regHtml(n, D) {
     const s = salesState("stockreg"), P = db.invPush || {}, R = db.invPushRes, m = +regYm().slice(5), mine = P.ym === regYm(), run = regBusy || (mine && /run|wait/.test(s.st));
     clearTimeout(regSoon); if (run) regSoon = setTimeout(() => { const a = document.activeElement; if (!$("v-inv").hidden && invTab === "sum" && !document.hidden && !(a && a.matches && a.matches("[data-fx]"))) renderInv(); }, 5000);
     const p = db.salesPush || {}, text = s.st === "wait" ? s.text : (p.cur || p.kind) === "stockreg" && p.status === "running" ? p.prog || "MIS에 넣는 중" : "매장 PC로 보냄 · MIS 여는 중";
@@ -5194,12 +5225,8 @@
     if (regWas && regWas === String(P.id) && s.st === "ok") { const b = ivB.reg; if (!b.end) { b.end = Date.now(); setTimeout(() => { regWas = ""; if (!$("v-inv").hidden && invTab === "sum") renderInv(); }, 2500); } h += ivPct("reg", regWas, 100, 100, 1, "저장 확인까지 끝났어요"); }
     if (s.st === "bad" && (!R || String(R.id) !== String(P.id))) h += `<p class="ph-err" role="alert">${esc(s.text || "못 보냈어요")}</p>`;
     if (!R || R.ym !== regYm()) return h;
-    const li = (t, a) => (a && a.length ? `<li><b>${t} ${a.length}</b> ${a.map(esc).join(" · ")}</li>` : ""), foh = (z) => MIS_FOH.test(z[3] || ""), z = R.zero || [], t = new Date(R.at), nm = (x) => x[1] + (x[2] === "" ? "(빈칸)" : "(0)");
-    const bad = R.stop || (R.bad || []).length || (R.skip || []).length || !R.zero;
-    h += `<div class="reg-res${bad ? " bad" : ""}"><p><b>${R.saved}/${R.n}품목 저장 확인</b><small>${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</small></p><ul>` +
-      (R.stop ? `<li>${esc(R.stop)}${(R.msgs || [])[0] ? ` — MIS 안내: ${esc(R.msgs[0])}` : ""}</li>` : "") + (R.zero ? "" : "<li>저장 뒤 다시 조회가 안 됐어요 · MIS에서 확인해 주세요</li>") +
-      li("안 들어간 품목", (R.bad || []).map((x) => `${x[1]} ${x[2]} (MIS ${x[3] == null ? "빈칸" : x[3]})`)) + li("못 넣은 품목", (R.skip || []).map((x) => `${x[1]}: ${x[2]}`)) + li("넣을 수 있는 최대로 맞춘 품목", (R.cut || []).map((x) => `${x[1]} 센 값 ${x[2]} → ${x[3]}`)) + li("MIS 예상보다 많은 품목", (R.more || []).map((x) => `${x[1]} ${x[2]}`)) + li("소수 한 자리로 들어간 품목", (R.round || []).map((x) => `${x[1]} ${x[2]} → ${x[3]}`)) + li("MIS에 있던 값을 바꾼 품목", (R.over || []).map((x) => `${x[1]} ${x[2]} → ${x[3]}`)) +
-      li("0이거나 입력 없는 품목", z.filter((x) => !foh(x)).map(nm)) + `</ul>${z.some(foh) ? `<details><summary>주류·음료 ${z.filter(foh).length}</summary><p>${z.filter(foh).map((x) => esc(nm(x))).join(" · ")}</p></details>` : ""}</div>`;
+    const t = new Date(R.at), bad = R.stop || (R.bad || []).length || (R.skip || []).length || !R.zero;
+    h += `<div class="reg-res${bad ? " bad" : ""}"><p><b>${R.saved}/${R.n}품목 저장 확인</b><small>${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</small></p>${R.stop ? `<ul><li>${esc(R.stop)}${(R.msgs || [])[0] ? ` — MIS 안내: ${esc(R.msgs[0])}` : ""}</li></ul>` : ""}<button type="button" class="reg-more" id="regMore">특이사항 ${D.n} · 0이거나 입력 없는 품목 ${D.zn} 보기</button></div>`;
     return h;
   }
   async function regSend(inMis, todo, T) {
@@ -5258,7 +5285,7 @@
     if (!$("invDate").value) $("invDate").value = TODAY;
     document.querySelectorAll("#invSeg [data-iv]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.iv === invTab)));
 
-    const shut = invTab === "sum" || (invTab === "prep" && !phMan); /* 프랩 탭은 사진이 먼저 — 목록을 펼쳤을 때만 검색·거르기 */
+    const shut = invTab === "sum" || invTab === "chk" || (invTab === "prep" && !phMan); /* 프랩 탭은 사진이 먼저 — 목록을 펼쳤을 때만 검색·거르기 */
     $("invSearch").hidden = shut;
     const rec = invRec(), box = $("invBody"), q = invQ.trim();
     const hit = (...t) => !q || t.some((x) => x && (String(x).replace(/\s/g, "").toLowerCase().includes(q.replace(/\s/g, "").toLowerCase()) || dice(q, x) > 0.5));
@@ -5302,6 +5329,8 @@
       if (q && invFilter === "all") { const inRows = new Set(T.rows.map((r) => r.key)); const cand = M.items.filter((it) => !inRows.has(it.key) && !it.ledgerOnly && hit(it.name, it.code)).slice(0, 8);
         if (cand.length) more = `<div class="inv-h"><span>목록에 없는 품목</span></div>` + cand.map((it) => `<div class="inv-add"><span class="inv-n">${esc(it.name)}<small>${esc(it.vendor || "")}</small></span><button type="button" class="inv-addbtn" data-invadd="${esc(it.key)}">추가</button></div>`).join(""); }
       box.innerHTML = (h || more ? h + more : "") || `<div class="empty">${invFilter === "todo" ? "다 셌어요" : invFilter === "chk" ? "확인할 품목이 없어요" : "품목이 없어요"}</div>`;
+    } else if (invTab === "chk") {
+      box.innerHTML = invCheckHtml(invCheck(M, T, EXP));
     } else if (invTab === "prep") {
       let h = "";
       preps.filter((x) => hit(x.name, x.pdf && x.pdf.name)).forEach((x) => {
@@ -5339,13 +5368,13 @@
         T.extra.length ? `목록 밖 품목으로 환산된 프랩 재료: ${T.extra.map((x) => `${esc(x.name)} ${invF(x.v)}${esc(x.unit)}`).join(", ")}` : "",
         todo.length ? `아직 안 센 MIS 품목 ${todo.length}개: ${todo.map((r) => esc(r.name)).join(" · ")}` : "",
       ].filter(Boolean);
-      let h = regHtml(inMis.length - noFx.length);
+      let h = regHtml(inMis.length - noFx.length, invCheck(M, T, EXP));
       if (issues.length) h += `<details class="inv-issues"${noFx.length || !hasMis ? " open" : ""}><summary>확인할 것 ${issues.length}</summary><ul>${issues.map((x) => `<li>${x}</li>`).join("")}</ul></details>`;
       const tr = (r) => `<tr${!r.fx ? ' class="nofx"' : ""}><td>${esc(r.name)}<small>${esc(r.code)}${!r.fx || (r.fx && r.fx.soft) ? ` · 앱 1${esc(r.unit)} = MIS <input class="inv-fx" type="number" inputmode="decimal" step="any" min="0" data-fx="${esc(r.key)}" value="${r.fx ? esc(String(r.fx.f)) : ""}" aria-label="${esc(r.name)} 앱 1${esc(r.unit)}이 MIS 몇 ${esc(r.mis ? r.mis.unit : "")}"> ${esc(r.mis ? r.mis.unit : "")}` : ""}</small></td><td>${r.a != null ? invF(r.a) : ""}</td><td>${r.b ? invF(r.b) : ""}</td><td><b>${r.misQ != null ? invF(r.misQ) : "?"}</b><small>${esc(r.mis ? r.mis.unit : r.unit)}</small></td></tr>`;
       h += `<table class="inv-t"><thead><tr><th>품목</th><th>셈</th><th>프랩</th><th>MIS 재고</th></tr></thead><tbody>${inMis.map(tr).join("")}</tbody></table>`;
       if (notMis.length) h += `<h3 class="inv-h"><span>MIS 실사 목록에 없는 품목 ${notMis.length}개</span><small>MIS에 넣을 칸이 없음</small></h3><table class="inv-t"><tbody>${notMis.map(tr).join("")}</tbody></table>`;
       box.innerHTML = cnt.length ? h : '<div class="empty"><b>아직 넣은 재고가 없어요</b></div>';
-      const sb = $("invSend"); if (sb) sb.onclick = () => regSend(inMis, todo, T);
+      const rm = $("regMore"); if (rm) rm.onclick = () => { invTab = "chk"; renderInv(); window.scrollTo(0, 0); }; const sb = $("invSend"); if (sb) sb.onclick = () => regSend(inMis, todo, T);
     }
   }
   // 다시 그려도 화면 위치와 지금 커서가 있는 칸을 그대로 (엔터로 다음 칸에 간 뒤 앞 칸의 change가 와도 다음 칸에 머묾)

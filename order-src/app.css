@@ -1125,7 +1125,30 @@ body:has(.dock.kb) .totop, body:has(.dock.kb) .totop-pos { display: none; }
 .inv-t th:first-child, .inv-t td:first-child { text-align: left; }
 .inv-t td { text-align: right; padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .inv-t td small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 500; }
-#invSeg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#invSeg { grid-template-columns: 1fr .8fr 1.25fr .8fr; }
+#invSeg button { white-space: nowrap; }
+.reg-more { width: 100%; min-height: 40px; margin-top: 10px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--fill); color: var(--fg); font-size: 13px; font-weight: 700; }
+.ck { margin: 0 0 12px; padding: 14px 14px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.ck h3, .ck summary { display: flex; justify-content: space-between; align-items: center; margin: 0; font-size: 15px; font-weight: 800; }
+.ck.hot h3 b { color: var(--rose-ink); }
+.ck > p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; text-wrap: pretty; }
+.ck ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.ck li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.ck li:first-child { border-top: 0; }
+.ck li span { min-width: 0; overflow-wrap: anywhere; }
+.ck li > b { flex: none; font-weight: 700; }
+.ck li small { color: var(--muted); font-size: 12px; }
+.ck li span small { display: block; margin-top: 2px; line-height: 1.4; }
+.ck li > small { flex: none; }
+.ck details { border-top: 1px solid var(--line); }
+.ck > p + details { margin-top: 10px; }
+.ck summary { min-height: 44px; font-size: 14px; font-weight: 700; cursor: pointer; list-style: none; }
+.ck summary::-webkit-details-marker { display: none; }
+.ck summary b { color: var(--muted); }
+.ck .ck-z { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; margin: 0 0 10px; }
+.ck .ck-z li { display: block; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.35; }
+.ck .ck-z li small { display: block; color: var(--rose-ink); font-weight: 700; }
+.ck-ok { margin: 0 0 12px; color: var(--muted); text-align: center; font-size: 14px; }
 /* 독 7칸 (11/26 인벤토리 추가): 390px 폭에 한 줄로 — 글자·아이콘 여백을 조금 줄임 */
 .dock button { font-size: 12px; } /* 11/28: 메뉴 7개 → 5개라 글씨를 다시 12px로 (12/1 6개, 360px 폭에서도 한 줄) */
 .dock button svg { padding: 3px 9px; }
