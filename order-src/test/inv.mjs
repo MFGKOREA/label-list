@@ -84,7 +84,7 @@ ok(!(await p.$eval("#v-inv", (v) => v.hidden)) && (await p.$$("#invBody input[da
   const say = [
     ["시즐링소스", no(/^시즐링 소스$/), "1/9 1 팬", "확실"], // 2X = 1/9 팬 1개 → 굴소스 200g · 데리야끼 400g
     ["모짜", no(/모짜렐라슈레드/), "1/3 6인치 1396 g", "확실"], // 1396 − 396 = 1,000g / 2.5kg = 0.4
-    ["체다", no(/숙성체다/), "기타 300 g", "확실"], // 모르는 그릇 → 확인
+    ["체다", no(/숙성체다/), "기타 300 g", "확실"], // 모르는 팬 → 확인
     ["소스", no(/^머쉬룸 소스$/), "2 X", "소스가 두 가지"], // 애매 → 확인
     ["뭔지모름", 0, "3 EA", "확실"], ["빈 팬", no(/모짜렐라슈레드/), "1/6 6인치 200 g", "확실"]]; // 246g의 5% 아래보다 가벼움
   phAns = say.map((a) => a.join("\t")).join("\n");
@@ -97,15 +97,15 @@ ok(!(await p.$eval("#v-inv", (v) => v.hidden)) && (await p.$$("#invBody input[da
   ok(s.row.length === 2 && s.card.length === 4, `분명한 2줄은 바로 환산 · 애매한 4줄은 카드 (${s.card.join(" | ")})`);
   ok(/굴소스\S* 0\.1EA/.test(s.row[0]) && /데리야끼\S* 0\.2EA/.test(s.row[0]) && /600g|/.test(s.row[0]), "시즐링 소스 1/9 팬 1개 → 굴소스 0.1 · 데리야끼 0.2: " + s.row[0]);
   ok(/1,000g/.test(s.row[1]) && /0\.4PK/.test(s.row[1]), "1/3 팬 396g 빼고 1,000g → 0.4PK: " + s.row[1]);
-  ok(/그릇 무게를 몰라요/.test(s.card[0]) && /두 가지/.test(s.card[1]) && /골라/.test(s.card[2]) && /가벼워/.test(s.card[3]), "카드마다 까닭");
+  ok(/팬 무게를 몰라요/.test(s.card[0]) && /두 가지/.test(s.card[1]) && /골라/.test(s.card[2]) && /가벼워/.test(s.card[3]), "카드마다 까닭");
   const php = JSON.parse(posts.filter((x) => /"key":"invPh\./.test(x || "")).pop()); ok(JSON.stringify(php).includes("모짜") && !JSON.stringify(php).includes("iVBOR"), "시트 invPh.날짜에 줄만 저장(사진은 저장 안 함)");
-  // 카드에서 고쳐 넣기: 그릇 뺀 300g → 숙성체다 0.15
+  // 카드에서 고쳐 넣기: 팬 뺀 300g → 숙성체다 0.15
   const c0 = ".ph-card:nth-of-type(1)"; await p.locator(".ph-card").first().locator("[data-phf=c]").selectOption(""); await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(150); s = await st();
-  ok(s.card.length === 3 && s.row.some((x) => /숙성체다/.test(x) && /0\.15EA/.test(x)), "그릇을 고쳐 넣으면 환산한 것으로");
+  ok(s.card.length === 3 && s.row.some((x) => /숙성체다/.test(x) && /0\.15EA/.test(x)), "팬을 고쳐 넣으면 환산한 것으로");
   await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(150); s = await st(); ok(s.card.length === 2 && s.row.some((x) => /머쉬룸 소스/.test(x) && /1,?600g|0\.64|머쉬룸페이스트/.test(x)), "애매했던 줄도 넣기만 누르면 됨");
   await p.locator(".ph-card").first().locator("[data-phf=to]").selectOption(key(/^감자크림스프/)); await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(150); s = await st();
   ok(s.row.some((x) => /감자크림스프/.test(x) && /3EA/.test(x)) && (await p.evaluate(() => window.__orderCalc.db().invNames["뭔지모름"].to)) === key(/^감자크림스프/), "품목을 고르면 들어가고 그 이름을 기억");
-  await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(100); ok((await st()).card.length === 1, "빈 그릇보다 가벼우면 눌러도 안 들어감");
+  await p.locator(".ph-card").first().locator("[data-phok]").click(); await p.waitForTimeout(100); ok((await st()).card.length === 1, "빈 팬보다 가벼우면 눌러도 안 들어감");
   await p.click("#invSeg [data-iv=sum]"); await p.waitForTimeout(200);
   const tot = await p.evaluate(() => [...document.querySelectorAll(".inv-t tbody tr")].map((r) => [...r.children].map((c) => c.textContent))), g = (re) => tot.find((r) => re.test(r[0]));
   ok(g(/모짜렐라슈레드/)[2] === "0.4" && g(/숙성체다/)[2] === "0.15", "합계에 사진 몫이 들어감 " + JSON.stringify(g(/모짜렐라슈레드/)));
@@ -196,10 +196,10 @@ ok(bmp.join("|") === "BMP 작은 것 370g|BMP 큰 것 590g", "매드 오일·매
   const xf = await p.evaluate(() => { const a = document.activeElement; return { part: a && a.dataset.part, sel: (document.querySelector("#invBody .inv-x select") || {}).value }; });
   await p.keyboard.type("410"); await p.evaluate(() => document.activeElement.blur()); await p.waitForTimeout(350); // 라인 나인팬 110g: 300g
   const x1 = await p.evaluate(() => { const r = document.querySelector("#invBody .inv-row.prep.open"); return { eq: (r.querySelector(".inv-eq") || {}).textContent, xe: [...r.querySelectorAll(".inv-xeq")].map((e) => e.textContent).join(), small: r.querySelector(".inv-n small").textContent, conv: (r.querySelector(".inv-pans .inv-conv") || {}).textContent || "" }; });
-  ok(xf.part === "xw" && xf.sel === "n" && x1.eq === "팬 빼고 2,300g" && x1.xe === "300g" && /서드팬 \+ 나인팬/.test(x1.small) && /크림치즈/.test(x1.conv), `항목 추가 → 커서가 새 줄 무게 칸 · 그릇 기본 나인팬 · 서드팬 2,000g + 나인팬 300g = ${x1.eq} (${x1.small})`);
+  ok(xf.part === "xw" && xf.sel === "n" && x1.eq === "팬 빼고 2,300g" && x1.xe === "300g" && /서드팬 \+ 나인팬/.test(x1.small) && /크림치즈/.test(x1.conv), `항목 추가 → 커서가 새 줄 무게 칸 · 팬 기본 나인팬 · 서드팬 2,000g + 나인팬 300g = ${x1.eq} (${x1.small})`);
   await p.selectOption('#invBody .inv-x select', "sd"); await p.waitForTimeout(350); // 식스 + 드레인 280g → 130g
   const x2 = await p.evaluate(() => (document.querySelector("#invBody .inv-row.prep.open .inv-eq") || {}).textContent);
-  ok(x2 === "팬 빼고 2,130g", `더한 줄 그릇을 바꾸면 그 무게로 다시 뺌: ${x2}`);
+  ok(x2 === "팬 빼고 2,130g", `더한 줄 팬을 바꾸면 그 무게로 다시 뺌: ${x2}`);
   ok(posts.some((x) => /"prepX":\{"[^"]*갈릭 크림 치즈":\[\{"c":"sd","w":"410"\}\]/.test(x || "")), "더한 줄은 시트 inv.날짜의 prepX에 저장");
   await p.click('#invBody [data-xdel$="갈릭 크림 치즈|0"]'); await p.waitForTimeout(350);
   const x3 = await p.evaluate(() => ({ eq: (document.querySelector("#invBody .inv-row.prep.open .inv-eq") || {}).textContent, n: document.querySelectorAll("#invBody .inv-x").length }));
@@ -321,6 +321,8 @@ ok(enterRes.v0 === "7" && enterRes.v1 === "2+1" && enterRes.act === "raw", "엔�
   await p.evaluate(() => document.activeElement && document.activeElement.blur()); await p.waitForTimeout(200);
   ok(!(await nb.isVisible()), "커서가 없으면 [다음 ↓]은 숨김"); }
 ok(!(await p.$("#invPrintBtn")) && !(await p.$("#invPrint")), "종이 점검표는 없음 (11/26 KM 삭제)");
+{ const r = await p.evaluate(() => { const f = (x) => window.__orderCalc.phParse("가\t1\t" + x + "\t확실", ["r:가"])[0]; return [f("1 BOX"), f("1/3 6인치 1.12 kg"), f("2 kg + 2 kg + 2 kg"), f("0.1 PK")].map((x) => x.q.map((a) => a.c + "|" + a.v + "|" + a.u).join("+") + (x.why ? "!" : "")); }); /* 12/31 KM 재고표 두 번째·세 번째 */
+  ok(JSON.stringify(r) === JSON.stringify(["|1|BOX", "36|1.12|kg", "|2|kg+|2|kg+|2|kg", "|0.1|PK"]), "사진: 박스 · 칸 제목 팬 · 2kg 3개 · 0.1P " + JSON.stringify(r)); }
 { await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(400); /* 12/31 KM "PC는 PC화면처럼" */
   const r = await p.evaluate(() => { const d = document.getElementById("dock").getBoundingClientRect(), v = document.getElementById("v-inv").getBoundingClientRect(); return { dw: d.width, dh: d.height, l: v.left, w: v.width, o: document.documentElement.scrollWidth - innerWidth }; });
   ok(r.dw === 200 && r.dh === 900 && r.l >= r.dw && r.w > 1000 && r.o <= 0, "PC 화면(1440px): 메뉴는 왼쪽 · 본문은 넓게 · 넘침 없음 " + JSON.stringify(r)); }
