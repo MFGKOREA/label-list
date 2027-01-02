@@ -2,6 +2,7 @@
 //  H 줄이 크게 준 날은 두 번 같을 때만 바꿈 · T 다른 매장 줄·기간 밖 날짜·두 번 나온 줄 · C 밤 마감 → 다음 날 확정 · O 오늘 주문현황 · Z 읽음 도장
 // 사용: node order-src/test/gw/collect-guard.mjs [H1 C2 …]
 import { open, AJAX_FAIL, FIRST, EMPTY, ALLMENU, G } from "./mock/world.mjs";
+const GWV = JSON.parse((await import("fs")).readFileSync(new URL("../../../gw-rel.json", import.meta.url), "utf8")).v; // 지금 판
 const W = await open(), ok = W.ok, test = W.test, same = (a, b) => JSON.stringify(a) === JSON.stringify(b), code = (r, k) => (r.P[k] || {}).code || "";
 const ALL = { "today-menu.html": ALLMENU }, FAST = { test: { settle: 300, emptyWait: 1200, again: 400 } }, NEW = { ...FAST, srv: "new" }, N002 = { __alias: { "menureport.html": "menureport-newpos-002.html" } };
 const ORD = { kind: "orders", from: "2026-10-28", to: "2026-11-11", src: "auto" }, OSCAN = { at: 5, from: "2026-10-27", to: "2026-11-10", days: 3, all: 1 }, it = (code, qty) => ({ code, name: "지어낸 품목", qty, unit: "PK", deliv: "2026-11-09" });
@@ -62,7 +63,7 @@ test("C1", async () => {
   const r = await theNight(), d = r.d;
   ok(r.st === "done" && d.nowSales.gross === DG - 60727 && d.nowSales.close === 1 && d.menuNow.close === 1 && same(d.menuNow.rows, d["menuDay." + D].rows) && d.setNow.close === 1 && d.setNow.cust === 290, `C1 마감 묶음 뒤 nowSales·menuNow·setNow 도 마감 값 (21:20 사본이 20시 값을 안 담게) (${r.sec.toFixed(0)}초)`, [r.text, d.nowSales, d.menuNow, d.setNow]);
   ok(same(r.opened, ["report.html", "menureport.html", "setsreport.html", "orderreport.html"]) && d.misOrderToday.day === D && d.misOrderToday.n === 1, "C1 낮에 못 읽은 오늘 주문현황은 마감 묶음 맨 뒤에 (메뉴·Set 이 21:20 사본보다 먼저)", [r.opened, d.misOrderToday]);
-  ok(["gross", "menu", "sets"].every((k) => same(r.P[k].days2, [D]) && same(r.P[k].ng, [D]) && cellOf(d, k).ng === 1 && cellOf(d, k).at > 0 && cellOf(d, k).src === "pc-close" && verOf(d, k) === "2.0.0"), "C1 새로 쓴 날마다 언제·누가·마감 직후 값인지 (parts → gwDays)", [r.P, (d.gwDays || {}).days]);
+  ok(["gross", "menu", "sets"].every((k) => same(r.P[k].days2, [D]) && same(r.P[k].ng, [D]) && cellOf(d, k).ng === 1 && cellOf(d, k).at > 0 && cellOf(d, k).src === "pc-close" && verOf(d, k) === GWV), "C1 새로 쓴 날마다 언제·누가·마감 직후 값인지 (parts → gwDays)", [r.P, (d.gwDays || {}).days]);
   ok(d.misSetScan.to === "2026-11-25" && d.misSetScan.at === 5, "Z1 사이가 빈 하루치 Set 으로는 '읽음' 도장을 앞당기지 않음 (4주 훑기가 빠진 날을 메움)", d.misSetScan);
 });
 const MJ = { from: D, to: D, src: "auto" };

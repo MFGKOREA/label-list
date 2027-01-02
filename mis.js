@@ -6,7 +6,7 @@
 //  자동 대기(mis-agent.js)가 불러오면 바로 실행하지 않고 window.__misFill(true)만 만들어 둠 → 폰에서 [MIS로 보내기] 누르면 확인창 없이 실행하고 결과를 돌려줌
 //  칸마다 어떻게 할지(넣기·MIS 따라가기·그대로 두기)와 넣기 전 확인은 모두 GWC(order-src/gw/core)에서만 정함
 (() => {
-var GWV = "2.0.0";
+var GWV = "2.0.1";
 /* <GW_CORE 00 10 20 30 72> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
 const DAY = 864e5;

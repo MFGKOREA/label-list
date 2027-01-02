@@ -6,7 +6,7 @@
 //  어느 단계에서 막히면 그 화면의 칸 이름·표 머리글과 값의 '모양'만 salesDiag에 적어 둠 → 고칠 때 씀 (확장은 다시 설치할 필요 없음)
 (async () => {
   if (window.__misSalesBusy) return; window.__misSalesBusy = true; // 대기 창에서는 같은 페이지에서 여러 번 실행됨
-  var GWV = "2.0.0";
+  var GWV = "2.0.1";
   /* <GW_CORE 00 10 30 73> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
 const DAY = 864e5;
@@ -402,7 +402,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   // 11/12 안정화: budget = 이 창에서 쓸 수 있는 시간(확장이 창을 연 지 12분이면 닫으므로 그 전에 스스로 마무리), q = 조회 하나를 기다리는 시간,
   //  settle = 요청이 끝난 뒤 결과가 비었다고 확정하기까지, emptyWait = 요청이 보이지 않을 때 빈 결과로 확정하기까지. (시험에서는 window.__salesTest로 줄여 씀)
   //  12/31: net = 시트 답 하나를 기다리는 시간, again = 빈 표가 나왔을 때 한 번 더 누르기 전 쉬는 시간, pick = 시트가 안 될 때 요청을 다시 물어보는 시간, note = 알림 서버를 기다리는 시간(다시 보내면 같은 알림이 두 번 가므로 길게)
-  const T = Object.assign({ budget: 10 * 60e3, total: 11 * 60e3, q: 45e3, settle: 500, emptyWait: 2500, retry: [1500, 4000], reserve: 15e3, net: 12e3, again: 1200, pick: 5 * 60e3, watch: 20e3, odd: 5e3, note: 45e3 }, window.__salesTest || {});
+  const T = Object.assign({ budget: 10 * 60e3, total: 11 * 60e3, q: 45e3, stuck: [4e3, 25e3], settle: 500, emptyWait: 2500, retry: [1500, 4000], reserve: 15e3, net: 12e3, again: 1200, pick: 5 * 60e3, watch: 20e3, odd: 5e3, note: 45e3 }, window.__salesTest || {});
   setTimeout(() => { window.__misSalesBusy = false; }, T.budget + 150e3);
   const API = "https://script.google.com/macros/s/AKfycbw56Q_Q3m0ZyZSHlAlRru2MZZ4-Lqj4tvfXFOfhH_YLi4HOiLn9Cj2yEbARK9LTk00t5Q/exec";
   const STORE = "1345090";
@@ -560,14 +560,24 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   //  rows 새 줄이 옴 · none 새로 불러왔는데 정말 0줄(또는 '자료가 없습니다') · same 요청은 끝났는데 표가 그대로(실패한 조회) · timeout 끝을 못 봄 · error 요청이 오류로 끝남 · login 로그인 화면이 섞임
   //  예전엔 same(표에 남은 앞 결과)과 error(0줄)를 '결과'로 받아들여 앞 날짜 줄이 다음 날짜로 들어가거나 0줄이 성공으로 적혔음
   //  다음 조회는 앞 요청이 다 끝난 뒤에만 보냄 → 늦게 온 앞 날짜 결과가 다음 날짜로 들어가는 일 방지
-  const loader = (W) => {
+  const loader = (W, calm) => {
     const $ = W.jQuery, d = W.document, G = tables($, d), { grids, raw, ref } = G;
     // 진행 중인 요청 수($.active). 화면에 늘 떠 있는 요청(세션 확인 등)이 있으면 그만큼은 빼고 봄 (처음 0.8초 동안의 가장 작은 값 = 바탕)
     let low = null;
     const rawActive = () => { try { return $.active || 0; } catch (e) { return 0; } };
     const calib = async () => { if (low !== null) return; let m = Infinity; for (let i = 0; i < 8; i++) { m = Math.min(m, rawActive()); await sleep(100); } low = m === Infinity ? 0 : m; };
-    const active = () => Math.max(0, rawActive() - (low || 0));
-    const idle = async (ms) => { await calib(); const t = mono(); while (active() > 0 && mono() - t < ms) await sleep(100); return active() === 0; };
+    const active = () => { const a = rawActive(); if (low !== null && a < low) low = a; return Math.max(0, a - (low || 0)); };
+    // 1/2: Set판매현황은 화면이 뜨고 조금 뒤에 안 끝나는 요청이 하나 남음 → 바탕을 일찍 재면 '앞 조회가 안 끝남'으로 45초씩 기다리기만 했음(1/1부터 매번 실패).
+    //  아직 아무것도 안 눌렀고 수가 그대로면 그만큼을 바탕으로 봄: 표에 줄이 이미 왔으면 stuck[0], 아니면 stuck[1] 뒤. calm = 누르기 전에 화면이 잠잠한지 지켜보는 시간(첫 자동 조회가 늦게 시작하는 화면)
+    const idle = async (ms) => {
+      await calib(); const t = mono(); let n = rawActive(), at = t;
+      for (;;) {
+        const a = rawActive(); if (a !== n) { n = a; at = mono(); } const same = mono() - at;
+        if (active() === 0 && (qn || !calm || same >= calm)) return true; if (mono() - t >= ms) return active() === 0;
+        if (!qn && active() > 0 && same >= T.stuck[grids().some((g) => raw(g).length) ? 0 : 1]) { low = a; return true; }
+        await sleep(100);
+      }
+    };
     // 화면의 요청이 어떻게 끝났는지: 오류·로그인 화면. 조회와 상관없이 늘 실패하는 주소(접속 기록 등)는 누르기 전에 본 것이라 뺌
     const ev = { on: false, n: 0, err: "", login: false }, noise = {}, path = (u) => str(u).split("?")[0];
     try {
@@ -607,7 +617,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
       }
       return end(ev.login ? "login" : ev.err ? "error" : "timeout");
     };
-    return { ...G, idle, arm, awaitLoad };
+    return { ...G, idle, arm, awaitLoad, state: () => ({ a: rawActive(), low, q: qn, sent: ev.n }) };
   };
 
   // ---------- 화면 열기 ----------
@@ -638,7 +648,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     orders: { t: "주문현황", leaf: /^주문\s*현황$/, body: /주문\s*현황/ },
     recv: { t: "입고현황", leaf: /^입고\s*현황$/, body: /입고\s*현황/ },
     xfer: { t: "매장간재고이동", leaf: /^매장\s*간\s*재고\s*이동$/, body: /재고\s*이동/ },
-    sets: { t: "Set판매현황", leaf: /^set\s*판매\s*현황$/i, body: /set\s*판매\s*현황/i },
+    sets: { t: "Set판매현황", leaf: /^set\s*판매\s*현황$/i, body: /set\s*판매\s*현황/i, calm: 2000 },
     linecheck: { t: "LineCheck현황", leaf: /^Line\s*Check\s*현황$/i, body: /Line\s*Check/i, tap: 1 },
   };
   // 화면을 열고 { W, $, d, L, btn } 을 줌. 못 열면 까닭 코드가 붙은 오류를 던짐. 다시 하는 종류(job.re)는 열려 있던 화면을 새로 띄움
@@ -659,11 +669,12 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
       if (stale.length && !(R = await waitFor(find, 3000))) for (const w of stale) try { w.location.reload(); } catch (e) {} // 같은 탭이 앞으로 나오기만 하는 MIS → 그 탭을 새로 불러옴
       R = R || await waitFor(find, 8000);
     }
+    if (!R && stale.length) { stale.forEach((w) => { try { delete w.__gwOld; } catch (e) {} }); R = find(); } // 1/2: 다시 불러오기가 안 먹혀 옛 화면이 그대로면 그 화면으로 조회 (결과가 새것인지는 loader 가 따로 봄)
     if (!R) throw loginOn() ? err("mislogin", `MIS 로그인 화면이 떠 있어 ${pre || "보고서 "}메뉴를 못 열었어요`) : err("menu", `${s.t} 메뉴를 못 열었어요${seen ? " (메뉴는 눌렀는데 화면이 안 뜸)" : ""}`);
     for (let k = 0; k < 60 && !(R.jQuery && dateInputs(R).length); k++) { await sleep(250); R = find() || R; } // 보고서 프레임이 다 그려질 때까지
     if (!R.jQuery) throw err("screen", `${pre || "보고서 "}화면에 jQuery가 없어요`);
     const btn = [...R.document.querySelectorAll("a, button, input[type=button], span.l-btn-text")].find((b) => /^조\s*회$/.test((b.textContent || b.value || "").trim()));
-    return { kind, t: s.t, pre, box: s.box || 1, W: R, $: R.jQuery, d: R.document, L: loader(R), btn: btn ? btn.closest("a, button, input") || btn : null };
+    return { kind, t: s.t, pre, box: s.box || 1, W: R, $: R.jQuery, d: R.document, L: loader(R, s.calm), btn: btn ? btn.closest("a, button, input") || btn : null };
   };
   // 조회일: 화면에 있던 값의 모양(2026-10-25 / 20261025 / 2026.10.25)에 맞춰 넣고, 정말 바뀌었는지 다시 읽어 봄
   const fmt = (iso, like) => (/^\d{8}$/.test(like) ? iso.replace(/-/g, "") : /^\d{4}\.\d\d\.\d\d$/.test(like) ? iso.replace(/-/g, ".") : /^\d{4}\/\d\d\/\d\d$/.test(like) ? iso.replace(/-/g, "/") : iso);
@@ -964,9 +975,18 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     const heads = (g) => arr(L.opt(g).columns).map((row) => row.map((c) => `${c.field || ""}=${GWC.colT(c)}${c.colspan ? "*" + c.colspan : ""}`)), aug = (v) => arr(v.rows).map((x) => ({ s: x.s, q: x.q })).concat([{ s: "#손님", q: v.cust }, { s: "#합계", q: v.tot }]);
     let probed = false, cols = null, use = null, hits = 0; const saveErr = [], chkBad = [], lone = []; let saveQ = Promise.resolve();
     const put = (day, v) => { saveQ = saveQ.then(() => set(keyOf(day), { at: v.at, ...(today ? { day, partial: 1 } : {}), cust: v.cust, tot: v.tot, rows: v.rows })).catch(() => { saveErr.push(day); }); };
+    const log = [], provenRow = async (day, mine) => {
+      let want = 0, other = 0; try { if (today) { const v = (await getK("nowSales")).nowSales || {}; want = v.day === day ? num(v.gross) : 0; other = await actOf(addDay(day, -1)); } else want = await actOf(day); } catch (e) { return null; }
+      const tol = today ? 0.05 : 0.005, near = (a, b) => b > 0 && Math.abs(a - b) <= b * tol; if (!(want > 0) || near(want, other)) return null;
+      for (const g of L.grids()) { const p = GWC.pickCols("sets", L.cols(g), lastUse("sets")), gc = L.cols(g).find((c) => /^GROSS_SALES$/i.test(c.field)); if (!p.ok || !gc) continue; const rows = L.raw(g), m = mine(rows, { use: p.use }); if (m.length === 1 && near(num(m[0][gc.field]), want)) return { ok: true, g, use: p.use, how: p.how, rows }; }
+      return null;
+    };
     const read = async (day) => {
-      step = "조회 " + day; const old = !today && fresh(have[keyOf(day)]) ? have[keyOf(day)] : null, mine = (rs, P) => rs.filter((x) => !GWC.grandRow(x) && cell(x, P.use.store) === STORE);
+      step = "조회 " + day; const t0 = mono(), old = !today && fresh(have[keyOf(day)]) ? have[keyOf(day)] : null, mine = (rs, P) => rs.filter((x) => !GWC.grandRow(x) && cell(x, P.use.store) === STORE);
       const r = await ask(S, { kind: "sets", day: 1, once: today, prev: old && (arr(old.rows).length || old.cust > 0) ? 1 : 0, set: () => setDates(S, day, day), count: (rs, P) => mine(rs, P).length });
+      // 1/2: 새 줄인지 못 가려 버려지던 결과 → 그 줄의 Gross 가 이 날 Gross(따로 읽은 값)와 맞을 때만 이 날 결과로 봄 (앞 날짜 줄이면 Gross 가 달라 안 걸림)
+      const how = r.how; if (!r.ok && /^(same|timeout|error)$/.test(how)) { const hit = await provenRow(day, mine); if (hit) Object.assign(r, { ok: true, none: 0, code: "", P: hit }, { rows: hit.rows }); }
+      if (log.length < 12) log.push({ day, how, ok: r.ok ? 1 : 0, code: r.code || "", n: r.n, seen: L.grids().map((g) => L.raw(g).length), ms: Math.round(mono() - t0), note: str(r.note).slice(0, 60), net: L.state() });
       if (!probed) { probed = true; await set("setProbe", { at: Date.now(), day, grids: L.grids().map((x) => ({ id: x.id || "", tree: L.isTree(x), cols: L.cols(x).map((c) => `${c.field}=${GWC.colT(c)}`), heads: heads(x), n: L.raw(x).length })) }).catch(() => {}); }
       if (!r.ok) return r.how === "login" ? "login" : r.how === "rows" ? "store" : r.code;
       if (r.none) { if (!today && (await actOf(day)) > 0) return r.how === "rows" ? "store" : "empty"; if (r.how === "rows") lone.push(day); return "none"; } // 매출이 있던 날이면 이 매장 줄이 없을 수 없음
@@ -984,7 +1004,8 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     const R = await dayLoop(days, read, (i, n) => `세트 ${i}/${n}일`);
     // 이 매장 줄이 없는 날: 다른 날은 읽혔으면(hits) 그날은 세트 없음으로 남김. 이틀 넘게 봤는데 한 날도 안 나오면 저장하지 않고 화면 모양만 남김(조회가 안 된 것일 수 있음)
     if (hits) R.none.filter((day) => !GWC.nightDays("sets", [day], Date.now()).length).forEach((day) => put(day, { at: Date.now(), cust: null, tot: 0, rows: [] }));
-    else if (days.length) await post({ action: "merge", key: "setProbe", patch: { diag: { at: Date.now(), days: days.length, empty: R.none.length, failed: Object.keys(R.bad).length, grids: L.grids().map((x) => ({ id: x.id || "", tree: L.isTree(x), n: L.raw(x).length })), dates: dateInputs(S.W).map((i) => $(i).datebox("getValue")), inputs: [...S.d.querySelectorAll("input, select")].filter((i) => i.type !== "password" && /store|stor|shop|str|매장|brand|area|sel|cmb|gubun|type/i.test(i.id + i.name)).map((i) => `${i.tagName.toLowerCase()}#${i.id || "-"}=${safeVal(i.value)}`).slice(0, 12) } } }).catch(() => {});
+    else if (days.length) await post({ action: "merge", key: "setProbe", patch: { log, diag: { at: Date.now(), days: days.length, empty: R.none.length, failed: Object.keys(R.bad).length, grids: L.grids().map((x) => ({ id: x.id || "", tree: L.isTree(x), n: L.raw(x).length })), dates: dateInputs(S.W).map((i) => $(i).datebox("getValue")), inputs: [...S.d.querySelectorAll("input, select")].filter((i) => i.type !== "password" && /store|stor|shop|str|매장|brand|area|sel|cmb|gubun|type/i.test(i.id + i.name)).map((i) => `${i.tagName.toLowerCase()}#${i.id || "-"}=${safeVal(i.value)}`).slice(0, 12) } } }).catch(() => {});
+    if (hits) await post({ action: "merge", key: "setProbe", patch: { log } }).catch(() => {});
     await saveQ; const bad = [...new Set(Object.keys(R.bad).concat(saveErr))], ok = R.ok.filter((x) => !saveErr.includes(x)).length, none0 = !hits && !today && R.none.length && days.length > 1;
     const chk = [...new Set(chkBad)].sort(), text = `${today ? "Set판매현황(오늘) " : "Set판매현황 "}${ok}일 저장` + (hits && R.none.length ? ` · 세트 판매 없음 ${R.none.length}일` : "") + (!hits && R.none.length ? ` · 이 매장 줄이 ${days.length > 1 ? "한 번도 " : ""}안 나옴(${today ? "영업 중엔 잠겨 있을 수 있음 · " : ""}저장 안 함)` : "") + (R.hung ? " · MIS가 응답하지 않아 멈췄어요" : "") + (bad.length ? ` · 못 받은 날 ${badT(R, bad)}` : "") + (R.rem.length ? ` · 남은 ${R.rem.length}일은 다음에` : "") + (days.length ? "" : " · 새로 받을 날 없음") +
       (chk.length ? ` · ⚠ 세트 합계 다른 날 ${chk.map(mdOf).join(", ")} (${SUM_BLOCK ? "저장 안 함, " : ""}MIS 화면 확인)` : "");

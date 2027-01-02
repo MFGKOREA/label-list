@@ -2,6 +2,7 @@
 //  N1~N6 서버 멈춤·500·HTML·답만 잃음 · N7 라인체크 알림 · N8 종류별 결과 · N9 모르면서 '없음'으로 안 적음 · K1~K3 맡기(새 서버 claim / 옛 서버) · L1~L2 쓰기 표(tk)와 잠금 · Y1~Y4 발주가 먼저
 // 사용: node order-src/test/gw/collect-net.mjs [N1 K1 …]
 import { open, ALLMENU, FIRST, EMPTY, G } from "./mock/world.mjs";
+const GWV = JSON.parse((await import("fs")).readFileSync(new URL("../../../gw-rel.json", import.meta.url), "utf8")).v; // 지금 판
 const W = await open(), ok = W.ok, test = W.test, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ALL = { "today-menu.html": ALLMENU }, FAST = { test: { settle: 300, emptyWait: 1200, again: 400 } }, ORD = { kind: "orders", from: "2026-10-28", to: "2026-11-11", src: "auto" }; // 기다리는 시간(12초)은 실제 값 그대로
 const good = (r) => r.st === "done" && ((r.d["misOrder.2026-11-07"] || {}).rows || []).length === 2 && ((r.d["misOrder.2026-11-10"] || {}).rows || []).length === 1 && (r.d.misOrderScan || {}).to === "2026-11-11";
@@ -46,7 +47,7 @@ test("N9", async () => { // 0줄인데 그날 매출이 있었는지를 시트�
 // ---------- K. 맡기 ----------
 const two = async (w) => { w.put("salesPush", { id: w.now(), at: w.now(), status: "pending", ...ORD }); const p = await Promise.all([w.page("today-main.html"), w.page("today-main.html")]); await Promise.all(p.map((x) => w.go(x))); for (let i = 0; i < 240 && !/done|error/.test((w.kv().salesPush || {}).status); i++) await p[0].waitForTimeout(250); await p[0].waitForTimeout(2500); await Promise.all(p.map((x) => x.close())); return { d: w.kv(), st: w.kv().salesPush.status, text: w.kv().salesPush.text, n: w.opened.filter((x) => x === "orderreport.html").length }; };
 test("K1", async () => {
-  const w = await W.world(ALL, { ...FAST, srv: "new", net: (b) => (b && b.action === "claim" ? { hang: 1500 } : null) }), r = await two(w), cl = w.posts.filter((b) => b.action === "claim" && b.key === "salesPush" && b.by !== "probe"); ok(good(r) && r.n === 1 && cl.length === 2 && new Set(cl.map((b) => b.by)).size === 2 && r.d.salesPush.sv === "2.0.0", "K1 새 서버: 두 창이 같이 떠도 claim 으로 한 창만 읽음", [r.st, r.n, cl]); await w.close();
+  const w = await W.world(ALL, { ...FAST, srv: "new", net: (b) => (b && b.action === "claim" ? { hang: 1500 } : null) }), r = await two(w), cl = w.posts.filter((b) => b.action === "claim" && b.key === "salesPush" && b.by !== "probe"); ok(good(r) && r.n === 1 && cl.length === 2 && new Set(cl.map((b) => b.by)).size === 2 && r.d.salesPush.sv === GWV, "K1 새 서버: 두 창이 같이 떠도 claim 으로 한 창만 읽음", [r.st, r.n, cl]); await w.close();
 });
 test("K2", async () => {
   const w = await W.world(ALL, { ...FAST, net: (b) => (b && b.action === "merge" && b.patch && b.patch.status === "running" ? { hang: 800 } : null) }), r = await two(w), cl = w.posts.filter((b) => b.action === "merge" && b.patch && b.patch.status === "running"); ok(good(r) && r.n === 1 && cl.length === 2, "K2 옛 서버(claim 모름): 예전 방식(적고 1초 뒤 다시 보기)으로 한 창만 읽음", [r.st, r.n, cl]); await w.close();

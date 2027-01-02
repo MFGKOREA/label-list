@@ -81,7 +81,7 @@ export async function open() {
       if (n === "ok200") return r.fulfill({ status: 200, contentType: "application/json", body: '{"result":"fail"}' }); /* 답은 200인데 내용은 실패 — 화면이 표를 안 바꿈 */
       if (n === "login") return r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: '<html><title>로그인</title><form><input name="userid"><input type="password" name="pw"></form></html>' });
       const f = MOCK + "/" + ((inject.__alias || {})[n] || n); if (!fs.existsSync(f)) return r.fulfill({ status: 404, body: "" });
-      if (inject[n]) return r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: inject[n](fs.readFileSync(f, "utf8")) });
+      if (inject[n]) { const b = inject[n](fs.readFileSync(f, "utf8")); return b && b.status ? r.fulfill(b) : r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: b }); } /* { status: 204 } = 다시 불러와도 옛 화면이 그대로 남음 */
       r.fulfill({ path: f, contentType: n.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8" });
     });
     await ctx.route("https://mfgkorea.github.io/label-list/mis-sales.js*", (r) => r.fulfill({ path: o.js || JS, contentType: "text/javascript" }));
