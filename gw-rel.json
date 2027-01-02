@@ -1,18 +1,18 @@
 {
-  "v": "2.0.1",
-  "at": "2027-01-02 11:28",
+  "v": "2.0.2",
+  "at": "2027-01-02 12:21",
   "files": {
-    "mis.js": "265ae25faa8f8821f2296f625f36baecf1043bb3ba6f8b076503d15aa54c8c52",
-    "mis-agent.js": "8b9a07a438919282c78c5d6b326f55cdc8c2d24b5d765bb68ed6291b1e0333ec",
-    "mis-sales.js": "ce261dc73b5402adaab43d5f65b04674b5b179f8073379b85b83e434a492e49f",
+    "mis.js": "502b7a62d702ab58002b1e49c60401224b6a82d288a7c27dd40171232d2d2019",
+    "mis-agent.js": "206be2cb315093b9e899dc5b4be164ea0a05ad9cef1d8eaf5dcda4c16f4b29f4",
+    "mis-sales.js": "6fd6255c9cfd11cbc51a7607c5ae1c7a06e524622122f31e99f729bd44c8e723",
     "gw-plan.json": "79743be89baabd4ee58bdf859c63f77f22b87472a21ca5839b3f7288e9f601c4"
   },
   "prev": {
-    "v": "2.0.0",
-    "at": "2026-12-31 23:27",
-    "mis.js": "3e83169a726748df075ef75b8d010988aabad03409c68e3a54a8c95fa8e3a405",
-    "mis-agent.js": "f2fb1b8107ab39d56206a800b46e4789e038d0ced746c9649763661d42445712",
-    "mis-sales.js": "68e18d4be408d6d820e22798430dc3da8a2de491b18a2c2020b84079652d89e7",
+    "v": "2.0.1",
+    "at": "2027-01-02 11:28",
+    "mis.js": "265ae25faa8f8821f2296f625f36baecf1043bb3ba6f8b076503d15aa54c8c52",
+    "mis-agent.js": "8b9a07a438919282c78c5d6b326f55cdc8c2d24b5d765bb68ed6291b1e0333ec",
+    "mis-sales.js": "ce261dc73b5402adaab43d5f65b04674b5b179f8073379b85b83e434a492e49f",
     "gw-plan.json": "79743be89baabd4ee58bdf859c63f77f22b87472a21ca5839b3f7288e9f601c4"
   }
 }

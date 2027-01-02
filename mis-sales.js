@@ -6,7 +6,7 @@
 //  어느 단계에서 막히면 그 화면의 칸 이름·표 머리글과 값의 '모양'만 salesDiag에 적어 둠 → 고칠 때 씀 (확장은 다시 설치할 필요 없음)
 (async () => {
   if (window.__misSalesBusy) return; window.__misSalesBusy = true; // 대기 창에서는 같은 페이지에서 여러 번 실행됨
-  var GWV = "2.0.1";
+  var GWV = "2.0.2";
   /* <GW_CORE 00 10 30 73> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
 const DAY = 864e5;
@@ -591,13 +591,14 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     const heard = () => { const t = notes().slice(nAt).concat(boxes().filter((b) => !oldBox.has(b)).map((b) => b.textContent)); for (const s of t) { const k = GWC.noticeOf(s); if (k) return { k, t: GWC.mask(s, 80) }; } return null; };
     // 표시: 줄 목록이 새것인지(ref) · 첫 줄에 보이지 않는 표를 달아 두고 그대로 남았는지(같은 목록을 고쳐 쓰는 화면) · 둘 다 못 쓰면 첫 줄·끝 줄 글로 견줌
     let qn = 0;
-    const sig = (a) => { const one = (r) => JSON.stringify(r, (k, v) => (k && v && typeof v === "object" ? undefined : v)); try { return arr(a).length + (arr(a).length ? one(a[0]) + one(a[a.length - 1]) : ""); } catch (e) { return ""; } };
+    //  1/2: 나무 표는 묶음 줄이 늘 그대로고 매장 줄(자식)만 바뀜 → 첫 줄만 보면 '그대로'로 잘못 봄(Set판매현황 1/1~1/2 실패). 그래서 펼친 줄 모두를 봄
+    const sig = (rs) => { const one = (r) => JSON.stringify(r, (k, v) => (k && v && typeof v === "object" ? undefined : v)); try { return rs.length + (rs.length ? (rs.length > 400 ? [rs[0], rs[rs.length - 1]] : rs).map(one).join("") : ""); } catch (e) { return ""; } };
     const mark = (g) => {
-      const a = ref(g), one = arr(a)[0], s = { g, a, stable: ref(g) === a, sig: sig(a), mark: 0 };
-      if (isObj(one)) { try { Object.defineProperty(one, "__gwq", { value: qn, configurable: true, writable: true, enumerable: false }); } catch (e) {} const x = arr(ref(g))[0]; if (x && x.__gwq === qn) s.mark = qn; }
+      const a = ref(g), rs = raw(g), one = rs[rs.length - 1], s = { g, a, stable: ref(g) === a, sig: sig(rs), mark: 0 };
+      if (isObj(one)) { try { Object.defineProperty(one, "__gwq", { value: qn, configurable: true, writable: true, enumerable: false }); } catch (e) {} const again = raw(g), x = again[again.length - 1]; if (x && x.__gwq === qn) s.mark = qn; }
       return s;
     };
-    const fresh = (s) => { const a = ref(s.g), one = arr(a)[0]; if (s.stable && a !== s.a) return true; if (s.mark) return !one || one.__gwq !== s.mark; return sig(a) !== s.sig; };
+    const fresh = (s) => { const a = ref(s.g), rs = raw(s.g), one = rs[rs.length - 1]; if (s.stable && a !== s.a) return true; if (s.mark && (!one || one.__gwq !== s.mark)) return true; return sig(rs) !== s.sig; };
     const arm = () => { qn++; Object.assign(ev, { on: true, n: 0, err: "", login: false }); nAt = notes().length; boxes().forEach((b) => oldBox.add(b)); return grids().map(mark); };
     const gone = () => { try { return W.closed || W.document !== d; } catch (e) { return true; } };
     // want(표) = 볼 표만 고르는 함수 (요약 표가 먼저 채워지는 화면에서 품목 표를 기다림). 없으면 아무 표나. quick = 이만큼 지나도 요청이 하나도 안 나가면 '아무 일도 없었음'(same)으로 끝냄
@@ -621,7 +622,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   };
 
   // ---------- 화면 열기 ----------
-  const isMenu = (w) => { try { return !!w.document.querySelector(".tree-title") || /LeftFrame/i.test(w.location.href); } catch (e) { return true; } };
+  const isMenu = (w) => { try { return [...w.document.querySelectorAll(".tree-title")].some((e) => !e.closest(".datagrid, .datagrid-view")) || /LeftFrame/i.test(w.location.href); } catch (e) { return true; } };
   const dateInputs = (w) => { try { const $w = w.jQuery; return $w ? [...w.document.querySelectorAll("input")].filter((i) => $w(i).data("datebox")) : []; } catch (e) { return []; } };
   const bodyHas = (w, re) => { try { return re.test(w.document.title + " " + (w.document.body ? w.document.body.innerText.slice(0, 3000) : "")); } catch (e) { return false; } };
   const waitFor = async (fn, ms) => { for (let k = 0; k < ms / 200; k++) { const r = fn(); if (r) return r; await sleep(200); } return null; };
@@ -977,8 +978,8 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     const put = (day, v) => { saveQ = saveQ.then(() => set(keyOf(day), { at: v.at, ...(today ? { day, partial: 1 } : {}), cust: v.cust, tot: v.tot, rows: v.rows })).catch(() => { saveErr.push(day); }); };
     const log = [], provenRow = async (day, mine) => {
       let want = 0, other = 0; try { if (today) { const v = (await getK("nowSales")).nowSales || {}; want = v.day === day ? num(v.gross) : 0; other = await actOf(addDay(day, -1)); } else want = await actOf(day); } catch (e) { return null; }
-      const tol = today ? 0.05 : 0.005, near = (a, b) => b > 0 && Math.abs(a - b) <= b * tol; if (!(want > 0) || near(want, other)) return null;
-      for (const g of L.grids()) { const p = GWC.pickCols("sets", L.cols(g), lastUse("sets")), gc = L.cols(g).find((c) => /^GROSS_SALES$/i.test(c.field)); if (!p.ok || !gc) continue; const rows = L.raw(g), m = mine(rows, { use: p.use }); if (m.length === 1 && near(num(m[0][gc.field]), want)) return { ok: true, g, use: p.use, how: p.how, rows }; }
+      const near = (a, b, t) => b > 0 && Math.abs(a - b) <= b * t; if (!(want > 0)) return null; /* 오늘: 그새 더 팔릴 수 있어 조금 전 값 이상이면 받고, 어제 줄이면 안 받음 */ const fits = (v) => (today ? v >= want * 0.95 && v <= want * 1.3 + 1e6 && !(near(v, other, 0.02)) : near(v, want, 0.005));
+      for (const g of L.grids()) { const p = GWC.pickCols("sets", L.cols(g), lastUse("sets")), gc = L.cols(g).find((c) => /^GROSS_SALES$/i.test(c.field)); if (!p.ok || !gc) continue; const rows = L.raw(g), m = mine(rows, { use: p.use }); if (m.length === 1 && fits(num(m[0][gc.field]))) return { ok: true, g, use: p.use, how: p.how, rows }; }
       return null;
     };
     const read = async (day) => {
