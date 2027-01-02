@@ -2806,6 +2806,7 @@ dialog.chat::backdrop { background: rgba(0, 0, 0, .35); }
     <div class="st-h">매장 PC · 알림</div>
     <div class="st-group">
       <button type="button" class="st-row" data-go="report:hlth"><span class="st-ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></svg></span><span class="st-t"><b>GW 상황판</b><small id="stPc"></small></span><em class="st-badge" id="stPcB" hidden></em><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>
+      <div class="st-row" id="stAuto"><span class="st-ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span class="st-t"><b>14:20 자동 전송</b><small id="stAutoS"></small></span><button type="button" class="sw" role="switch" aria-checked="true" id="stAutoSw" aria-label="14:20 자동 전송"><i></i></button></div>
       <button type="button" class="st-row" data-go="alerts"><span class="st-ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg></span><span class="st-t"><b>라인체크 알림</b><small id="stLc"></small></span><em class="st-badge" id="stLcB" hidden></em><svg class="chev" width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"/></svg></button>
     </div>
 
@@ -3037,7 +3038,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = OrderPipe;
 (() => {
   "use strict";
   // GW 공통 규칙: 서버·매장 PC와 같은 판단을 쓰게 order-src/gw/core 를 tools/gw_core.py 가 아래에 넣음 (손으로 고치지 않음) → GWC.이름
-  /* <GW_CORE 00 10 20 30 40 50 60 74> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
+  /* <GW_CORE 00 10 20 30 40 50 60 70 74 77> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
 const DAY = 864e5;
 const KST = 9 * 3600e3;
@@ -3459,7 +3460,7 @@ const blankRun = (k, p) => p.status === "done" && /^(orders|recv|xfer)$/.test(k)
 function runsOf(key, v, now) {
   if (!isObj(v) || !/^(done|error)$/.test(str(v.status))) return [];
   const t1 = v.doneAt || now, t0 = v.startAt || v.at || t1;
-  if (key === "misPush") return [{ id: v.id, k: v.mode === "check" ? "check" : "push", src: "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
+  if (key === "misPush") return [{ id: v.id, k: v.mode === "check" ? "check" : "push", src: v.auto ? "srv-auto" : "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
   const kinds = isObj(v.parts) ? Object.keys(v.parts).filter((k) => isObj(v.parts[k]) && v.parts[k].doneAt >= (v.startAt || v.at || 0)) : []; /* 시작한 때와 끝난 때는 같은 PC 시계 (누른 때는 폰 시계라 앞서면 방금 읽은 것이 빠졌음) */
   if (!kinds.length) return [{ id: v.id, k: v.kind || "gross", src: v.src, t0: t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.days, v: v.sv, d: v.to, bf: v.bf }];
   let a = t0; return kinds.sort((x, y) => v.parts[x].doneAt - v.parts[y].doneAt).map((k) => { const p = v.parts[k], ok = p.status === "done" && !blankRun(k, p), one = { id: v.id, k: k, src: v.src, t0: p.startAt || a, t1: p.doneAt, ok: ok, c: p.code, s: ok ? "" : p.text, n: p.n != null ? p.n : p.days, v: v.sv, d: p.to || (k === (v.kind || "gross") ? v.to : ((v.also || {})[k] || {}).to) || v.to, bf: k === (v.kind || "gross") ? v.bf : 0 }; a = p.doneAt; return one; });
@@ -3696,8 +3697,8 @@ function lockNeed(b, cur) {
   if (/^input\./.test(k)) return ["phone", "pc", "helper"];
   if (k === "misKnown") return ["pc", "phone", "helper"];
   if (k === "invPush" || (k === "salesPush" && ((str(v.status) === "pending" && v.kind === "stockreg") || (isObj(v.also) && v.also.stockreg)))) return ["phone", "helper"]; /* 실사재고등록(12/31)은 조회가 아니라 MIS 에 재고를 씀 */
-  if (/^master\./.test(k) || k === "btnLock") return ["phone", "helper"];
-  if (/^gw(Runs|Days|Learn|Push|Lock)/.test(k)) return a === "set" && b.value === null ? ["phone", "helper"] : ["server"]; /* 통째로 지우기만: 배운 것이 틀렸을 때 다시 배우게 */
+  if (/^master\./.test(k) || k === "btnLock" || k === "gwAutoCfg") return ["phone", "helper"];
+  if (/^gw(Runs|Days|Learn|Push|Lock|Auto$)/.test(k)) return a === "set" && b.value === null ? ["phone", "helper"] : ["server"]; /* 통째로 지우기만: 배운 것이 틀렸을 때 다시 배우게 */
   return [];
 }
 function lockOk(b, who, cur) { const n = lockNeed(b, cur); return !n.length || n.indexOf(who || "") >= 0; }
@@ -3798,7 +3799,9 @@ const appAgo = (t) => t.replace(/(\d+)시간(?: \d+분)? 전/g, (m, h) => (h >= 
 const appSig = (D, now) => { const at = pcAt(D); return at ? appAgo(ago(now - at)) : "없음"; };
 const appOn = (D, now) => now - pcAt(D) < 20 * 60e3;
 function appLine(D, now, o) {
-  const x = o || {}, ms = x.ms || {}, p = ms.p, t = kst(now), L = appLn, F = (...a) => appFit(x.room || 150, x.wide, a); if (!p) return appIdle(D, now, x, F);
+  const x = o || {}, ms = x.ms || {}, p = ms.p, t = kst(now), L = appLn, F = (...a) => appFit(x.room || 150, x.wide, a), au = ms.st === "run" || ms.st === "wait" ? null : autoHeld(D, t.day);
+  if (au) return L("auto", arr(au.hold).length ? F(`⚠ 자동 전송 안 함 · 확인 ${au.hold.length}개`, `⚠ 자동 전송 멈춤 ${au.hold.length}개`) : F(`⚠ 자동 전송 안 함 · ${au.why}`, "⚠ 자동 전송 안 함"), "bad", 1);
+  if (!p) return appIdle(D, now, x, F);
   const hm = hhmm(p.doneAt || now), sv = +p.saved || 0, tot = +p.total || 0, cnt = tot ? `${sv}/${tot}개` : p.saved == null ? "" : `${sv}개`, chk = p.mode === "check", k = str(p.code) || code(p.text), sig = appSig(D, now);
   if (ms.st === "run" || ms.st === "wait") {
     if (p.status === "cancel") return L("cancel", F("취소하는 중 · 넣던 그룹까지만", "취소하는 중"), "run");
@@ -3864,6 +3867,10 @@ function appSheet0(D, now, o) {
   const sig = () => put("매장 PC 마지막 신호", at ? `${kst(at).day === kst(now).day ? "" : mdw(kst(at).day) + " "}${hhmm(at)} (${appAgo(ago(now - at))})` : "받은 적 없음");
   /* 전송이 없을 때의 알림 */
   if (k === "pcoff" || k === "pre") { const c = precheck(D, now, v); put("까닭", c.why); put("아직 안 들어온 자료", appData(x.H || health(D, now, v)).map((r) => APP_T[r.k] || r.t).join(" · ")); return Object.assign(out, { head: c.text, do: left > 150 ? appDo(c.k, left).replace(/\. (급하면|다른 PC에서) [^.]*$/, "") : appDo(c.k, left), left: left, copy: 1 }); } /* 이른 아침에는 고칠 틈이 있음 */
+  if (k === "auto") { /* 14:20 자동 전송이 멈춘 까닭 (1/2) */
+    const g = autoHeld(D, kst(now).day); arr(g.hold).forEach((h) => put(`${h.n} ${h.q}`, h.why)); if (!arr(g.hold).length) put("까닭", g.why);
+    return Object.assign(out, { head: `${hhmm(g.at)} 자동 전송을 안 했어요`, do: left > 0 ? "수량을 고치거나, 맞으면 [다시 보내기]를 눌러 주세요" : "주문 마감이 지났어요. MIS 주문현황을 확인해 주세요", left: left, copy: 1, again: left > 0 ? 1 : 0 });
+  }
   if (/^(data|close|ver)$/.test(k)) {
     const H = x.H || health(D, now, v), rs = k === "data" ? appData(H) : H.rows.filter((r) => r.k === (k === "ver" ? "pc" : "close")); rs.forEach((r) => put(`${APP_T[r.k] || r.t} · ${r.v}`, r.why)); if (k === "data") put("발주 추천", "들어온 날까지의 자료로 계산해요");
     const g = k === "close" ? runStat(D.gwRuns, now).gross : null; if (g && g.c && kst(g.lastBad).day === kst(now).day) put("까닭", `${hhmm(g.lastBad)} ${codeOf(g.c).t}`);
@@ -3929,7 +3936,64 @@ function appLock(log, now) {
   Object.keys(isObj(log) ? log : {}).forEach((d) => { if (isDay(d) && d >= from) Object.keys(log[d] || {}).forEach((k) => { const t = (APP_L.find((x) => x[0].test(k)) || ["", "그 밖"])[1], q = n0(log[d][k]); by[t] = (by[t] || 0) + q; n += q; }); });
   return { n: n, rows: Object.keys(by).map((t) => ({ t: t, n: by[t] })).sort((a, b) => b.n - a.n) };
 }
-return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, holdOf, gapsOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, unsent, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate, appCode, appCodes, appTable, appRanges, appPlan, appReq, appBase, appLast, appDiff, appSlow, appNote, appFin, appBad, appAfter, appW, appFit, APP_C, appLn, appAgo, appSig, appOn, appLine, appNil, appPast, APP_S, appData, appIdle, appPol, appDo, APP_TEL, appBtn, appNo, appList, appSplit, appMiss, appRemain, appPairs, appSheet, appSheet0, appHist, APP_T, APP_P, appHealth, APP_L, appLock };
+const AUTO = { from: 14 * 60 + 20, to: 14 * 60 + 26, quiet: 45e3, days: 60 };
+const autoOn = (D) => !(isObj(D && D.gwAutoCfg) && D.gwAutoCfg.off);
+function autoUnit(r, n, d) {
+  const x = r || {}, w = x.swap && x.swap.at ? x.swap : null, k = w ? n0(d < w.at ? x.mult : w.mult) : n0(x.mult) > 0 && (!x.from || d >= x.from) ? n0(x.mult) : 0, m = /(\d+)\s*(?:개|pk|ea|병)?\s*단위/i.exec(str(n));
+  return k > 0 ? k : m && +m[1] > 1 ? +m[1] : 1;
+}
+function autoHist(D, d) {
+  const h = {}, from = addDay(d, -AUTO.days);
+  Object.keys(D || {}).filter((k) => /^input\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(6) < d && k.slice(6) >= from).sort().forEach((k) => { const x = D[k]; if (isObj(x)) Object.keys(x).forEach((n) => { const q = isObj(x[n]) ? n0(x[n].o) : 0; if (q > 0) (h[n] = h[n] || []).push(q); }); });
+  return h;
+}
+function autoWhy(m, q, rec, h) {
+  const a = arr(h).slice(-8), s = a.slice().sort((x, y) => x - y), f = (x) => Math.round(x * 10) / 10;
+  if (m > 1 && Math.abs(q / m - Math.round(q / m)) > 1e-9) return `${m}개 단위인데 ${q}`;
+  if (a.length >= 3) {
+    const mx = s[s.length - 1], md = s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+    if (q >= 1.5 * mx && q >= 2 * md && q - mx >= 2 && (rec == null || q >= 1.5 * rec)) return `지난 최대 ${f(mx)}보다 많음`;
+    if (rec >= 3 && md >= 3 && q <= Math.min(rec, md) / 3 && Math.min(rec, md) - q >= 4) return `추천 ${f(rec)} · 평소 ${f(md)}보다 적음`;
+    return "";
+  }
+  return rec > 0 && q >= 3 * rec && q - rec >= 4 ? `추천 ${f(rec)}의 ${f(q / rec)}배` : "";
+}
+function autoUsed(D, d) {
+  const u = {}, ks = Object.keys(D || {}).filter((k) => /^ledgerMis\.\d{4}-\d\d$/.test(k) && k.slice(10) <= d.slice(0, 7) && isObj(D[k]) && arr(D[k].rows).length).sort().slice(-3);
+  ks.forEach((k) => D[k].rows.forEach((r) => { if (r && r.code && (n0(r.usage) > 0 || n0(r.theo) > 0)) u[str(r.code)] = 1; })); return ks.length ? u : null;
+}
+function autoCheck(D, d) {
+  const inp = D["input." + d] || {}, cfg = D.itemCfg || {}, T = appTable([].concat(arr((D["master.foh"] || {}).rows), arr((D["master.order"] || {}).rows)), d), rg = appRanges(D, T, d), pl = appPlan(T, inp, d, { known: D.misKnown, rg: rg }), h = autoHist(D, d), used = autoUsed(D, d), hid = arr(D.hide), seen = {}, hold = [], food = {}; let last = 0;
+  if (used) Object.keys(T.by).forEach((n) => { if (appCodes(T.by[n]).some((c) => used[c])) food[str(T.by[n].vendor)] = 1; }); /* 수불부에 품목이 하나라도 있는 업체 = 식자재 업체 */
+  const put = (n, q, why) => { if (why && !seen[n]) { seen[n] = 1; hold.push({ n: n, q: q, why: why }); } };
+  pl.stop.forEach((x) => put(x.name, x.q, x.why)); pl.nocode.forEach((x) => put(x.name, x.q, T.by[x.name] ? "품목코드 없음" : "품목표에 없는 품목"));
+  Object.keys(inp).forEach((n) => {
+    const v = inp[n]; if (!isObj(v) || n === "_at") return; if (isObj(v._at)) last = Math.max(last, +v._at.o || 0, +v._at.qok || 0); /* 발주 칸만 봄: 재고·추천은 앱이 스스로 고쳐 적기도 함 */
+    const q = n0(v.o), r = T.by[n] || {}, rec = num(v.r); if (!(q > 0)) return;
+    if (r.off || hid.indexOf(n) >= 0 || (isObj(cfg[n]) && cfg[n].hide)) return put(n, q, "안 쓰는 품목"); if (v.qok != null && n0(v.qok) === q) return; /* [맞아요] 누른 수량 */
+    put(n, q, autoWhy(autoUnit(r, n, d), q, rec.ok && rec.v != null ? rec.v : null, h[n]));
+    if (h[n] || arr(rg[appCode(r, d)]).length) return; /* 시킨 적 없는 품목: 식자재는 수불부에 쓴 기록이 있어야 통과, 수불부에 없는 소모품·세제 업체는 적은 수(5개까지)만 통과 */
+    if (!used || !food[str(r.vendor)] ? q > 5 : !appCodes(r).some((c) => used[c])) put(n, q, "최근에 시키거나 쓴 적 없는 품목");
+  });
+  pl.warn.filter((w) => w.k !== "nocode").forEach((w) => { const v = inp[w.name] || {}; if (!(v.qok != null && n0(v.qok) === n0(v.o))) put(w.name, w.q, w.why); });
+  pl.zero.forEach((z) => put(z.name, 0, `MIS에 ${z.q || "있던 것"} → 0으로 지움`));
+  return { hold: hold, pl: pl, rg: rg, last: last };
+}
+function autoPush(D, now) {
+  const t = kst(now), d = t.day, p = D.misPush || {}, g = D.gwAuto || {}, st = str(p.status), R = (k, why, x) => Object.assign({ do: k, why: why }, x);
+  if (!autoOn(D) || t.dow === 0 || t.hm < AUTO.from || t.hm > AUTO.to || (g.day === d && g.st !== "hold")) return R("", "");
+  if (p.date === d && /^(pending|running|cancel)$/.test(st)) return R("wait", "보내는 중");
+  const c = autoCheck(D, d); if (g.day === d && c.last <= (+g.at || 0)) return R("wait", "멈춘 뒤 고친 것이 없음"); /* 멈췄어도 14:26 안에 고치거나 [맞아요]를 누르면 다시 봄 */
+  const n = c.pl.lines.length; if (!n && !c.hold.length) return R("wait", "넣은 발주가 없음");
+  const q = appReq(c.pl, d, c.rg, c.pl.warn.filter((w) => w.k !== "nocode").map((w) => w.code)), df = appDiff(appLast(D, d), q, now); if (df && !df.n) return R("skip", "이미 보냄", { n: n });
+  if (p.date === d && st === "error" && p.unsure) return R("hold", "앞 전송이 어디까지 들어갔는지 모름", { n: n, hold: [] });
+  if (p.date === d && st === "error" && str(p.code) === "cancel" && c.last <= (+p.doneAt || 0)) return R("hold", "직접 취소한 전송", { n: n, hold: [] });
+  if (now - c.last < AUTO.quiet) return t.hm < AUTO.to ? R("wait", "입력하는 중") : R("hold", "14:26까지 입력하는 중", { n: n, hold: [] });
+  return c.hold.length ? R("hold", `확인할 품목 ${c.hold.length}개`, { n: n, hold: c.hold }) : R("send", "", { n: n, req: q, hold: [] });
+}
+const autoNote = (r, d, now, id) => Object.assign({ day: d, at: now, st: r.do, why: r.why, n: r.n || 0, hold: arr(r.hold).slice(0, 20) }, id ? { id: id } : {});
+const autoHeld = (D, d) => { const g = D.gwAuto || {}, p = D.misPush || {}; return g.day === d && g.st === "hold" && !(p.date === d && +p.at > g.at) ? g : null; };
+return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, holdOf, gapsOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, unsent, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate, appCode, appCodes, appTable, appRanges, appPlan, appReq, appBase, appLast, appDiff, appSlow, appNote, appFin, appBad, appAfter, appW, appFit, APP_C, appLn, appAgo, appSig, appOn, appLine, appNil, appPast, APP_S, appData, appIdle, appPol, appDo, APP_TEL, appBtn, appNo, appList, appSplit, appMiss, appRemain, appPairs, appSheet, appSheet0, appHist, APP_T, APP_P, appHealth, APP_L, appLock, AUTO, autoOn, autoUnit, autoHist, autoWhy, autoUsed, autoCheck, autoPush, autoNote, autoHeld };
 })();
 /* </GW_CORE> */
   const $ = (id) => document.getElementById(id);
@@ -4173,7 +4237,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     if (/^soldout\./.test(key)) return; // 품절 기록(11/15)은 계산에 안 씀
     if (/^(learnlog|learnsnap|misAgent|misPush|salesPush|collectLog|misWarm|boardMemo|boardChat|orderKBInfo)$/.test(key)) { if (/^board/.test(key)) setTimeout(renderMemo, 0); if (key === "boardChat") setTimeout(renderChat, 0); /* 12/13 클로드 답이 동기화로 와도 채팅창을 다시 그림(메모 고치는 중에도) */ return; } /* 12/3 렉: 학습 기록·PC 신호·GW 전송 상태는 화면 글만 바꾸고 계산엔 안 씀. 예전엔 재고 한 칸 넣고 1.5초 뒤 학습 기록을 쓸 때마다 계산 전체를 다시 했음 */
     if (/^(prepOnhand\.|prepLog$)/.test(key)) { if (cache) cache.plan = null; return; }
-    if (/^(inv\.|lineCheckCfg$|invCfg$|invPush(Res)?$|invPh\.|misKnown$)/.test(key)) return; // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
+    if (/^(inv\.|lineCheckCfg$|gwAuto(Cfg)?$|invCfg$|invPush(Res)?$|invPh\.|misKnown$)/.test(key)) { if (/^gwAuto/.test(key)) setTimeout(renderMis, 0); return; } // 인벤토리(월재고 세기)·알림 설정은 계산에 안 씀
     if (/^(input\.|onhand$)/.test(key) && cache) { if (!cache.scoresStale) { cache.scoresStale = true; queueMicrotask(() => model()); } return; } /* 12/3 렉: 재고 한 칸 저장에 input·onhand 두 번 채점하던 것을 한 번으로 (다음 model() 때, 늦어도 이 일이 끝난 바로 뒤) */
     invalidate();
   }
@@ -9842,6 +9906,10 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     if (document.activeElement !== $("wkIn")) $("wkIn").value = Math.round(weekendPlus() * 100);
     try { renderTop(); } catch (e) {}
     locSumUpdate();
+    { /* 14:20 자동 전송 (1/2 KM): 보내는 것은 서버(Code.gs gwAuto_), 여기서는 켜고 끄기만 */
+      const b = $("stAutoSw"), draw = () => { const on = GWC.autoOn(db); b.setAttribute("aria-checked", String(on)); $("stAutoS").textContent = on ? "일요일 빼고 · 이상한 수량이 없을 때만" : "꺼짐 · 직접 [GW 전송]"; }; draw();
+      b.onclick = async () => { if (!(await unlock())) return; const off = GWC.autoOn(db) ? 1 : 0; setKey("gwAutoCfg", { off, at: Date.now() }); draw(); toast(off ? "자동 전송을 껐어요" : "자동 전송을 켰어요"); };
+    }
     if (srv.lock && !$("stDev")) { // 기기 등록 줄(12/31): 이 기능을 아는 새 서버일 때만 GW 상황판 줄 아래에
       const a = $("stPc").closest(".st-row"), n = a.cloneNode(true); n.dataset.go = "dev"; n.querySelector("svg").innerHTML = '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>'; n.querySelector("b").textContent = "기기 등록 · 보내기 잠금"; n.querySelector("small").id = "stDev"; n.querySelector("em").id = "stDevB"; a.after(n);
     }
@@ -11606,7 +11674,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
   // 지금 보이는 화면을 새 데이터로 다시 그림 (입력 중인 칸이 있으면 그 화면은 건드리지 않음)
   function refreshVisible(soft) {
     // soft(10초 확인): 바뀐 키가 모두 가벼운 것(재고·발주 입력, 재고 기록, 학습 기록·PC 신호 등)이면 계산 전체를 다시 하지 않고 그 키만 반영
-    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|invPush(Res)?$|invPh\.|misKnown$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$|boardMemo$|boardChat$|orderKBInfo$)/;
+    const LIGHT = /^(input\.|onhand$|soldout\.|prepOnhand\.|prepLog$|inv\.|lineCheckCfg$|invCfg$|invPush(Res)?$|invPh\.|misKnown$|gwAuto(Cfg)?$|learnlog$|learnsnap$|misAgent$|misPush$|salesPush$|collectLog$|misWarm$|boardMemo$|boardChat$|orderKBInfo$)/;
     if (soft === true && Array.isArray(pullKeys) && pullKeys.every((k) => LIGHT.test(k))) { if (pullKeys.some((k) => /^(input\.|onhand$|prepOnhand\.|prepLog$)/.test(k))) { imDrop(true); markDirty(true); } pullKeys.forEach((k) => light(k)); } else invalidate();
     pullKeys = null;
     const typing = (id) => { const a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && $(id).contains(a); };

@@ -44,9 +44,9 @@
 
 const SHEET = "kv";
 const CHUNK = 45000;
-const BUILD = "2027-01-01a"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
+const BUILD = "2027-01-02a"; // 배포본 확인용: GET ?api=1&status=1 의 build로 보임 (어느 코드가 배포돼 있는지 밖에서 확인)
 
-/* <GW_CORE 00 10 20 30 40 50 60> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
+/* <GW_CORE 00 10 20 30 40 50 60 70 77> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
 const DAY = 864e5;
 const KST = 9 * 3600e3;
@@ -468,7 +468,7 @@ const blankRun = (k, p) => p.status === "done" && /^(orders|recv|xfer)$/.test(k)
 function runsOf(key, v, now) {
   if (!isObj(v) || !/^(done|error)$/.test(str(v.status))) return [];
   const t1 = v.doneAt || now, t0 = v.startAt || v.at || t1;
-  if (key === "misPush") return [{ id: v.id, k: v.mode === "check" ? "check" : "push", src: "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
+  if (key === "misPush") return [{ id: v.id, k: v.mode === "check" ? "check" : "push", src: v.auto ? "srv-auto" : "phone", t0: v.at || t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.saved, m: v.total, v: v.sv, d: v.date, tm: v.tm }];
   const kinds = isObj(v.parts) ? Object.keys(v.parts).filter((k) => isObj(v.parts[k]) && v.parts[k].doneAt >= (v.startAt || v.at || 0)) : []; /* 시작한 때와 끝난 때는 같은 PC 시계 (누른 때는 폰 시계라 앞서면 방금 읽은 것이 빠졌음) */
   if (!kinds.length) return [{ id: v.id, k: v.kind || "gross", src: v.src, t0: t0, t1: t1, ok: v.status === "done", c: v.code, s: v.status === "done" ? "" : v.text, n: v.days, v: v.sv, d: v.to, bf: v.bf }];
   let a = t0; return kinds.sort((x, y) => v.parts[x].doneAt - v.parts[y].doneAt).map((k) => { const p = v.parts[k], ok = p.status === "done" && !blankRun(k, p), one = { id: v.id, k: k, src: v.src, t0: p.startAt || a, t1: p.doneAt, ok: ok, c: p.code, s: ok ? "" : p.text, n: p.n != null ? p.n : p.days, v: v.sv, d: p.to || (k === (v.kind || "gross") ? v.to : ((v.also || {})[k] || {}).to) || v.to, bf: k === (v.kind || "gross") ? v.bf : 0 }; a = p.doneAt; return one; });
@@ -705,8 +705,8 @@ function lockNeed(b, cur) {
   if (/^input\./.test(k)) return ["phone", "pc", "helper"];
   if (k === "misKnown") return ["pc", "phone", "helper"];
   if (k === "invPush" || (k === "salesPush" && ((str(v.status) === "pending" && v.kind === "stockreg") || (isObj(v.also) && v.also.stockreg)))) return ["phone", "helper"]; /* 실사재고등록(12/31)은 조회가 아니라 MIS 에 재고를 씀 */
-  if (/^master\./.test(k) || k === "btnLock") return ["phone", "helper"];
-  if (/^gw(Runs|Days|Learn|Push|Lock)/.test(k)) return a === "set" && b.value === null ? ["phone", "helper"] : ["server"]; /* 통째로 지우기만: 배운 것이 틀렸을 때 다시 배우게 */
+  if (/^master\./.test(k) || k === "btnLock" || k === "gwAutoCfg") return ["phone", "helper"];
+  if (/^gw(Runs|Days|Learn|Push|Lock|Auto$)/.test(k)) return a === "set" && b.value === null ? ["phone", "helper"] : ["server"]; /* 통째로 지우기만: 배운 것이 틀렸을 때 다시 배우게 */
   return [];
 }
 function lockOk(b, who, cur) { const n = lockNeed(b, cur); return !n.length || n.indexOf(who || "") >= 0; }
@@ -722,7 +722,114 @@ function pinGate(tries, now) {
   const a = arr(tries).filter((t) => now - t < 40 * 60e3).sort((x, y) => x - y); for (let i = a.length - 1; i >= 4; i--) if (a[i] - a[i - 4] < 10 * 60e3) { const end = a[i] + 30 * 60e3; return now < end ? { ok: false, wait: end - now } : { ok: true, wait: 0 }; }
   return { ok: true, wait: 0 };
 }
-return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, holdOf, gapsOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, unsent, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate };
+const appCode = (r, d) => { const s = (r && r.swap) || {}; return str(s.code && s.at && d >= s.at ? s.code : r && r.code).trim(); };
+const appCodes = (r) => [...new Set([str(r && r.code)].concat(arr(r && r.old).map(str), str(((r && r.swap) || {}).code)).map((c) => c.trim()).filter(Boolean))];
+function appTable(rows, d) {
+  const by = {}, name = {}, alt = {}; arr(rows).forEach((r) => { if (isObj(r) && r.name) by[r.name] = r; });
+  Object.keys(by).forEach((n) => {
+    const c = appCode(by[n], d), all = appCodes(by[n]); all.forEach((k) => { if (!name[k] || k === c) name[k] = n; });
+    if (c) alt[c] = [...new Set(arr(alt[c]).concat(all.filter((k) => k !== c)))];
+  });
+  return { by: by, name: name, alt: alt };
+}
+function appRanges(D, T, d) {
+  const list = {}, from = addDay(d, -60), now_ = (c) => { const n = T.name[c]; return (n && appCode(T.by[n], d)) || str(c); }, mis = (x) => arr((D["misOrder." + x] || {}).rows);
+  Object.keys(D || {}).forEach((k) => {
+    const m = /^(misOrder|input)\.(\d{4}-\d\d-\d\d)$/.exec(k), x = m && m[2]; if (!m || x < from || x >= d) return;
+    if (mis(x).length) list[x] = mis(x).map((r) => ({ code: now_(r && r.code), qty: r && r.qty }));
+    else if (m[1] === "input" && isObj(D[k])) list[x] = Object.keys(D[k]).filter((n) => T.by[n]).map((n) => ({ code: appCode(T.by[n], d), qty: (D[k][n] || {}).o }));
+  });
+  return ranges(list, d);
+}
+function appPlan(T, inp, d, o) {
+  const x = o || {}, k = x.known || {}, lines = [], nocode = [], join = [], one = {}, items = {}, raw = [];
+  Object.keys(inp || {}).forEach((n) => {
+    const v = inp[n], q = isObj(v) && n !== "_at" ? num(v.o) : { ok: true }; if (q.ok && !q.v) return; /* 빈칸·0 */
+    const r = T.by[n] || {}, c = appCode(r, d), rec = num(v.r), l = { code: c, name: n, q: q.ok ? q.v : str(v.o), r: rec.ok && rec.v != null ? rec.v : null, vendor: str(r.vendor), unit: str(r.unit) };
+    if (!c) { nocode.push(l); return; } raw.push(Object.assign({}, l));
+    const a = one[c]; if (!a) { one[c] = l; lines.push(l); return; }
+    if (!q.ok || typeof a.q !== "number") { a.q = str(v.o); return; } /* 못 읽는 수량이 하나라도 있으면 그 줄은 멈춤 */
+    a.also = arr(a.also).concat(n); a.q += l.q; if (join.indexOf(a) < 0) join.push(a); /* 같은 코드의 품목이 둘이면 더해서 한 줄로 (예전엔 뒤의 것만 들어갔음) */
+  });
+  lines.forEach((l) => { items[l.code] = l.q; });
+  const mine = (c) => { const n = T.name[c]; return !!n && !appCodes(T.by[n]).some((z) => n0(items[z]) > 0); }; /* 앱 품목이고, 그 품목이 다른 코드로 이미 가고 있지 않을 때만 */
+  const zero = zeroOf(k, d, items, mine).map((c) => ({ code: c, name: T.name[c], q: n0((k.p || {})[c]) || n0((k.q || {})[c]) })), ck = check(lines, { ranges: x.rg }), bad = raw.length > lines.length ? check(raw, {}).stop.filter((b) => b.k !== "dup") : []; /* 못 보낼 수량은 합치기 전 칸마다 봄 (-3 과 5 를 더해 2 로 넘어가지 않게) */
+  return { lines: lines, nocode: nocode, join: join, zero: zero, stop: bad.length ? bad : ck.stop, warn: ck.warn, n: ck.n, sum: ck.sum };
+}
+function appReq(pl, d, rg, okd) {
+  const r = req(d, pl.lines.concat(pl.nocode), pl.zero.map((z) => z.code)), g = {}, nm = {};
+  pl.lines.forEach((l) => { nm[l.code] = l.name; if ((rg || {})[l.code]) g[l.code] = rg[l.code]; }); pl.zero.forEach((z) => { nm[z.code] = z.name; });
+  return Object.assign(r, { rg: g, names: nm }, arr(okd).length ? { okd: okd } : {});
+}
+const appBase = (p) => (p && p.mode === "check" && isObj(p.prev) ? Object.assign({ date: p.date, req: p.req, at: p.prev.doneAt }, p.prev) : p);
+function appLast(D, d) {
+  const p = appBase(D.misPush) || {}, h = D["gwPush." + d] || {}, e = arr(h.list).filter((z) => z && z.st === "done" && !z.mode).pop();
+  if (p.date === d && p.status === "done" && isObj(p.req) && isObj(p.req.items)) return { items: p.req.items, names: p.req.names || {}, zero: arr(p.req.zero), at: +p.doneAt || +p.at };
+  return isObj(h.items) && e ? { items: h.items, names: h.names || {}, zero: [], at: +e.doneAt || +e.at } : null;
+}
+function appDiff(last, r, now) {
+  if (!last) return null; const a = last.items, b = r.items, nm = Object.assign({}, last.names, r.names), all = [...new Set(Object.keys(a).concat(Object.keys(b)))];
+  const ch = all.filter((c) => n0(a[c]) !== n0(b[c])).concat(arr(r.zero).filter((c) => !(c in a) && last.zero.indexOf(c) < 0));
+  return { n: ch.length, names: ch.map((c) => nm[c] || c), at: last.at, ms: now - last.at };
+}
+const AUTO = { from: 14 * 60 + 20, to: 14 * 60 + 26, quiet: 45e3, days: 60 };
+const autoOn = (D) => !(isObj(D && D.gwAutoCfg) && D.gwAutoCfg.off);
+function autoUnit(r, n, d) {
+  const x = r || {}, w = x.swap && x.swap.at ? x.swap : null, k = w ? n0(d < w.at ? x.mult : w.mult) : n0(x.mult) > 0 && (!x.from || d >= x.from) ? n0(x.mult) : 0, m = /(\d+)\s*(?:개|pk|ea|병)?\s*단위/i.exec(str(n));
+  return k > 0 ? k : m && +m[1] > 1 ? +m[1] : 1;
+}
+function autoHist(D, d) {
+  const h = {}, from = addDay(d, -AUTO.days);
+  Object.keys(D || {}).filter((k) => /^input\.\d{4}-\d\d-\d\d$/.test(k) && k.slice(6) < d && k.slice(6) >= from).sort().forEach((k) => { const x = D[k]; if (isObj(x)) Object.keys(x).forEach((n) => { const q = isObj(x[n]) ? n0(x[n].o) : 0; if (q > 0) (h[n] = h[n] || []).push(q); }); });
+  return h;
+}
+function autoWhy(m, q, rec, h) {
+  const a = arr(h).slice(-8), s = a.slice().sort((x, y) => x - y), f = (x) => Math.round(x * 10) / 10;
+  if (m > 1 && Math.abs(q / m - Math.round(q / m)) > 1e-9) return `${m}개 단위인데 ${q}`;
+  if (a.length >= 3) {
+    const mx = s[s.length - 1], md = s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+    if (q >= 1.5 * mx && q >= 2 * md && q - mx >= 2 && (rec == null || q >= 1.5 * rec)) return `지난 최대 ${f(mx)}보다 많음`;
+    if (rec >= 3 && md >= 3 && q <= Math.min(rec, md) / 3 && Math.min(rec, md) - q >= 4) return `추천 ${f(rec)} · 평소 ${f(md)}보다 적음`;
+    return "";
+  }
+  return rec > 0 && q >= 3 * rec && q - rec >= 4 ? `추천 ${f(rec)}의 ${f(q / rec)}배` : "";
+}
+function autoUsed(D, d) {
+  const u = {}, ks = Object.keys(D || {}).filter((k) => /^ledgerMis\.\d{4}-\d\d$/.test(k) && k.slice(10) <= d.slice(0, 7) && isObj(D[k]) && arr(D[k].rows).length).sort().slice(-3);
+  ks.forEach((k) => D[k].rows.forEach((r) => { if (r && r.code && (n0(r.usage) > 0 || n0(r.theo) > 0)) u[str(r.code)] = 1; })); return ks.length ? u : null;
+}
+function autoCheck(D, d) {
+  const inp = D["input." + d] || {}, cfg = D.itemCfg || {}, T = appTable([].concat(arr((D["master.foh"] || {}).rows), arr((D["master.order"] || {}).rows)), d), rg = appRanges(D, T, d), pl = appPlan(T, inp, d, { known: D.misKnown, rg: rg }), h = autoHist(D, d), used = autoUsed(D, d), hid = arr(D.hide), seen = {}, hold = [], food = {}; let last = 0;
+  if (used) Object.keys(T.by).forEach((n) => { if (appCodes(T.by[n]).some((c) => used[c])) food[str(T.by[n].vendor)] = 1; }); /* 수불부에 품목이 하나라도 있는 업체 = 식자재 업체 */
+  const put = (n, q, why) => { if (why && !seen[n]) { seen[n] = 1; hold.push({ n: n, q: q, why: why }); } };
+  pl.stop.forEach((x) => put(x.name, x.q, x.why)); pl.nocode.forEach((x) => put(x.name, x.q, T.by[x.name] ? "품목코드 없음" : "품목표에 없는 품목"));
+  Object.keys(inp).forEach((n) => {
+    const v = inp[n]; if (!isObj(v) || n === "_at") return; if (isObj(v._at)) last = Math.max(last, +v._at.o || 0, +v._at.qok || 0); /* 발주 칸만 봄: 재고·추천은 앱이 스스로 고쳐 적기도 함 */
+    const q = n0(v.o), r = T.by[n] || {}, rec = num(v.r); if (!(q > 0)) return;
+    if (r.off || hid.indexOf(n) >= 0 || (isObj(cfg[n]) && cfg[n].hide)) return put(n, q, "안 쓰는 품목"); if (v.qok != null && n0(v.qok) === q) return; /* [맞아요] 누른 수량 */
+    put(n, q, autoWhy(autoUnit(r, n, d), q, rec.ok && rec.v != null ? rec.v : null, h[n]));
+    if (h[n] || arr(rg[appCode(r, d)]).length) return; /* 시킨 적 없는 품목: 식자재는 수불부에 쓴 기록이 있어야 통과, 수불부에 없는 소모품·세제 업체는 적은 수(5개까지)만 통과 */
+    if (!used || !food[str(r.vendor)] ? q > 5 : !appCodes(r).some((c) => used[c])) put(n, q, "최근에 시키거나 쓴 적 없는 품목");
+  });
+  pl.warn.filter((w) => w.k !== "nocode").forEach((w) => { const v = inp[w.name] || {}; if (!(v.qok != null && n0(v.qok) === n0(v.o))) put(w.name, w.q, w.why); });
+  pl.zero.forEach((z) => put(z.name, 0, `MIS에 ${z.q || "있던 것"} → 0으로 지움`));
+  return { hold: hold, pl: pl, rg: rg, last: last };
+}
+function autoPush(D, now) {
+  const t = kst(now), d = t.day, p = D.misPush || {}, g = D.gwAuto || {}, st = str(p.status), R = (k, why, x) => Object.assign({ do: k, why: why }, x);
+  if (!autoOn(D) || t.dow === 0 || t.hm < AUTO.from || t.hm > AUTO.to || (g.day === d && g.st !== "hold")) return R("", "");
+  if (p.date === d && /^(pending|running|cancel)$/.test(st)) return R("wait", "보내는 중");
+  const c = autoCheck(D, d); if (g.day === d && c.last <= (+g.at || 0)) return R("wait", "멈춘 뒤 고친 것이 없음"); /* 멈췄어도 14:26 안에 고치거나 [맞아요]를 누르면 다시 봄 */
+  const n = c.pl.lines.length; if (!n && !c.hold.length) return R("wait", "넣은 발주가 없음");
+  const q = appReq(c.pl, d, c.rg, c.pl.warn.filter((w) => w.k !== "nocode").map((w) => w.code)), df = appDiff(appLast(D, d), q, now); if (df && !df.n) return R("skip", "이미 보냄", { n: n });
+  if (p.date === d && st === "error" && p.unsure) return R("hold", "앞 전송이 어디까지 들어갔는지 모름", { n: n, hold: [] });
+  if (p.date === d && st === "error" && str(p.code) === "cancel" && c.last <= (+p.doneAt || 0)) return R("hold", "직접 취소한 전송", { n: n, hold: [] });
+  if (now - c.last < AUTO.quiet) return t.hm < AUTO.to ? R("wait", "입력하는 중") : R("hold", "14:26까지 입력하는 중", { n: n, hold: [] });
+  return c.hold.length ? R("hold", `확인할 품목 ${c.hold.length}개`, { n: n, hold: c.hold }) : R("send", "", { n: n, req: q, hold: [] });
+}
+const autoNote = (r, d, now, id) => Object.assign({ day: d, at: now, st: r.do, why: r.why, n: r.n || 0, hold: arr(r.hold).slice(0, 20) }, id ? { id: id } : {});
+const autoHeld = (D, d) => { const g = D.gwAuto || {}, p = D.misPush || {}; return g.day === d && g.st === "hold" && !(p.date === d && +p.at > g.at) ? g : null; };
+return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, diffDay, dow, DOW, days, md, mdw, day, DAY_S, dayNo, kst, hhmm, toMin, minT, atK, hash, nums, quant, med, mad, comma, man, pct, dur, josa, tidy, mask, CODES, RULES, DOWN, HUMAN, code, codeOf, advice, retryIn, DEADLINE, reqText, req, reqBad, cell, knownNext, zeroOf, ranges, check, LIVE, guardPush, DLG_OK, DLG_BAD, DLG_NOTE, dlg, leftMin, match, matchSay, pushSay, KIND_T, kindT, verdict, dedupe, rowsSig, guardDay, covers, band, track, rel, REL_T, REL_LO, learnRel, odd, print, printDiff, settle, RUN_MAX, DAYS_MAX, runList, runAdd, blankRun, runsOf, runStat, slow, KINDS, FINAL_HM, cellOf, sameNight, isFinal, kindState, HEAL, downOf, holdOf, gapsOf, heal, healDrop, healReq, pcAt, verOld, ago, health, EUN, diary, unsent, precheck, massBad, alerts, brief, DOC_ACT, docIn, docOut, LOCK_WHO, lockNeed, lockOk, SALES_KINDS, salesBad, pinGate, appCode, appCodes, appTable, appRanges, appPlan, appReq, appBase, appLast, appDiff, AUTO, autoOn, autoUnit, autoHist, autoWhy, autoUsed, autoCheck, autoPush, autoNote, autoHeld };
 })();
 /* </GW_CORE> */
 
@@ -1240,7 +1347,7 @@ function doPost(e) {
 //  판단은 모두 GWC(맨 위 묶음)가 하고, 여기서는 시트·캐시·속성을 읽고 적기만 함. 시간 방아쇠가 없어 상태를 묻는 요청(폰 · 매장 PC · 클라우드)에 얹혀 돎 → 아무도 안 물으면 안 돎
 //  시트 칸(서버만 씀): gwRuns 실행 장부 · gwPush.날짜 그날 보낸 것과 결과 · gwDays 날짜별로 언제 읽은 값인지 · gwLearn 배운 것과 알린 것 · gwLock 잠금을 켰으면 막혔을 쓰기 수
 //  캐시 칸: pg1_* 단계 글 · pj1_misPush 전송 일지 · gwLv1 맡은 창의 마지막 소식 · gwStop1 막아 둔 '멈춤' · gwSeen1 매장 PC를 본 때 · gwTk1·gwAl1 다음에 볼 때 · gwAg1 시트에 아직 안 적은 PC 신호 · gwLk1 잠금 셈 · gwWt1 등록을 기다리는 기기
-const GW_X_ = ["pg1_misPush", "pg1_salesPush", "pj1_misPush", "gwLv1", "gwStop1", "gwSeen1", "gwTk1", "gwAl1", "gwAg1", "gwLk1"];
+const GW_X_ = ["pg1_misPush", "pg1_salesPush", "pj1_misPush", "gwLv1", "gwStop1", "gwSeen1", "gwTk1", "gwAl1", "gwAg1", "gwLk1", "gwAu1"];
 const GW_OPT_ = { GW_HEAL: ["on", "shadow", "off"], GW_ALERT: ["log", "on", "off"], GW_LOCK: ["log", "on", "off"], GW_DOC: ["off", "on"] }; // 맨 앞이 기본값
 const GW_LABEL_ = "https://script.google.com/macros/s/AKfycbzEZuoBNiHYs_kkxODw3WEqmLALuTG4mpvzgncyehOkNQ2v-a4qusrm-dPH2iNne77LKw/exec"; // 한글표시사항 앱 매장모음(HUB) · 휴대폰 알림 push_notice (mis-sales.js 의 라인체크 알림과 같은 길)
 const GW_FULL_ = 44000; // 기록 칸 하나는 시트 한 줄(45,000자) 안에
@@ -1551,9 +1658,27 @@ const gwBusy_ = (mp, now) => isObj_(mp) && /^(pending|running|cancel)$/.test(mp.
 function gwTick_(now, heavy) {
   const mp = isObj_(gwSig_.misPush) ? gwSig_.misPush : {}, busy = gwBusy_(mp, now);
   let hit = gwDead_(now, mp) || gwSpDead_(now) || (!busy && gwMore_(now));
+  if (!hit && !busy && heavy) hit = gwAuto_(now);
   if (!busy) { gwFlush_(now); if (!hit && heavy) hit = gwHeal_(now); }
   gwAlert_(now, heavy && !busy);
   return hit;
+}
+// 14:20 자동 전송 (1/2 KM): 판단은 GWC.autoPush. 매장 PC가 살아 있는 물음에서만 봄 → PC가 꺼져 있으면 보내지 않음(카드가 '매장 PC 신호 없음'을 보임)
+function gwAuto_(now) {
+  const t = GWC.kst(now), A = GWC.AUTO; if (t.dow === 0 || t.hm < A.from || t.hm > A.to || now - gwPcAt_() > 3 * 60e3) return false;
+  const c = gwC_("gwAu1") || {}; if (now < (c.at || 0)) return false; const next = (ms) => { gwCPut_("gwAu1", { at: now + ms }, 900); return false; }; next(20e3); /* 20초에 한 번만 (두 물음이 겹쳐도 시트를 두 번 안 엶) */
+  const L = readMirrored_(["gwAuto", "gwAutoCfg", "input." + t.day], 300), g = L.gwAuto || {}; if (!GWC.autoOn(L) || (g.day === t.day && g.st !== "hold")) return next(5 * 60e3);
+  const from = GWC.addDay(t.day, -A.days), ks = colA_(sheet_()).map(String).filter((k) => { const m = /^(?:input|misOrder)\.(\d{4}-\d\d-\d\d)$/.exec(k); return m ? m[1] >= from && m[1] < t.day : /^ledgerMis\.\d{4}-\d\d$/.test(k); });
+  const D = readKeys_(ks.concat(["master.order", "master.foh", "itemCfg", "hide"])); if (!isObj_(D["master.order"]) || !isObj_(D["master.foh"])) return false; /* 품목표를 못 읽었으면 판단하지 않음 */
+  return !!gwLocked_(1500, () => { /* 바뀔 수 있는 칸은 잠금 안에서 다시 읽고 판단 → 그새 폰이 누른 전송과 겹치지 않음 */
+    Object.assign(D, readKeys_(["input." + t.day, "misKnown", "gwPush." + t.day, "gwAuto", "gwAutoCfg"]), readMirrored_(["misPush"], 0, true)); if (broken_.misPush) return false;
+    const r = GWC.autoPush(D, now); if (!/^(send|hold|skip)$/.test(r.do)) return false;
+    if (r.do === "send") {
+      const v = { date: t.day, id: now, at: now, sent: now, status: "pending", n: r.n, mode: "", auto: 1, req: Object.assign({}, r.req, { id: now }) }, w = gwRule_({ action: "set", key: "misPush", value: v }, D.misPush, now);
+      if (!w.v || w.v.id !== now) return false; write_("gwAuto", GWC.autoNote(r, t.day, now, now)); /* 표시부터: 전송을 적다 멈춰도 두 번 보내지 않게 */ write_("misPush", w.v); w.was = D.misPush; gwAfter_("misPush", w);
+    } else write_("gwAuto", GWC.autoNote(r, t.day, now));
+    bump_(); return true;
+  });
 }
 let gwD_ = null; // 이번 물음에서 읽은 판단 자료: 스스로 채우기와 알림이 같은 것을 씀 (시트를 두 번 안 엶)
 // 맡은 창이 끝을 못 낸 전송 닫기: ① 막아 둔 확장의 '멈춤'이 있고 45초 넘게 소식이 없음 ② 14분 넘게 소식이 없음(PC가 꺼짐) ③ 30분이 지나 이제 PC가 켜져도 안 받는 전송
@@ -1792,7 +1917,7 @@ const APP_KB = [
   {"t": "발주 품목 설정 (목록)", "k": "발주|품목|설정|목록|발주품목설정|품목순서|위로|아래로|숨김|숨긴품목|숨기|foh로|boh로|보관위치|드워프소|품목추가|순서바꾸", "x": "■ 발주 품목 설정 (목록)\n설정 › 자주 쓰는 것 › 발주 품목 설정.\n- 위쪽: BOH | FOH, 위치(드라이 · 워크인 · 프리저 · 소모품) 개수, '숨긴 품목 N'.\n- 품목 줄의 단추: [FOH로](BOH ↔ FOH 옮김) · [위로] [아래로](순서) · [설정](품목 설정 화면) · [숨김] · 드 · 워 · 프 · 소(보관 위치).\n- 숨긴 품목은 발주 목록·추천·86에서 빠짐. '숨긴 품목 N'을 누르면 다시 꺼낼 수 있음.\n- 여기 순서는 FOH 발주 탭, 발주 탭에서 위치를 눌렀을 때, 인벤토리에 쓰임. 발주 탭 '발주품목순'과 발주시트는 이 순서가 아니라 업체 안 품목명 가나다순(MIS 주문등록 순서).\n버튼 비밀번호가 걸려 있음."},
   {"t": "품목 설정 (한 품목)", "k": "품목|설정|품목설정|보이기|레시피로만|여유분|보관위치|고급설정|1tb|무게|유통기한|사용량배수|배수|채소보관일|완료", "x": "■ 품목 설정 (한 품목)\n설정 › 발주 품목 설정 › 품목의 [설정].\n- 발주 목록에 보이기: 끄면 추천·86 알림에서 빠짐.\n- 레시피로만 계산: 수불현황 대신 메뉴 판매 × 레시피로 사용량을 냄.\n- 여유분: 없음 · 조금 · 보통 · 넉넉히. 아래에 'N일 사용 X + 여유 Y = 필요 Z'.\n- 보관 위치: 드라이 · 워크인 · 프리저 · 소모품.\n- 고급 설정\n  · 1TB 무게(g): 레시피의 TB·tsp·컵을 무게로 바꿀 때 씀.\n  · 유통기한(일): 발주가 이 기간 사용량을 넘지 않게 막음.\n  · 사용량 배수: 1 = 계산 그대로, 1.2 = 20% 더.\n  · 채소 보관일(일): 야채 입고일 표의 사용기한.\n- [완료]로 닫음. 바꾼 값은 모든 폰에 적용됨."},
   {"t": "발주시트", "k": "발주시트|주별|기록|인쇄|order|지난주|종이|주차", "x": "■ 발주시트\n설정 › 자주 쓰는 것 › 발주시트 ('주별 재고 · 발주 기록 · 인쇄').\n- 주차를 고르면 품목 × 요일 표: 날마다 On Hand(재고) · Order(발주). 맨 위 줄은 그날 Forecast.\n- 검정 = 센 재고 · 회색 = 앱 예상 · 점선 = 한 번도 안 센 품목의 최소 추정.\n- 순서: 분류(식자재 → 주류·음료 → 소모품 → 세제) → 업체 → 품목명 가나다순(MIS 주문등록 순서, 발주 탭 '발주품목순'과 같음).\n- [인쇄]로 종이 발주시트를 뽑을 수 있음.\n지난 날 얼마를 세고 얼마를 시켰는지 볼 때 여기서 봄. 버튼 비밀번호가 걸려 있음."},
-  {"t": "GW 전송", "k": "gw|전송|gw전송|다시전송|바꾼수량|mis|주문등록|보내|확인창|많이다름|안넣음|입력중|저장완료|확인필요|전송취소|자동입력|그룹웨어", "x": "■ GW 전송\n발주 칸에 넣은 수량을 매장 PC가 GW(그룹웨어) › MIS 주문등록에 대신 넣고 저장함.\n1. 발주 탭 [GW 전송 N]을 누름(버튼 비밀번호).\n2. 확인 창 '오늘(날짜) 발주 N개': 업체별 품목 · 추천 · 차이 · 수량. 빨강 '추천과 많이 다름 N', 파랑 '추천인데 안 넣음 N'을 한 번 훑고 [GW 전송].\n3. 상태: '입력중'(PC가 넣는 중) → '✓ 저장 완료'. PC가 꺼져 있으면 'PC 켜면 자동 입력'으로 기다림.\n- '⚠ 전송 뒤 바꾼 수량 N개 · 다시 전송': 저장이 끝난 뒤 앱 발주 칸을 고쳐서 MIS 수량과 다른 품목이 있음(MIS에는 안 들어감). 눌러 보면 품목별 앱·MIS 수량. [GW 전송]을 다시 누르면 맞춰짐(0으로 지운 것도 0으로).\n- [전송 취소]: 시작 전이면 바로 취소, 넣는 중이면 지금 넣는 주문그룹까지만 넣고 멈춤. 이미 저장된 MIS 수량은 그대로.\n- 14:30 마감 전에 보냄. 일요일·사전발주 중에는 전송 칸이 안 보임.\n쿠리는 전송을 대신 못 함."},
+  {"t": "GW 전송", "k": "gw|전송|gw전송|자동전송|자동으로|다시전송|바꾼수량|mis|주문등록|보내|확인창|많이다름|안넣음|입력중|저장완료|확인필요|전송취소|자동입력|그룹웨어", "x": "■ GW 전송\n발주 칸에 넣은 수량을 매장 PC가 GW(그룹웨어) › MIS 주문등록에 대신 넣고 저장함.\n1. 발주 탭 [GW 전송 N]을 누름(버튼 비밀번호).\n2. 확인 창 '오늘(날짜) 발주 N개': 업체별 품목 · 추천 · 차이 · 수량. 빨강 '추천과 많이 다름 N', 파랑 '추천인데 안 넣음 N'을 한 번 훑고 [GW 전송].\n3. 상태: '입력중'(PC가 넣는 중) → '✓ 저장 완료'. PC가 꺼져 있으면 'PC 켜면 자동 입력'으로 기다림.\n- '⚠ 전송 뒤 바꾼 수량 N개 · 다시 전송': 저장이 끝난 뒤 앱 발주 칸을 고쳐서 MIS 수량과 다른 품목이 있음(MIS에는 안 들어감). 눌러 보면 품목별 앱·MIS 수량. [GW 전송]을 다시 누르면 맞춰짐(0으로 지운 것도 0으로).\n- [전송 취소]: 시작 전이면 바로 취소, 넣는 중이면 지금 넣는 주문그룹까지만 넣고 멈춤. 이미 저장된 MIS 수량은 그대로.\n- 14:30 마감 전에 보냄. 일요일·사전발주 중에는 전송 칸이 안 보임.\n- 14:20 자동 전송: 일요일 빼고 14:20에 그때까지 넣은 발주를 스스로 보냄. 지난 최대보다 훨씬 많음 · 평소보다 훨씬 적음 · 발주 단위에 안 맞음 · 안 쓰는 품목 · MIS에서 0으로 지우게 되는 품목이 하나라도 있으면 아무것도 안 보내고 '⚠ 자동 전송 안 함 · 확인 N개'로 알림. 눌러 보면 품목과 까닭.\n  14:26 안에 고치거나 '수량 확인필요' 카드를 눌러 맞다고 하면 다시 보고 보냄. 그 뒤에는 [GW 전송]을 직접 누름.\n  이미 같은 수량을 보냈거나, 사람이 취소했거나, 매장 PC가 꺼져 있으면 안 보냄. 켜고 끄기: 설정 › 매장 PC · 알림 › 14:20 자동 전송(버튼 비밀번호).\n쿠리는 전송을 대신 못 함."},
   {"t": "GW 전송이 안 될 때", "k": "gw|전송이|전송안됨|전송실패|실패|응답없음|pc꺼짐|꺼져|로그인|다시보내|목록복사|직접입력|걸려|멈춤|오류|안돼", "x": "■ GW 전송이 안 될 때\n- 'PC 켜면 자동 입력': 매장 PC 신호가 20분 넘게 없음 → 매장 PC와 크롬이 켜져 있는지 봄. 켜지면 저절로 넣음.\n- 'PC 응답 없음': 기다림 7분 · 입력 중 13분을 넘김 → [취소] 또는 [다시 전송]. 다시 보내기 전에 MIS 주문현황에서 들어갔는지 먼저 확인.\n- '확인 필요 · 눌러서 보기': 넣다가 멈춤. 그 줄을 누르면 멈춘 곳이 글로 나옴(로그인 풀림 · MIS 화면 바뀜 등). GW 로그인은 매장 PC에서 사람이 직접.\n- 급하면 [MIS 목록 복사 · N개]로 목록을 복사해 MIS에 손으로 넣음. 이 단추는 실패·응답 없음일 때, 매장 PC 신호가 없을 때, 보낸 지 2분 넘게 안 끝날 때 나옴.\n- 매장 PC가 살아 있는지는 설정 › GW 상황판의 '매장 PC 연결'.\n- '발주 수량을 아직 저장하는 중이에요'가 뜨면 방금 넣은 수량이 시트에 아직 안 간 것 → 신호를 확인하고 다시 누름.\n전송 상태(오늘 보냈는지·결과)는 [매장 자료]에 같이 옴."},
   {"t": "GW 상황판", "k": "gw|상황판|gw상황판|pc연결|신호|에이전트|agent|확장|자동수집|빨강|이상없음|합계대조|실제매출|입고현황|이동현황|수집|끊겼", "x": "■ GW 상황판\n설정 › 매장 PC · 알림 › GW 상황판. 매장 PC(크롬 확장 GW Agent)가 MIS에서 모으는 자료가 제때 오는지 한눈에.\n줄: 매장 PC 연결 · 실제 매출 · 메뉴 판매 · 주문현황 · 입고현황 · 시간대 비율 · 행사 일정 · 날씨 예보 · 학사일정·프로모션 · 월 수불현황 · 이동현황 · 합계 대조 · 자동 수집 · 오늘 86 위험 · 이번 주 품절.\n- 각 줄에 '언제까지 받았는지'가 나옴. 초록 = 정상, 노랑 = 조금 늦음, 빨강 = 손볼 것.\n- 맨 위: 빨강이 있으면 '확인 필요 N', 노랑만 있으면 '늦음 N', 둘 다 없으면 '이상 없음'.\n- 매장 PC 연결: 확장 버전과 마지막 신호. 영업 중 30분 넘게 신호가 없으면 노랑, 하루 넘으면 빨강(밤·아침에 꺼져 있는 것은 초록). GW 전송 쪽은 20분 넘게 신호가 없으면 꺼진 것으로 보고 'PC 켜면 자동 입력'.\n- 자동 수집 빨강(로그인 풀림 · MIS 화면 바뀜 · 합계 다름 · 두 번 연속 못 받음)은 사람이 봐야 함.\n- 합계 대조: 모은 매출 합계가 MIS 합계와 맞는지."},
   {"t": "알림 · 자동 실행 (라인체크 알림)", "k": "알림|자동|실행|라인체크|푸시|알림설정|시험알림|지금확인|마지막확인시각|볼구역|세부조건|일요일은쉬기|제외할낱말|자동실행|자동수집|런치먼저", "x": "■ 알림 · 자동 실행 (라인체크 알림)\n설정 › 매장 PC · 알림 › 라인체크 알림 → '알림 · 자동 실행' 화면.\n- 라인체크 알림: 라인체크에 X이거나 빠진 항목이 있으면 수원 한글표시사항 앱으로 알림.\n- 마지막 확인 시각: 시각을 넣으면 그 뒤 처음 매장 PC가 도는 때(12 · 16 · 20시)에 확인. 20시 뒤로는 못 넣음.\n- 런치 먼저 확인: 안 함 · 12:00 · 16:00.\n- 볼 구역: FOH · BOH2 · BOH(수원은 안 함).\n- 알릴 것: X · 아예 안 함 / 체크 빠짐 / 온도·입력 빠짐 / 사진 빠짐.\n- 세부 조건: 몇 개부터 알릴까 · 알림에 보일 항목 수 · 제외할 낱말 · Quality Page·교육 줄도 보기 · 이상 없어도 알림 · 일요일은 쉬기.\n- [지금 확인] · [시험 알림] · 최근 기록 7일.\n- 매장 PC 자동 수집: 켜고 끄는 것은 매장 PC 크롬의 GW Agent 확장에서.\n알림은 한글표시사항 앱을 홈 화면에 추가한 폰으로 옴(아이폰은 '웹 앱으로 열기'를 켜야 함)."},

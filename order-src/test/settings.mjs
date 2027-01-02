@@ -36,10 +36,10 @@ ok((await p.$$eval("#dock [data-dock]", (a) => a.map((x) => x.dataset.dock).join
 await p.click("#dock [data-dock=set]"); await p.waitForTimeout(700);
 const rows = await p.$$eval("#v-set .st-row[data-go]", (a) => a.map((x) => x.dataset.go));
 ok((await vis()) === "v-set" && rows.join(",") === "help,forecast,loc,log,report:hlth,alerts,files:month,files:recipe,veg,files:conn,files:kb,report:acc,report:learn,report:brain,report:bom,report:req", "설정: 자주 쓰는 것 · 매장 PC 알림 · 더 보기(자료 · 연결 · 리포트) 16줄 — " + rows.join(" · "));
-// 12/5 KM "설정탭 정신없음 · 안 쓰는 건 가려": 처음엔 자주 쓰는 8줄(사전발주 · 주말 여유분까지)만 보이고 나머지 10줄은 '더 보기'에 접힘 · 열면 보이고 이 기기에 기억
+// 12/5 KM "설정탭 정신없음 · 안 쓰는 건 가려": 처음엔 자주 쓰는 9줄(1/2 14:20 자동 전송 더함 · 사전발주 · 주말 여유분까지)만 보이고 나머지 10줄은 '더 보기'에 접힘 · 열면 보이고 이 기기에 기억
 const shown = () => p.$$eval("#v-set .st-row", (a) => a.filter((x) => x.checkVisibility()).length);
 const sm0 = await shown(); await p.click("#setMore > summary"); await p.waitForTimeout(200); const sm1 = await shown(), mem = await p.evaluate(() => localStorage.getItem("set-more"));
-ok(sm0 === 8 && sm1 === 18 && mem === "1", `설정 '더 보기': 처음 ${sm0}줄 → 열면 ${sm1}줄 · 기억 ${mem}`);
+ok(sm0 === 9 && sm1 === 19 && mem === "1", `설정 '더 보기': 처음 ${sm0}줄 → 열면 ${sm1}줄 · 기억 ${mem}`);
 ok((await p.$$eval("#v-set .st-row", (a) => Math.min(...a.map((x) => x.getBoundingClientRect().height)))) >= 56 && (await p.$$eval("#v-set .st-row[data-go] small", (a) => a.filter((x) => !x.textContent.trim()).length)) === 0, "줄마다 누름 높이 56px 이상 · 지금 상태 한 줄이 비어 있지 않음");
 console.log("   상태:", (await p.$$eval("#v-set .st-row[data-go]", (a) => a.map((x) => x.querySelector("b").textContent + " = " + x.querySelector("small").textContent + (x.querySelector(".st-badge:not([hidden])") ? " [" + x.querySelector(".st-badge").textContent + "]" : "")))).join("\n         "));
 const need = await p.$$eval("#setNeed button", (a) => a.map((x) => x.textContent.trim()));

@@ -1,7 +1,7 @@
 // 폰 화면의 GW 판단(core 74_app.js) 시험: 보낼 목록 · 지난 전송과 견주기 · 오래 걸리나 · 카드 첫 줄 · 결과 창 글. 자료는 모두 지어낸 것
 //   node order-src/test/app-gw-core.mjs
 import { load, ok, eq, done, at } from "./gw/core/_gwc.mjs";
-const G = load("00", "10", "20", "30", "40", "50", "60", "74");
+const G = load("00", "10", "20", "30", "40", "50", "60", "70", "74", "77");
 const D0 = "2027-03-10", NOW = at(D0, "13:00"); /* 수요일 */
 // 품목표(지어낸 것): 코드 바뀜(old) · 임시 대체(swap) · 코드 없음 · 같은 코드 두 이름
 const foh = [{ name: "시험 물티슈", code: "900100", vendor: "나업체", unit: "BOX" }, { name: "시험 냅킨", code: "", vendor: "나업체", unit: "BOX" }];
@@ -194,5 +194,10 @@ const E = (m) => push({ "시험 감자": "3", "시험 면": "2" }, { status: "er
   const q = (kind, m) => ({ id: NOW, at: NOW, status: "pending", kind, from: D0, to: D0, ...m });
   eq("앱이 보내는 종류", ["gross", "menu", "sets", "orders", "ordtoday", "recv", "xfer", "linecheck", "hour", "ledger", "scout", "stockscout", "stockreg"].map((k) => G.salesBad(q(k, k === "stockreg" ? { ym: "2027-03", from: undefined } : {}), NOW)).filter(Boolean), []);
   const need = (key, value, a) => G.lockNeed({ action: a || "set", key, value, patch: value }, null); eq("MIS 재고를 쓰는 요청과 그 값은 잠금을 켜면 등록한 기기만 · 읽기만 하는 요청은 그대로", [need("salesPush", q("stockreg")), need("salesPush", { also: { stockreg: { at: NOW } } }, "merge"), need("invPush", { rows: [] }), need("salesPush", q("gross")), need("salesPush", { status: "running", by: "t" }, "merge")], [["phone", "helper"], ["phone", "helper"], ["phone", "helper"], [], []]);
+}
+{ // 14:20 자동 전송이 멈춘 까닭 (1/2)
+  const d = "2026-11-18", now = G.atK(d, 14 * 60 + 21), D = { gwAuto: { day: d, at: now - 30e3, st: "hold", why: "확인할 품목 2개", n: 5, hold: [{ n: "가지", q: 30, why: "지난 최대 4보다 많음" }, { n: "옛품목", q: 1, why: "안 쓰는 품목" }] } }, v = { ms: { st: "idle", p: null }, room: 999 };
+  const l = G.appLine(D, now, v), s = G.appSheet(D, now, v); ok("자동 전송 멈춤 줄", l.k === "auto" && /확인 2개/.test(l.st) && l.cls === "bad" && l.tap === 1, l); ok("자동 전송 까닭 창", s.rows.length === 2 && s.rows[0].x === "지난 최대 4보다 많음" && s.again === 1, s);
+  ok("그 뒤 보내면 사라짐", G.autoHeld({ ...D, misPush: { date: d, at: now } }, d) === null); ok("다음 날 사라짐", G.autoHeld(D, "2026-11-19") === null); ok("끄기", G.autoOn({}) && !G.autoOn({ gwAutoCfg: { off: 1 } }));
 }
 done("폰 화면의 GW 판단");
