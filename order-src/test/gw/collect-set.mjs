@@ -41,4 +41,10 @@ test("S6", async () => { // 첫 조회들이 답 없이 끝난 뒤에도, 줄이
   const w = await W.world({ "today-menu.html": ALLMENU, "setsreport.html": (s) => AUTO(TREE(0)(s)).replace("function fn_Search() {", "function fn_Search() { var W = window.top; if ((W.__k6 = (W.__k6 || 0) + 1) < 9) { $.active = 1; setTimeout(function () { $.active = 0; }, 300); return; } return fn_S6(); }\nfunction fn_S6() {") }, FAST), r = await w.run(JOB, "today-main.html", 90);
   ok(r.st === "done" && good(r.d) && /새로 열어 다시/.test(r.text), `S6 줄이 찬 나무 표 화면도 다시 열어 읽음 (${r.sec.toFixed(0)}초)`, [r.text, r.d.setProbe && r.d.setProbe.log]); await w.close();
 });
+// 실제(1/2 21:13 기록): 합계 1줄 + 이 매장 코드가 둘(매장 줄과 그 아래 줄) · 새것인지 못 가려 same 으로 끝남 · 첫 줄 Gross 는 그날 값과 100%
+test("S7", async () => {
+  const KEEP2 = (x) => AUTO(TREE(0)(x)).replace(/window\.__root = \{ CD_STORE: "", NM_STORE: "전체", children: \[\{[^}]*\}\] \}/, 'window.__root = { CD_STORE: "", NM_STORE: "합계", children: [{ CD_STORE: "1345090", NM_STORE: "가", GROSS_SALES: "7,000,000", CUST_CNT: 77, TOT_CNT: 0, children: [{ CD_STORE: "1345090", NM_STORE: "가", GROSS_SALES: "7,000,000", CUST_CNT: 77, TOT_CNT: 0 }] }] }').replace("function fn_Search() {", "function fn_Search() { $.active = 1; setTimeout(function () { $.active = 0; }, 300); return; }\nfunction fn_No() {");
+  const w = await W.world({ "today-menu.html": ALLMENU, "setsreport.html": KEEP2 }, FAST); w.put("forecast", { "2026-11-13": { act: "7000000" }, "2026-11-14": { act: "8000000" } }); const r = await w.run(JOB, "today-main.html", 90), g = ((r.d.setProbe || {}).log || []).find((x) => x.day === "2026-11-14" && x.why);
+  ok((r.d["setDay.2026-11-13"] || {}).cust === 77 && !r.d["setDay.2026-11-14"] && g && g.why.m === 2, `S7 이 매장 코드 줄이 둘이어도 Gross 가 맞는 날은 읽고 안 맞는 날은 안 넣음 (${r.sec.toFixed(0)}초)`, [r.text, r.d["setDay.2026-11-13"], r.d["setDay.2026-11-14"], g]); await w.close();
+});
 await W.done("Set판매현황 막힘");

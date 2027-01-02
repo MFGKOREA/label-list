@@ -6,7 +6,7 @@
 //  어느 단계에서 막히면 그 화면의 칸 이름·표 머리글과 값의 '모양'만 salesDiag에 적어 둠 → 고칠 때 씀 (확장은 다시 설치할 필요 없음)
 (async () => {
   if (window.__misSalesBusy) return; window.__misSalesBusy = true; // 대기 창에서는 같은 페이지에서 여러 번 실행됨
-  var GWV = "2.0.3";
+  var GWV = "2.0.4";
   /* <GW_CORE 00 10 30 73> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
 const DAY = 864e5;
@@ -981,7 +981,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
       why = {};
       let want = 0, other = 0; try { if (today) { const v = (await getK("nowSales")).nowSales || {}; want = v.day === day ? num(v.gross) : 0; other = await actOf(addDay(day, -1)); } else want = await actOf(day); } catch (e) { why.no = "read"; return null; }
       why.want = want > 0 ? 1 : 0; const near = (a, b, t) => b > 0 && Math.abs(a - b) <= b * t; if (!(want > 0)) return null; /* 오늘: 그새 더 팔릴 수 있어 조금 전 값 이상이면 받고, 어제 줄이면 안 받음 */ const fits = (v) => (today ? v >= want * 0.95 && v <= want * 1.3 + 1e6 && !(near(v, other, 0.02)) : near(v, want, 0.005));
-      for (const g of L.grids()) { const p = GWC.pickCols("sets", L.cols(g), lastUse("sets")), gc = L.cols(g).find((c) => /^GROSS_SALES$/i.test(c.field)); if (!p.ok || !gc) { why.col = 1; continue; } const rows = L.raw(g), m = mine(rows, { use: p.use }), pct = (a, b) => (b > 0 && isFinite(a) ? Math.round((a / b) * 1000) / 10 : null); Object.assign(why, { m: m.length, code: rows.filter((x) => cell(x, p.use.store) === STORE).length, grand: rows.filter((x) => GWC.grandRow(x)).length, pct: m.length ? pct(num(m[0][gc.field]), want) : null, pctPrev: m.length ? pct(num(m[0][gc.field]), other) : null, set: m.length ? num(m[0][p.use.tot.field]) > 0 ? 1 : 0 : null }); if (m.length === 1 && fits(num(m[0][gc.field]))) return { ok: true, g, use: p.use, how: p.how, rows }; }
+      for (const g of L.grids()) { const p = GWC.pickCols("sets", L.cols(g), lastUse("sets")), gc = L.cols(g).find((c) => /^GROSS_SALES$/i.test(c.field)); if (!p.ok || !gc) { why.col = 1; continue; } const rows = L.raw(g), m = mine(rows, { use: p.use }), pct = (a, b) => (b > 0 && isFinite(a) ? Math.round((a / b) * 1000) / 10 : null); Object.assign(why, { m: m.length, code: rows.filter((x) => cell(x, p.use.store) === STORE).length, grand: rows.filter((x) => GWC.grandRow(x)).length, pct: m.length ? pct(num(m[0][gc.field]), want) : null, pctPrev: m.length ? pct(num(m[0][gc.field]), other) : null, set: m.length ? num(m[0][p.use.tot.field]) > 0 ? 1 : 0 : null }); if (m.length && fits(num(m[0][gc.field]))) /* 1/2 21:13 기록: 실제 표에는 이 매장 코드 줄이 둘(첫 줄 Gross 가 세 날 모두 그날 값과 100%) → 한 줄일 때만 받던 것이 맞는 자료를 버렸음. 읽는 줄도 첫 줄 */ return { ok: true, g, use: p.use, how: p.how, rows }; }
       return null;
     };
     const read = async (day) => {
