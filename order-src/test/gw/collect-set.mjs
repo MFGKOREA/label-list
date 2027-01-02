@@ -3,7 +3,9 @@
 //  S3 첫 자동 조회가 정말 도는 중이면 끝날 때까지 기다림 (앞 날짜 줄이 섞이지 않게)
 // 사용: node order-src/test/gw/collect-set.mjs [S1 …]
 import { open, ALLMENU } from "./mock/world.mjs";
-const W = await open(), ok = W.ok, test = W.test, FAST = { test: { settle: 300, emptyWait: 1200, again: 400, q: 9000, stuck: [1500, 6000] } }, JOB = { kind: "sets", from: "2026-11-13", to: "2026-11-14", src: "pc" };
+const W = await open(), W0 = W.world; /* 오후 2:30 뒤에 돌려도 같은 결과: 오늘 주문현황은 이미 읽은 것으로 (안 그러면 그 일이 덧붙음) */
+W.world = async (...a) => { const w = await W0(...a); w.put("misOrderToday", { day: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), at: Date.now() }); return w; };
+const ok = W.ok, test = W.test, FAST = { test: { settle: 300, emptyWait: 1200, again: 400, q: 9000, stuck: [1500, 6000] } }, JOB = { kind: "sets", from: "2026-11-13", to: "2026-11-14", src: "pc" };
 const OTHER = `[{ CD_STORE: "1345090", NM_STORE: "가", CUST_CNT: 999, TOT_CNT: 0 }]`, late = (js) => (s) => s.replace("function fn_Search() {", js + "\nfunction fn_Search() {");
 const STUCK = late(`setTimeout(function () { $.active = 1; }, 1100); setTimeout(function () { ST.data = ${OTHER}; }, 1300);`); /* 표는 왔는데 요청 수가 안 내려감 */
 const good = (d) => (d["setDay.2026-11-13"] || {}).cust === 180 && (d["setDay.2026-11-14"] || {}).cust === 420;
@@ -25,7 +27,7 @@ test("S4", async () => {
   // 표가 정말 안 바뀜(앞서 떠 있던 줄 그대로): Gross 가 맞는 날만 받고 다른 날로는 안 넣음
   const KEEP = (x) => AUTO(TREE(0)(x)).replace('GROSS_SALES: "1"', 'GROSS_SALES: "7,000,000"').replace("function fn_Search() {", "function fn_Search() { $.active = 1; setTimeout(function () { $.active = 0; }, 300); return; }\nfunction fn_No() {");
   const v = await W.world({ "today-menu.html": ALLMENU, "setsreport.html": KEEP }, FAST); v.put("forecast", { "2026-11-13": { act: "7000000" }, "2026-11-14": { act: "8000000" } }); const q = await v.run(JOB, "today-main.html", 90);
-  ok(q.st === "error" && (q.d["setDay.2026-11-13"] || {}).cust === 999 && !q.d["setDay.2026-11-14"], `S4 안 바뀐 표는 Gross 가 맞는 날에만 넣음 (${q.sec.toFixed(0)}초)`, [q.text, q.d["setDay.2026-11-13"], q.d["setDay.2026-11-14"]]); await v.close();
+  ok(q.st === "error" && (q.d["setDay.2026-11-13"] || {}).cust === 999 && !q.d["setDay.2026-11-14"], `S4 안 바뀐 표는 Gross 가 맞는 날에만 넣음 (${q.sec.toFixed(0)}초)`, [q.text, q.d["setDay.2026-11-13"], q.d["setDay.2026-11-14"]]); const lw = ((q.d.setProbe || {}).log || []).find((x) => x.day === "2026-11-14" && x.why); ok(lw && lw.why.m === 1 && lw.why.pct === 87.5 && Array.isArray(lw.net.res), "S4 못 읽은 조회는 까닭(매장 줄 수·Gross 비율)을 남김", lw); await v.close();
 });
 // 실제(1/2 12:08 기록: how same · 3줄): 묶음 줄 아래에 매장 줄이 달린 표. 묶음 줄은 늘 같고 매장 줄만 바뀜 · 줄이 차면 표 안에도 .tree-title 이 생겨 왼쪽 메뉴로 보임
 const TREE = (copy) => (s) => s.replace("setTimeout(function () { ST.data = [tot];", `$.active = 1; setTimeout(function () { $.active = 0; var box = document.querySelector(".datagrid-view") || document.body.appendChild(Object.assign(document.createElement("div"), { className: "datagrid-view" })); box.innerHTML = '<span class="tree-title">전체</span>';

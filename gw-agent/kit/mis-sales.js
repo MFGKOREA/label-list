@@ -6,7 +6,7 @@
 //  어느 단계에서 막히면 그 화면의 칸 이름·표 머리글과 값의 '모양'만 salesDiag에 적어 둠 → 고칠 때 씀 (확장은 다시 설치할 필요 없음)
 (async () => {
   if (window.__misSalesBusy) return; window.__misSalesBusy = true; // 대기 창에서는 같은 페이지에서 여러 번 실행됨
-  var GWV = "2.0.2";
+  var GWV = "2.0.3";
   /* <GW_CORE 00 10 30 73> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
 const DAY = 864e5;
@@ -579,9 +579,9 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
       }
     };
     // 화면의 요청이 어떻게 끝났는지: 오류·로그인 화면. 조회와 상관없이 늘 실패하는 주소(접속 기록 등)는 누르기 전에 본 것이라 뺌
-    const ev = { on: false, n: 0, err: "", login: false }, noise = {}, path = (u) => str(u).split("?")[0];
+    const ev = { on: false, n: 0, err: "", login: false, res: [] }, noise = {}, path = (u) => str(u).split("?")[0];
     try {
-      $(d).off(".gws").on("ajaxSend.gws", () => { ev.n++; }).on("ajaxSuccess.gws", (e, x) => { if (ev.on && x && GWC.loginHtml(x.responseText)) ev.login = true; })
+      $(d).off(".gws").on("ajaxSend.gws", () => { ev.n++; }).on("ajaxComplete.gws", (e, x, o) => { /* 1/2: 어느 주소가 무엇을 돌려줬는지(주소 끝·상태·글자 수·줄 수만. 내용은 안 남김) */ if (!ev.on || ev.res.length >= 4) return; const b = str(x && x.responseText); let n = -1; try { const j = JSON.parse(b), a = Array.isArray(j) ? j : j && (j.rows || j.data || j.list); n = Array.isArray(a) ? a.length : -2; } catch (z) {} ev.res.push([path(o && o.url).split("/").pop().slice(0, 40), (x && x.status) || 0, b.length, n]); }).on("ajaxSuccess.gws", (e, x) => { if (ev.on && x && GWC.loginHtml(x.responseText)) ev.login = true; })
         .on("ajaxError.gws", (e, x, o, m) => { if (!x || x.statusText === "abort") return; const p = path(o && o.url); if (!ev.on) { noise[p] = 1; return; } if (GWC.loginHtml(x.responseText)) ev.login = true; else if (!noise[p]) ev.err = `조회 요청이 실패함 (${x.status || str(m).slice(0, 40) || "연결 오류"})`; });
     } catch (e) {}
     // 화면이 띄운 알림: 확장이 자동 창의 alert·confirm 글을 window.top.__gwNotes 에 모아 줌. 확장 없이(북마크) 켠 화면이면 도는 동안만 같은 자리로 받음. easyui 알림 상자는 글만 읽고 안 누름
@@ -599,7 +599,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
       return s;
     };
     const fresh = (s) => { const a = ref(s.g), rs = raw(s.g), one = rs[rs.length - 1]; if (s.stable && a !== s.a) return true; if (s.mark && (!one || one.__gwq !== s.mark)) return true; return sig(rs) !== s.sig; };
-    const arm = () => { qn++; Object.assign(ev, { on: true, n: 0, err: "", login: false }); nAt = notes().length; boxes().forEach((b) => oldBox.add(b)); return grids().map(mark); };
+    const arm = () => { qn++; Object.assign(ev, { on: true, n: 0, err: "", login: false, res: [] }); nAt = notes().length; boxes().forEach((b) => oldBox.add(b)); return grids().map(mark); };
     const gone = () => { try { return W.closed || W.document !== d; } catch (e) { return true; } };
     // want(표) = 볼 표만 고르는 함수 (요약 표가 먼저 채워지는 화면에서 품목 표를 기다림). 없으면 아무 표나. quick = 이만큼 지나도 요청이 하나도 안 나가면 '아무 일도 없었음'(same)으로 끝냄
     const awaitLoad = async (prev, ms, want, quick) => {
@@ -618,7 +618,7 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
       }
       return end(ev.login ? "login" : ev.err ? "error" : "timeout");
     };
-    return { ...G, idle, arm, awaitLoad, state: () => ({ a: rawActive(), low, q: qn, sent: ev.n }) };
+    return { ...G, idle, arm, awaitLoad, state: () => ({ a: rawActive(), low, q: qn, sent: ev.n, res: ev.res.slice() }) };
   };
 
   // ---------- 화면 열기 ----------
@@ -976,18 +976,20 @@ return { DAY, KST, isObj, arr, str, pad2, UNIT, num, n0, utc, isDay, addDay, dif
     const heads = (g) => arr(L.opt(g).columns).map((row) => row.map((c) => `${c.field || ""}=${GWC.colT(c)}${c.colspan ? "*" + c.colspan : ""}`)), aug = (v) => arr(v.rows).map((x) => ({ s: x.s, q: x.q })).concat([{ s: "#손님", q: v.cust }, { s: "#합계", q: v.tot }]);
     let probed = false, cols = null, use = null, hits = 0; const saveErr = [], chkBad = [], lone = []; let saveQ = Promise.resolve();
     const put = (day, v) => { saveQ = saveQ.then(() => set(keyOf(day), { at: v.at, ...(today ? { day, partial: 1 } : {}), cust: v.cust, tot: v.tot, rows: v.rows })).catch(() => { saveErr.push(day); }); };
-    const log = [], provenRow = async (day, mine) => {
-      let want = 0, other = 0; try { if (today) { const v = (await getK("nowSales")).nowSales || {}; want = v.day === day ? num(v.gross) : 0; other = await actOf(addDay(day, -1)); } else want = await actOf(day); } catch (e) { return null; }
-      const near = (a, b, t) => b > 0 && Math.abs(a - b) <= b * t; if (!(want > 0)) return null; /* 오늘: 그새 더 팔릴 수 있어 조금 전 값 이상이면 받고, 어제 줄이면 안 받음 */ const fits = (v) => (today ? v >= want * 0.95 && v <= want * 1.3 + 1e6 && !(near(v, other, 0.02)) : near(v, want, 0.005));
-      for (const g of L.grids()) { const p = GWC.pickCols("sets", L.cols(g), lastUse("sets")), gc = L.cols(g).find((c) => /^GROSS_SALES$/i.test(c.field)); if (!p.ok || !gc) continue; const rows = L.raw(g), m = mine(rows, { use: p.use }); if (m.length === 1 && fits(num(m[0][gc.field]))) return { ok: true, g, use: p.use, how: p.how, rows }; }
+    const log = []; let why = {}; /* 1/2: 못 읽은 조회가 왜 버려졌는지 남김 (금액이 아니라 비율만) */
+    const provenRow = async (day, mine) => {
+      why = {};
+      let want = 0, other = 0; try { if (today) { const v = (await getK("nowSales")).nowSales || {}; want = v.day === day ? num(v.gross) : 0; other = await actOf(addDay(day, -1)); } else want = await actOf(day); } catch (e) { why.no = "read"; return null; }
+      why.want = want > 0 ? 1 : 0; const near = (a, b, t) => b > 0 && Math.abs(a - b) <= b * t; if (!(want > 0)) return null; /* 오늘: 그새 더 팔릴 수 있어 조금 전 값 이상이면 받고, 어제 줄이면 안 받음 */ const fits = (v) => (today ? v >= want * 0.95 && v <= want * 1.3 + 1e6 && !(near(v, other, 0.02)) : near(v, want, 0.005));
+      for (const g of L.grids()) { const p = GWC.pickCols("sets", L.cols(g), lastUse("sets")), gc = L.cols(g).find((c) => /^GROSS_SALES$/i.test(c.field)); if (!p.ok || !gc) { why.col = 1; continue; } const rows = L.raw(g), m = mine(rows, { use: p.use }), pct = (a, b) => (b > 0 && isFinite(a) ? Math.round((a / b) * 1000) / 10 : null); Object.assign(why, { m: m.length, code: rows.filter((x) => cell(x, p.use.store) === STORE).length, grand: rows.filter((x) => GWC.grandRow(x)).length, pct: m.length ? pct(num(m[0][gc.field]), want) : null, pctPrev: m.length ? pct(num(m[0][gc.field]), other) : null, set: m.length ? num(m[0][p.use.tot.field]) > 0 ? 1 : 0 : null }); if (m.length === 1 && fits(num(m[0][gc.field]))) return { ok: true, g, use: p.use, how: p.how, rows }; }
       return null;
     };
     const read = async (day) => {
       step = "조회 " + day; const t0 = mono(), old = !today && fresh(have[keyOf(day)]) ? have[keyOf(day)] : null, mine = (rs, P) => rs.filter((x) => !GWC.grandRow(x) && cell(x, P.use.store) === STORE);
       const r = await ask(S, { kind: "sets", day: 1, once: today, prev: old && (arr(old.rows).length || old.cust > 0) ? 1 : 0, set: () => setDates(S, day, day), count: (rs, P) => mine(rs, P).length });
       // 1/2: 새 줄인지 못 가려 버려지던 결과 → 그 줄의 Gross 가 이 날 Gross(따로 읽은 값)와 맞을 때만 이 날 결과로 봄 (앞 날짜 줄이면 Gross 가 달라 안 걸림)
-      const how = r.how; if (!r.ok && /^(same|timeout|error)$/.test(how)) { const hit = await provenRow(day, mine); if (hit) Object.assign(r, { ok: true, none: 0, code: "", P: hit }, { rows: hit.rows }); }
-      if (log.length < 12) log.push({ day, how, ok: r.ok ? 1 : 0, code: r.code || "", n: r.n, seen: L.grids().map((g) => L.raw(g).length), ms: Math.round(mono() - t0), note: str(r.note).slice(0, 60), net: L.state() });
+      const how = r.how; why = {}; if (!r.ok && /^(same|timeout|error)$/.test(how)) { const hit = await provenRow(day, mine); if (hit) Object.assign(r, { ok: true, none: 0, code: "", P: hit }, { rows: hit.rows }); }
+      if (log.length < 12) log.push({ day, how, ok: r.ok ? 1 : 0, code: r.code || "", n: r.n, seen: L.grids().map((g) => L.raw(g).length), ms: Math.round(mono() - t0), note: str(r.note).slice(0, 60), net: L.state(), ...(how !== "rows" ? { why } : {}) });
       if (!probed) { probed = true; await set("setProbe", { at: Date.now(), day, grids: L.grids().map((x) => ({ id: x.id || "", tree: L.isTree(x), cols: L.cols(x).map((c) => `${c.field}=${GWC.colT(c)}`), heads: heads(x), n: L.raw(x).length })) }).catch(() => {}); }
       if (!r.ok) return r.how === "login" ? "login" : r.how === "rows" ? "store" : r.code;
       if (r.none) { if (!today && (await actOf(day)) > 0) return r.how === "rows" ? "store" : "empty"; if (r.how === "rows") lone.push(day); return "none"; } // 매출이 있던 날이면 이 매장 줄이 없을 수 없음

@@ -7,7 +7,7 @@
 //  12/31 2.0: 폰이 보낸 목록(req)까지 든 전송을 mis.js 에 그대로 넘김 · 시트가 답을 못 한 것과 '요청 없음'을 가름 · 넣는 중에 창이 닫히면 그 순간 어디까지 했는지 적음
 //   · 넣기를 시작한 전송은 화면이 새로 떠도 다시 넣지 않음 · 받은 mis.js 를 판 목록(gw-rel.json)의 지문과 견줌 · 모든 쓰기에 이 PC의 표를 싣고 등록을 신청함
 (() => {
-  var GWV = "2.0.2";
+  var GWV = "2.0.3";
   /* <GW_CORE 00 10 20 72> 자동으로 넣은 글: order-src/gw/core 를 고치고 python3 tools/gw_core.py (직접 고치지 말 것) */
 var GWC = (function () {
 const DAY = 864e5;
